@@ -612,7 +612,7 @@ mod tests {
         let source=Source::from_recipe(&recipe,Some(0.016),true).unwrap();
         let built=crate::pipeline::build_asset(&recipe,&crate::pipeline::BuildOptions {
             voxel:Some(0.016), triangles:vec![3000], texture:64, ao_rays:1,
-            checks:crate::checks::Plan::none(), ..Default::default()
+            ..Default::default()
         }).unwrap();
         let native=Source::from_bytes(&built.glb,0).unwrap();
 
@@ -725,7 +725,7 @@ mod tests {
         let recipe = Recipe::from_value(r).unwrap();
         let src = Source::from_recipe(&recipe, Some(0.02), true).unwrap();
         let built = crate::pipeline::build_asset(&recipe, &crate::pipeline::BuildOptions {
-            voxel:Some(0.02), dense:true, checks:crate::checks::Plan::none(), ..Default::default()
+            voxel:Some(0.02), dense:true, ..Default::default()
         }).unwrap();
         let mut glb = Source::from_bytes(&built.glb, 0).unwrap();
         let out = std::env::temp_dir().join(format!("gb-render-timing-{}", std::process::id()));

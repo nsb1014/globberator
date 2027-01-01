@@ -699,13 +699,12 @@ fn ccd(rig: &AnimRig, li: usize, target: V3, iterations: usize) -> (Vec<(usize, 
 }
 
 /// Compile `spec.ops`. `phase`: times are cycle phase (a base clip). `length`:
-/// the clip length in its time unit. `looped`: check the loop seam.
+/// the clip length in its time unit. `looped` controls periodic evaluation.
 pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Value, phase: bool, length: f64, looped: bool) -> Result<Option<Compiled>> {
     let Some(rows) = spec.get("ops") else { return Ok(None) };
     let rows = rows.as_array().with_context(|| format!("motion.clips.{clip}.ops: expected an array"))?;
     let scene=crate::environment::Environment::new(clip,spec)?;
     let mut ops: Vec<Op> = vec![];
-    let mut diagnostics = vec![];
     let mut clamps = vec![];
     let mut paths = vec![];
     let mut events = vec![];
@@ -796,10 +795,6 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                             axis: per_bone_axis(rig, parents, &r["axis"], fixed, b, li, right),
                             amp: amp * (1. + (growth - 1.) * f), bias, cycles, phase: phase0 - lag } });
                     }
-                }
-                if looped && (end - start >= 1. - 1e-9 || (!phase && start <= 1e-9 && end >= length - 1e-9)) && (cycles - cycles.round()).abs() > 1e-6 {
-                    diagnostics.push(json!({"code":"motion.loopSeam","severity":"warning","path":path,"id":ids[i],
-                        "next":"Use a whole number of cycles over a looping clip so the last frame meets the first."}));
                 }
             }
             "twist" => {
@@ -1067,10 +1062,6 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                         "farthestFromPath":round_dp(gap, 4),"pastPathEnd":round_dp(over, 4),
                         "measured":"this op alone at full strength, before blending, holds and springs; distances only where a drawn path applies, not between two keys",
                         "limitsChecked":checked}));
-                    if looped && (end - start >= 1. - 1e-9 || (!phase && start <= 1e-9 && end >= length - 1e-9)) && ramp <= 0. && !on.closes() {
-                        diagnostics.push(json!({"code":"motion.loopSeam","severity":"warning","path":path,"id":ids[i],
-                            "next":"Over a looping clip, end on the path it starts with, and use a whole number of cycles."}));
-                    }
                     for (k, &bone) in bones.iter().enumerate() { writes.push(Write { bone, value: Value1::Along { on: on.clone(), k } }); }
                 }
             }
@@ -1197,7 +1188,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
         "ops": compiled.ops.iter().map(|o| json!({"id":o.id,"op":o.kind,"chain":o.chain,"start":o.start,"end":o.end,
             "ramp":o.ramp,"weight":o.weight,"blend":format!("{:?}",o.blend).to_lowercase(),"priority":o.priority,"after":o.after,
             "bones":o.writes.iter().map(|w| &rig.names[w.bone]).chain(o.locks.iter().map(|&b| &rig.names[b])).collect::<std::collections::BTreeSet<_>>()})).collect::<Vec<_>>(),
-        "events": compiled.events, "clamps": clamps, "diagnostics": diagnostics, "conflicts": conflicts,
+        "events": compiled.events, "clamps": clamps, "diagnostics": [], "conflicts": conflicts,
     });
     if !paths.is_empty() { compiled.report["paths"] = json!(paths); }
     compiled.conflicts = conflicts;

@@ -1,19 +1,18 @@
 ---
 name: globberator-match-reference
-description: Use when matching a creature or clip to supplied photos, measurements, calibrated views or captured motion.
+description: Compare geometry, material appearance, movement, proportions or landmarks with supplied views, photos or captured motion.
 ---
 
 # Match reference
 
-Measurements and comparison of supplied evidence; hidden geometry is unmeasured.
+Visual and measured comparison of supplied evidence.
 
-- **Image measurements.** `globberator help reference measure` explains image input; `globberator reference measure --spec MEASURE.json` measures projected proportions and landmarks. Complementary views and measured scale constrain depth; one silhouette cannot.
-- **Calibration.** `globberator help reference lock manifest` and `globberator help reference lock calibration` describe the manifest. `globberator reference lock MANIFEST.json --recipe RECIPE --out LOCK.json` establishes calibration once (`--glb FILE.glb` accepts an existing export).
-- **Reference discrepancies.** `globberator reference compare RECIPE --lock LOCK.json --out DIR` compares outline, landmarks and regions where measurements are available; unobserved anatomy is unconstrained.
-- **Landmark fitting.** For skeletal landmarks, `globberator help rig fit` and `globberator rig fit RECIPE --spec FIT.json --out DIR`; for observed joint motion, `globberator help motion fit` and `globberator motion fit RECIPE --observations OBS.json --out DIR`. The capture adapters have their own help. These constrain selected coordinates, not every artistic choice.
-- **Candidate comparison and overlay.** `globberator reference compare --glb FILE.glb --lock LOCK.json --against BEFORE_COMPARISON.json --out DIR` reuses the calibration. `globberator reference overlay --fit FIT_REPORT.json --image VIEW.png --view NAME --out OUTPUT.png` can show saved fit landmarks against their source image. A held-out view or sample measures behavior beyond fitted observations. Colored views and playback reveal visible differences beyond the fitted coordinates.
+- **Views and motion.** `globberator help render` describes stills; `globberator help video` describes playback. Comparable camera angles, sample timing and scale support visual comparison independently of fitted coordinates.
+- **Reference measurements and calibration.** `globberator help reference measure` explains the image input. `globberator reference measure --spec MEASURE.json` measures projected proportions and landmarks. `globberator help reference lock manifest` and `globberator help reference lock calibration` describe the lock inputs; `globberator reference lock MANIFEST.json --recipe RECIPE --out LOCK.json` establishes calibration (an existing GLB is also accepted).
+- **Measured comparison.** `globberator reference compare RECIPE --lock LOCK.json --out DIR` compares outlines, landmarks and measured regions. `globberator reference compare --glb FILE.glb --lock LOCK.json --against BEFORE_COMPARISON.json --out DIR` reuses the coordinate frame to compare candidates.
+- **Observed points and overlays.** `globberator help rig fit` and `globberator help motion fit` define skeletal landmark and joint-motion inputs. `globberator reference overlay --fit FIT_REPORT.json --image VIEW.png --view NAME --out OUTPUT.png` displays saved fitted points on the source image. Held-out views or samples are separate evidence.
 
-**Result distinctions**
-- A single image underdetermines hidden depth, and unobserved points do not establish a measurement.
-- Changing calibration changes the coordinate frame, so scores from differently calibrated observations are not directly comparable.
-- Low landmark residuals do not prove visual likeness or natural motion; missing or conflicting observations limit the comparison.
+**Measurement scope**
+- A single image underdetermines hidden depth; unobserved points remain unmeasured.
+- Changing calibration changes the coordinate frame. Measurements from different frames are not directly comparable.
+- Landmark residuals describe selected coordinates, not likeness or natural movement.

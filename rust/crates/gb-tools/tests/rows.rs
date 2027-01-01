@@ -43,22 +43,25 @@ fn recipe(first_quill: f64) -> Value {
     r
 }
 
-fn check(d: &std::path::Path, r: &Value) -> (Value, Value) {
-    check_selected(d,r,"clips,ground,pieces,overlap,stretch,bend")
-}
-fn check_selected(d: &std::path::Path, r: &Value, selected:&str) -> (Value, Value) {
-    let p = d.join("r.json");
-    std::fs::write(&p, r.to_string()).unwrap();
-    let v = run(&["check", "--only", selected, p.to_str().unwrap(), "--out", d.join("out").to_str().unwrap(), "--texture", "128", "--lods", "9000,3000"]).unwrap();
-    let report = serde_json::from_slice(&std::fs::read(d.join("out/rows.report.json")).unwrap()).unwrap();
-    (v, report)
+fn measurements(d:&std::path::Path, r:&Value)->Value {
+    let recipe=Recipe::from_value(r.clone()).unwrap();
+    let b=gb_tools::build_asset(&recipe,&gb_tools::BuildOptions {texture:128,triangles:vec![9000,3000],..Default::default()}).unwrap();
+    assert_eq!(b.report["validation"]["errors"],0);
+    let views=gb_tools::pipeline::connection_views(&b.asset,&b.lods,false);
+    let scale=gb_gltf::Glb::parse(&b.glb).unwrap().json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
+    let seat=recipe.get("clay")["voxel"].as_f64().unwrap_or(0.008)*scale;
+    let mut report=b.report.clone();
+    report["connections"]=gb_tools::connections::report(&b.asset,&recipe,&views,&b.clips,&b.report["membranes"],seat);
+    report["buried"]=json!(gb_tools::connections::buried(&b.asset,&views[0],&b.clips));
+    std::fs::create_dir_all(d.join("out")).unwrap();
+    std::fs::write(d.join("out/rows.glb"),&b.glb).unwrap();
+    report
 }
 
 #[test]
 fn pieces_stay_stiff_on_their_own_joint_through_every_detail_level() {
     let d = dir("export");
-    let (v, report) = check(&d, &recipe(0.4));
-    assert_eq!(v["pass"], true, "{v}");
+    let report=measurements(&d,&recipe(0.4));
     // Each piece is measured against what carries it, and all are seated.
     let c = &report["connections"];
     assert_eq!(c["implied"], json!([]), "{c}");
@@ -87,27 +90,15 @@ fn pieces_stay_stiff_on_their_own_joint_through_every_detail_level() {
 }
 
 #[test]
-fn a_piece_nobody_can_see_is_a_warning_unless_a_clip_brings_it_out() {
+fn measured_enclosure_changes_when_a_clip_brings_the_piece_out() {
     // The first quill starts so near the shoulder that the trunk swallows it.
     // It touches the next one, so it is not loose.
     let among=dir("among");
-    let (v, report) = check(&among, &recipe(0.12));
+    let report=measurements(&among,&recipe(0.12));
     assert_eq!(report["buried"], json!(["quill_1_L", "quill_1_R"]));
-    assert_eq!(v["pass"], true, "{v}");
-    let flags: Vec<&Value> = report["flags"].as_array().unwrap().iter().filter(|f| f["source"] == "buried").collect();
-    assert_eq!(flags.iter().map(|f| (&f["piece"], &f["blocking"])).collect::<Vec<_>>(), [(&json!("quill_1_L"), &json!(false)), (&json!("quill_1_R"), &json!(false))]);
-    // Clear of the shoulder, all of them show.
+    // With the same actual measurement but no aggregate judgement, the clear control has no buried pieces.
     let clear=dir("clear");
-    assert_eq!(check_selected(&clear, &recipe(0.4),"all").1["buried"], json!([]));
-    // Ordinary pieces findings really cleared, even though this version
-    // did not request the older named-only joint sweep.
-    let before=gb_tools::delta::Checked::baseline(&among.join("out")).unwrap();
-    let after=gb_tools::delta::Checked::baseline(&clear.join("out")).unwrap();
-    let compared=gb_tools::delta::compare(&before,&after).unwrap();
-    assert_eq!(compared["uncomparedChecks"],json!(["bend"]));
-    for f in flags {
-        assert!(compared["flags"]["cleared"].as_array().unwrap().contains(&f["look"]),"{compared}");
-    }
+    assert_eq!(measurements(&clear,&recipe(0.4))["buried"],json!([]));
     // A pin inside the trunk, still, then slid out of its back in a clip.
     let pin = |y: f64| {
         let mut r = recipe(0.4);
@@ -118,7 +109,8 @@ fn a_piece_nobody_can_see_is_a_warning_unless_a_clip_brings_it_out() {
             "params": {"joint": true, "shapes": [{"type": "plate", "length": 0.03, "width": 0.02, "thickness": 0.005}]}}]);
         r["motion"] = json!({"include": ["out"], "clips": {"out": {"length": 1, "loop": true, "tracks": {"bone:pin.translation": [[0, 0, 0, 0], [0.5, 0, y, 0], [1, 0, 0, 0]]}}}});
         let b = gb_tools::build_asset(&Recipe::from_value(r).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap();
-        b.report["buried"].clone()
+        let views=gb_tools::pipeline::connection_views(&b.asset,&b.lods,false);
+        json!(gb_tools::connections::buried(&b.asset,&views[0],&b.clips))
     };
     assert_eq!((pin(0.0), pin(0.5)), (json!(["pin"]), json!([])));
 }

@@ -182,13 +182,12 @@ pub fn set_inputs(preset: &Value, value: &mut Value, given: &Value) -> Result<Ve
         if units == "count" && v.fract() != 0.0 {
             return Err(Diagnostic::error("preset.invalidInput", &name, at, format!("input {k} counts, so it must be whole"), "Give a whole number").into());
         }
-        // The range the component was sampled over, else the declared one.
-        let tested = j::nums(&input["tested"]["range"]);
-        let (lo, hi, what) = if tested.len() == 2 { (tested[0], tested[1], "tested") } else { (range[0], range[1], "supported") };
-        if v < lo || v > hi {
-            warnings.push(Diagnostic::warning("preset.outsideTested", &name, at.clone(),
-                format!("input {k} = {v} {units} is outside the {what} range [{lo}, {hi}]"),
-                if what == "tested" { "Inspect the result, or sample the component over the new range" } else { "Sample the component with preset sample before relying on it" }));
+        // Only the author's declared numeric range is meaningful; three
+        // ordinary build samples do not establish a safe continuous range.
+        if v < range[0] || v > range[1] {
+            warnings.push(Diagnostic::warning("preset.outsideRange", &name, at.clone(),
+                format!("input {k} = {v} {units} is outside the declared range [{}, {}]",range[0],range[1]),
+                "Use the declared input range or change that declaration"));
         }
         let targets: Vec<&str> = input["targets"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
         if targets.is_empty() {
@@ -294,10 +293,9 @@ pub fn apply(recipe: &Recipe, preset: &Value, uid: Option<&str>, given: &Value) 
     Ok((next, warnings))
 }
 
-/// Sample each input over its range (low, middle, high) on `recipe`, with
-/// the other inputs at their values: build each sample (no clips) and keep
-/// whether its membranes and authored connections pass. Returns the preset
-/// with `tested` written into each input, and the samples.
+/// Build three individual input values, without clips. Each result reports
+/// actual build availability and measured geometry; no continuous fit or
+/// quality range is inferred from these points.
 pub fn sample(recipe: &Recipe, preset: &Value, uid: Option<&str>, triangles: &[usize]) -> Result<(Value, Vec<Value>)> {
     let mut out = preset.clone();
     let mut rows = vec![];
@@ -307,47 +305,36 @@ pub fn sample(recipe: &Recipe, preset: &Value, uid: Option<&str>, triangles: &[u
         ensure!(range.len() == 2, "input {k} needs a range to sample");
         let mut values: Vec<f64> = [range[0], 0.5 * (range[0] + range[1]), range[1]].map(|v| gb_core::math::round_dp(v, 9)).to_vec();
         if j::s(input, "units") == Some("count") { for v in &mut values { *v = v.round(); } values.dedup(); }
-        let mut results: Vec<(f64, bool)> = vec![];
+        let mut points=vec![];
         for v in values {
             let given = json!({k: v});
             let row = match apply(recipe, preset, uid, &given) {
-                Err(e) => json!({"input": k, "value": v, "pass": false, "error": format!("{e:#}")}),
+                Err(e) => json!({"input":k,"value":v,"built":false,"error":format!("{e:#}")}),
                 Ok((next, _)) => {
-                    let r = Recipe::from_value(next)?;
-                    let opts = crate::pipeline::BuildOptions { anim: false, triangles: triangles.to_vec(), checks: crate::checks::Plan::of(Some(vec!["pieces".into()]), false)?, ..Default::default() };
-                    match crate::pipeline::build_asset(&r, &opts) {
-                        Err(e) => json!({"input": k, "value": v, "pass": false, "error": format!("{e:#}")}),
-                        Ok(res) => {
-                            let c = &res.report["connections"];
-                            let m_pass = res.report["membranes"].as_array().is_none_or(|m| m.iter().all(|m| m["pass"] == true));
-                            let c_pass = c["gated"].as_array().is_none_or(|g| g.is_empty());
-                            json!({"input": k, "value": v, "pass": m_pass && c_pass, "membranes": m_pass, "connections": c_pass,
-                                "failed": c["failed"].clone()})
+                    let r=Recipe::from_value(next)?;
+                    let opts=crate::pipeline::BuildOptions{anim:false,triangles:triangles.to_vec(),..Default::default()};
+                    match crate::pipeline::build_asset(&r,&opts) {
+                        Err(e)=>json!({"input":k,"value":v,"built":false,"error":format!("{e:#}")}),
+                        Ok(res)=>match crate::validate::ensure_valid(&res.report["validation"])
+                            .and_then(|()|crate::pipeline::ensure_authored_contracts(&res.report)) {
+                            Err(e)=>json!({"input":k,"value":v,"built":false,"error":format!("{e:#}")}),
+                            Ok(())=>json!({"input":k,"value":v,"built":true,"lods":res.sidecar["lods"]}),
                         }
                     }
                 }
             };
-            results.push((v, row["pass"] == true));
+            points.push(json!({"value":v,"built":row["built"],"error":row["error"]}));
             rows.push(row);
         }
-        // The tested range is the run of passing samples around the
-        // input's own value: a failing sample bounds it.
-        let own = input["value"].as_f64().unwrap_or(0.5 * (range[0] + range[1]));
-        let at = (0..results.len()).min_by(|&a, &b| (results[a].0 - own).abs().total_cmp(&(results[b].0 - own).abs())).unwrap();
-        let tested = if !results[at].1 { Value::Null } else {
-            let (mut lo, mut hi) = (at, at);
-            while lo > 0 && results[lo - 1].1 { lo -= 1; }
-            while hi + 1 < results.len() && results[hi + 1].1 { hi += 1; }
-            json!([results[lo].0, results[hi].0])
-        };
-        out["inputs"][k]["tested"] = json!({"range": tested, "on": recipe.name(),
-            "samples": results.iter().map(|(v, p)| json!({"value": v, "pass": p})).collect::<Vec<_>>()});
+        let item=out["inputs"][k].as_object_mut().expect("component input object");
+        item.remove("tested");
+        item.insert("sampled".into(),json!({"on":recipe.name(),"points":points}));
     }
     Ok((out, rows))
 }
 
 /// Project presets matching a term, a provided socket label and inputs whose
-/// tested range covers a value.
+/// author-declared range includes a value.
 pub fn search(dir: &std::path::Path, term: &str, socket: Option<&str>, fits: Option<(&str, f64)>) -> Result<Value> {
     let mut rows = vec![];
     let words: Vec<String> = term.to_lowercase().split_whitespace().map(String::from).collect();
@@ -359,7 +346,7 @@ pub fn search(dir: &std::path::Path, term: &str, socket: Option<&str>, fits: Opt
         let sockets: Vec<String> = j::arr(&p["value"], "joints").iter().filter_map(|jn| j::s(jn, "socket").map(String::from)).collect();
         if socket.is_some_and(|s| !sockets.iter().any(|x| x == s)) { continue; }
         if let Some((k, v)) = fits {
-            let t = j::nums(&p["inputs"][k]["tested"]["range"]);
+            let t = j::nums(&p["inputs"][k]["range"]);
             if t.len() != 2 || v < t[0] || v > t[1] { continue; }
         }
         let text = [&p["name"], &p["kind"], &p["summary"], &p["function"], &p["source"]["id"]].iter().filter_map(|v| v.as_str()).collect::<Vec<_>>().join(" ").to_lowercase()
@@ -368,5 +355,5 @@ pub fn search(dir: &std::path::Path, term: &str, socket: Option<&str>, fits: Opt
         rows.push(json!({"preset": path, "kind": p["kind"], "name": p["name"], "summary": p["summary"], "function": p["function"],
             "sockets": sockets, "requires": p["requires"], "inputs": p["inputs"]}));
     }
-    Ok(json!({"term": term, "count": rows.len(), "results": rows}))
+    Ok(json!({"term":term,"count":rows.len(),"results":rows,"fitBasis":fits.map(|_|"declared input range only")}))
 }

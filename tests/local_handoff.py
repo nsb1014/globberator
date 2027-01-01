@@ -42,14 +42,17 @@ def kept_delivery(parent):
     source = parent / "control.json"
     source.write_text(json.dumps(control))
     kept, delivery = parent / "kept", parent / "delivery"
-    result = json.loads(engine("keep", source, "--out", kept, "--wait", "--check", "clips,ground,pieces,overlap,stretch,bend", "--clips", "walk",
+    result = json.loads(engine("keep", source, "--out", kept, "--clips", "walk",
                                "--voxel", "0.023", "--smoothing", "1", "--sculpt", "off",
                                "--lods", "5000,2500", "--texture", "64", "--ao-rays", "4"))
-    assert result["finished"] and result["check"] == "passed", result
+    assert result["finished"] and result["artifactReady"] and result["artifactStatus"] == "ready", result
+    assert "check" not in result and "pass" not in result, result
     engine("kept", source, "--out", kept, "--deliver", delivery, "--no-video")
     manifest = delivery / "delivery.json"
     info = json.loads(manifest.read_text())
     game = delivery / info["files"]["glb"]["file"]
+    valid = json.loads(engine("validate", "--glb", game, "--clips", "walk"))
+    assert valid["valid"] and valid["requiredClipsReadable"], valid
 
     # The recipe-only rebuild cannot infer the kept clip subset.
     plain = parent / "plain"

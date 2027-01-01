@@ -74,9 +74,9 @@ fn replaced(new: Value, recipe: &Recipe, id: &str, out: &Path, summary: Option<&
         }
     }
     let changes = crate::updates::between(&old["value"], &next["value"]);
-    // Ranges sampled on the old shape say nothing about the new one.
+    // Measurements on the old shape say nothing about the new one.
     if !changes.is_empty() {
-        for i in next["inputs"].as_object_mut().into_iter().flat_map(|o| o.values_mut()) { if let Some(o) = i.as_object_mut() { o.remove("tested"); } }
+        for i in next["inputs"].as_object_mut().into_iter().flat_map(|o| o.values_mut()) { if let Some(o) = i.as_object_mut() { o.remove("tested"); o.remove("sampled"); } }
     }
     gb_core::file_access::write_data(out, crate::jsfmt::pretty(&next) + "\n")?;
     Ok(json!({"preset": out, "kind": next["kind"], "replaced": true, "changes": changes}))
@@ -156,7 +156,7 @@ fn apply_clip(
 }
 
 /// Apply a preset with input values (components only): the next recipe and
-/// any warnings, such as an input outside its tested range.
+/// any numeric input issues, such as a value outside its declared range.
 pub fn apply_with(recipe: &Recipe, preset: &Value, uid: Option<&str>, inputs: &Value) -> Result<(Value, Vec<gb_core::diagnostic::Diagnostic>)> {
     ensure!(preset["format"] == FORMAT, "expected {FORMAT}");
     if preset["kind"] == "component" { return crate::components::apply(recipe, preset, uid, inputs); }

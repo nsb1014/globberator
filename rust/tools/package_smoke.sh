@@ -44,7 +44,7 @@ RECIPE=$(python3 -c 'import json; print(json.load(open("try.json"))["recipe"])')
 app motion list "$RECIPE" | python3 -c 'import json, sys; assert json.load(sys.stdin)["available"] == ["bend"]'
 app build "$RECIPE" --out game --lods 6000,3000 > /dev/null
 app motion audit game/control.glb > audit.json
-python3 -c 'import json; assert json.load(open("audit.json"))["clean"] is True'
+python3 -c 'import json; v=json.load(open("audit.json")); assert not v["findings"] and not v.get("unmeasuredSupportClips") and not v.get("unmeasuredRecipeChains") and "clean" not in v'
 app preview game/control.glb --out review.html > /dev/null
 python3 "$TOOLS/test_preview.py" "$PKG/viewer.html" game/control.glb review.html
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"motion","arguments":{"action":"list","recipe":"base.json"}}}' \

@@ -108,6 +108,19 @@ fn build_lods(recipe: &Path, out: &Path) -> (PathBuf, Value) {
     (PathBuf::from(r["glb"].as_str().unwrap()), report)
 }
 
+fn measured_lods(recipe: &Path) -> Value {
+    let recipe=gb_core::Recipe::load(recipe).unwrap();
+    let opts=gb_tools::BuildOptions {triangles:LODS.split(',').map(|n|n.parse().unwrap()).collect(),..Default::default()};
+    let b=gb_tools::build_asset(&recipe,&opts).unwrap();
+    assert_eq!(b.report["validation"]["errors"],0);
+    b.report
+}
+
+fn membrane_violations(report:&Value)->Vec<&Value> {
+    report["authoredContracts"]["violations"].as_array().unwrap().iter()
+        .filter(|v|v["code"]=="membrane.declared").collect()
+}
+
 fn nearest(p: V3, points: &[V3]) -> f64 {
     points.iter().map(|q| len(sub(*q, p))).fold(f64::INFINITY, f64::min)
 }
@@ -191,8 +204,8 @@ fn swimmer_slice_membrane_follows_rest_fold_and_extend_on_every_lod() {
 }
 
 /// A fold that drives one branch across the other is reported with the
-/// membrane, fault, grid cell and clip time; the export still writes, so
-/// the asset can be inspected, and the delivery check fails on it.
+/// membrane, grid cell and clip time. Geometry alone does not determine
+/// whether the author intended the fold.
 #[test]
 fn folding_a_web_past_its_rails_is_reported_with_its_time() {
     let tmp = scratch("v4-membrane-overfold");
@@ -202,7 +215,7 @@ fn folding_a_web_past_its_rails_is_reported_with_its_time() {
         if j.get("constraint").is_some() { j["constraint"]["min"] = json!(-90); j["constraint"]["max"] = json!(90); }
     }
     let recipe = with_spread(&tmp, "overfold.json", &mut r, 70.0);
-    let (_, report) = build_lods(&recipe, &tmp.join("out"));
+    let report=measured_lods(&recipe);
     let m = &report["membranes"][0];
     assert_eq!(m["pass"], false, "{m}");
     assert_eq!(m["rest"]["faults"], json!([]), "{m}");
@@ -215,11 +228,24 @@ fn folding_a_web_past_its_rails_is_reported_with_its_time() {
         assert!(t > 0.0 && t < 1.5, "{f}");
     }
     assert_eq!(m["clips"]["swim"]["faults"], json!([]), "{m}");
-    // The connections report names the web, and only the web.
-    assert_eq!(report["connections"]["failed"], json!(["web_L", "web_R"]), "{}", report["connections"]);
-    let check = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", recipe.to_str().unwrap(), "--out", tmp.join("check").to_str().unwrap()]).unwrap();
-    assert_eq!(check["pass"], false, "{check}");
-    assert!(check.to_string().contains("membrane"), "{check}");
+    // The raw observations still name both sheets. Only an explicitly
+    // prohibited fold or a failed root attachment is a declared violation.
+    let membranes=report["membranes"].as_array().unwrap();
+    assert_eq!(membranes.iter().filter(|m|m["pass"]==false).map(|m|m["name"].as_str().unwrap()).collect::<Vec<_>>(),vec!["web_L","web_R"]);
+    let root_gap=membranes.iter().any(|m|m["clips"]["spread"]["faults"].as_array().unwrap().iter().any(|f|f["code"]=="membrane.rootGap"));
+    assert_eq!(!membrane_violations(&report).is_empty(),root_gap,"{report}");
+    assert_eq!(gb_tools::pipeline::ensure_authored_contracts(&report).is_err(),root_gap);
+    // Declaring that folding is forbidden makes the same measured geometry a
+    // requirement; it doesn't change the underlying fold.
+    let mut declared=read_json(&recipe);
+    let part = declared["parts"].as_array_mut().unwrap().iter_mut().find(|p|p["uid"]=="web").unwrap();
+    part["params"]["folds"]=json!(false);
+    let path=save(&tmp,"unfolded-required.json",&declared);
+    let denied=tmp.join("declared-output");
+    let explicit=measured_lods(&path);
+    assert!(!membrane_violations(&explicit).is_empty());
+    assert!(cli(&["build",path.to_str().unwrap(),"--lods",LODS,"--out",denied.to_str().unwrap()]).is_err());
+    assert!(!denied.exists());
 }
 
 /// The same fold passes once the recipe says the sheet closes there, and only
@@ -237,8 +263,9 @@ fn a_web_that_is_meant_to_fold_may_close_but_not_come_off() {
     let undeclared = with_spread(&tmp, "undeclared.json", &mut r.clone(), 70.0);
     let (_, report) = build_lods(&undeclared, &tmp.join("undeclared"));
     let undeclared_faults = report["membranes"][0]["clips"]["spread"]["faults"].clone();
-    let gate = &gb_tools::cmd::seam_gates(&report)[0];
-    assert!(gate["pass"] == false && gate["detail"][0]["fix"].as_str().unwrap().contains("params.folds"), "{gate}");
+    assert!(!undeclared_faults.as_array().unwrap().is_empty());
+    assert!(membrane_violations(&report).is_empty(),"an undeclared fold is an observation, not a required limit");
+    gb_tools::pipeline::ensure_authored_contracts(&report).unwrap();
     r["parts"][k]["params"]["folds"] = json!(true);
     let recipe = with_spread(&tmp, "folds.json", &mut r, 70.0);
     let (_, report) = build_lods(&recipe, &tmp.join("folds"));
@@ -266,9 +293,10 @@ fn a_web_that_is_meant_to_fold_may_close_but_not_come_off() {
     let strokes: Vec<Value> = ["fin_mid", "fin_a", "fin_b", "fin_a_tip", "fin_b_tip"].iter().map(|b| json!({"op": "transfer", "bone": b, "to": "bend"})).collect();
     r["skin"] = json!({"paint": strokes});
     let off = with_spread(&tmp, "off.json", &mut r, 70.0);
-    let (_, report) = build_lods(&off, &tmp.join("off"));
-    let gate = &gb_tools::cmd::seam_gates(&report)[0];
-    assert!(gate["pass"] == false && gate["detail"][0].get("fix").is_none(), "{gate}");
+    let report=measured_lods(&off);
+    let violations=membrane_violations(&report);
+    assert!(!violations.is_empty() && violations.iter().any(|v|v.to_string().contains("membrane.rootGap")),"{violations:?}");
+    assert!(gb_tools::pipeline::ensure_authored_contracts(&report).is_err());
 }
 
 fn size(key: &Value) -> f64 { key.as_array().unwrap()[1..].iter().filter_map(Value::as_f64).map(f64::abs).sum() }
@@ -297,7 +325,7 @@ fn a_sheet_pulled_off_its_anchors_fails_on_its_root_gap() {
         .map(|b| json!({"op": "transfer", "bone": b, "to": "bend"})).collect();
     r["skin"] = json!({"paint": strokes});
     let recipe = with_spread(&tmp, "detached.json", &mut r, 22.0);
-    let (_, report) = build_lods(&recipe, &tmp.join("out"));
+    let report=measured_lods(&recipe);
     for m in report["membranes"].as_array().unwrap() {
         assert_eq!(m["pass"], false, "{m}");
         assert_eq!(m["rest"]["faults"], json!([]), "seated at rest: {m}");
@@ -312,10 +340,12 @@ fn a_sheet_pulled_off_its_anchors_fails_on_its_root_gap() {
         assert!(t > 0.0 && t < 1.5 && gap > f["allowed"].as_f64().unwrap(), "{f}");
         eprintln!("evidence: membrane {} pulled off: rootGap {gap} at {} t={t} (allowed {})", m["name"], f["anchor"], f["allowed"]);
     }
-    assert_eq!(report["connections"]["failed"], json!(["web_L", "web_R"]));
-    let check = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", recipe.to_str().unwrap(), "--out", tmp.join("check").to_str().unwrap()]).unwrap();
-    let gate = check["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "membranes").unwrap();
-    assert_eq!(gate["pass"], false, "{gate}");
+    let violations=membrane_violations(&report);
+    assert!(violations.iter().any(|v|v.to_string().contains("web_L")) && violations.iter().any(|v|v.to_string().contains("web_R")),"{violations:?}");
+    assert!(gb_tools::pipeline::ensure_authored_contracts(&report).is_err());
+    let denied=tmp.join("publication");
+    assert!(cli(&["build",recipe.to_str().unwrap(),"--lods",LODS,"--out",denied.to_str().unwrap()]).is_err());
+    assert!(!denied.exists());
 }
 
 /// The code and pointer of a failing build, and proof it wrote nothing.

@@ -118,7 +118,7 @@ fn floor_findings_localize_both_feet_without_changing_global_runs() {
         let report=cli(&["motion","audit",path.to_str().unwrap(),"--recipe",recipe.to_str().unwrap(),"--out",saved.to_str().unwrap()]).unwrap();
         assert_eq!(report,read_json(&saved));
         let threshold=report["tolerance"]["crossing"].as_f64().unwrap();
-        assert_eq!(report["clean"],false);
+        assert!(report.get("clean").is_none());
         let limb=if two_feet {"hind"} else {"fore"};
         let a=format!("{limb}_L");
         let b=format!("{limb}_R");
@@ -256,7 +256,7 @@ fn spineless_floor_and_hinge_findings_use_declared_chain_not_guessed_bones() {
     }});
     let recipe = gb_core::Recipe::from_value(raw).unwrap();
     let built = gb_tools::build_asset(&recipe,&gb_tools::BuildOptions{
-        triangles:vec![6000],texture:64,ao_rays:4,checks:gb_tools::checks::Plan::none(),..Default::default()
+        triangles:vec![6000],texture:64,ao_rays:4,..Default::default()
     }).unwrap();
     assert!(built.asset.layout.spine.is_none());
     assert!(built.asset.layout.limbs.is_empty());

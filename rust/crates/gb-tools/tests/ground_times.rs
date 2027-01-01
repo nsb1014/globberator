@@ -1,5 +1,5 @@
 //! `motion.clips.NAME.ground`: when a clip stands on the ground, and what
-//! `check` makes of one that never says.
+//! the authored ground metadata selects for sampling.
 #[path = "common/bodies.rs"]
 mod bodies;
 #[path = "common/authored_bodies.rs"]
@@ -25,55 +25,50 @@ fn clip(ground: Value) -> Value {
 
 fn opts() -> gb_tools::BuildOptions { gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() } }
 
-/// The ground gate, the warnings and each clip's exported record.
-fn judged(r: &Recipe) -> anyhow::Result<(Value, Vec<Value>, Value)> {
+/// Declared ground-window measurements and exported intent metadata.
+fn judged(r: &Recipe) -> anyhow::Result<(Value, Value)> {
     let b = gb_tools::build_asset(r, &opts())?;
-    let gates = gb_tools::gates::check_some(&b.glb, r, &b.report["validation"], None, &["ground"])?;
-    let flags = gb_tools::gates::ground_flags(&gates);
     let glb = gb_render::scene::GlbAsset::load(&b.glb)?;
-    let meta = glb.glb.json["animations"].as_array().unwrap().iter().map(|a| (a["name"].as_str().unwrap().to_string(), a["extras"]["globberator"].clone())).collect::<serde_json::Map<_, _>>();
-    Ok((gates["gates"][1].clone(), flags, Value::Object(meta)))
+    let floor=gb_tools::floor_measurements::measure(&glb,None)?;
+    let meta=glb.glb.json["animations"].as_array().unwrap().iter().map(|a| (a["name"].as_str().unwrap().to_string(), a["extras"]["globberator"].clone())).collect::<serde_json::Map<_, _>>();
+    Ok((floor,Value::Object(meta)))
 }
 
 fn named(ground: Value) -> Recipe { recipe(json!({"haul": clip(ground)})) }
 
 #[test]
-fn a_clip_is_held_to_what_it_says() {
-    // No support intent: explicitly no name-derived grounding assumption.
-    let (gate, flags, meta) = judged(&named(Value::Null)).unwrap();
-    assert_eq!(gate["pass"], true, "{gate}");
-    assert!(flags.is_empty(), "{flags:?}");
+fn a_clip_has_only_its_declared_ground_intent() {
+    let (floor, meta) = judged(&named(Value::Null)).unwrap();
+    assert_eq!(floor["clips"],json!([{"clip":"haul","grounded":false}]));
     assert_eq!(meta["haul"]["grounded"], false);
     assert_ne!(meta["haul"]["groundAssumed"], true);
-    // On the ground throughout: it fails, and says how to put it right.
-    let (gate, flags, meta) = judged(&named(json!(true))).unwrap();
-    assert_eq!(gate["pass"], false);
-    assert!(flags.is_empty() && meta["haul"].get("groundAssumed").is_none());
-    assert!(gate["detail"]["wholeMeshGround"]["clips"].as_array().unwrap().iter().any(|c| c["fix"].as_str().is_some_and(|f| f.contains("motion.clips.haul.ground"))));
-    // Never on it.
-    let (gate, flags, meta) = judged(&named(json!(false))).unwrap();
-    assert!(gate["pass"] == true && flags.is_empty() && meta["haul"]["grounded"] == false);
+    let (floor, meta) = judged(&named(json!(true))).unwrap();
+    assert!(meta["haul"].get("groundAssumed").is_none());
+    assert!(floor["clips"].as_array().unwrap().iter().any(|c|c["thirdDepthM"].as_f64().unwrap()>0.003),"{floor}");
+    let (floor,meta)=judged(&named(json!(false))).unwrap();
+    assert_eq!(floor["clips"],json!([{"clip":"haul","grounded":false}]));
+    assert_eq!(meta["haul"]["grounded"],false);
 }
 
 #[test]
-fn only_the_times_it_names_are_checked() {
-    let (gate, flags, meta) = judged(&named(json!([[1, 2]]))).unwrap();
-    assert!(gate["pass"] == true && flags.is_empty(), "{gate}");
-    assert_eq!(meta["haul"]["groundTimes"], json!([[1.0, 2.0]]));
-    // Too soon: still under when it says it is up. The very start of the span counts.
-    let (gate, _, _) = judged(&named(json!([[0.813, 2]]))).unwrap();
-    assert_eq!(gate["pass"], false);
-    assert!((gate["detail"]["wholeMeshGround"]["clips"][0]["peakTime"].as_f64().unwrap() - 0.813).abs() < 1e-3, "{gate}");
+fn only_the_times_it_names_are_sampled_for_declared_ground() {
+    let (floor,meta)=judged(&named(json!([[1,2]]))).unwrap();
+    assert!(floor["clips"].as_array().unwrap().iter().all(|c|c["thirdDepthM"].as_f64().unwrap()<=0.003),"{floor}");
+    assert_eq!(meta["haul"]["groundTimes"],json!([[1.0,2.0]]));
+    let (floor,_)=judged(&named(json!([[0.813,2]]))).unwrap();
+    let row=&floor["clips"][0];
+    assert!(row["thirdDepthM"].as_f64().unwrap()>0.003,"{row}");
+    assert!((row["peakTime"].as_f64().unwrap()-0.813).abs()<1e-3,"{row}");
 }
 
 #[test]
 fn a_copy_is_on_the_ground_when_its_source_is() {
-    let r = recipe(json!({"haul": clip(json!([[1, 2]])), "slow": {"copy": "haul", "speed": 0.5}, "back": {"copy": "haul", "speed": -1}, "dive": {"copy": "haul", "timing": [[0, 0.8], [1, 0]]}}));
-    let (gate, flags, meta) = judged(&r).unwrap();
-    assert!(gate["pass"] == true && flags.is_empty(), "{gate}");
-    assert_eq!(meta["slow"]["groundTimes"], json!([[2.0, 4.0]]));
-    assert_eq!(meta["back"]["groundTimes"], json!([[0.0, 1.0]]));
-    assert_eq!(meta["dive"]["grounded"], false);
+    let r=recipe(json!({"haul":clip(json!([[1,2]])),"slow":{"copy":"haul","speed":0.5},"back":{"copy":"haul","speed":-1},"dive":{"copy":"haul","timing":[[0,0.8],[1,0]]}}));
+    let (floor,meta)=judged(&r).unwrap();
+    assert!(floor["clips"].as_array().unwrap().iter().all(|c|c["grounded"]==false || c["thirdDepthM"].as_f64().unwrap()<=0.003),"{floor}");
+    assert_eq!(meta["slow"]["groundTimes"],json!([[2.0,4.0]]));
+    assert_eq!(meta["back"]["groundTimes"],json!([[0.0,1.0]]));
+    assert_eq!(meta["dive"]["grounded"],false);
 }
 
 /// Letting go of a foot is not a promise to stand on it.

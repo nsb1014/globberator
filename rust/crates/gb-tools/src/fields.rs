@@ -436,7 +436,6 @@ pub(crate) fn canonical(path: &str) -> Result<Option<String>> {
     Ok(match r.written(path) { Some(Written::Known(at)) => Some(at), _ => None })
 }
 
-pub(crate) fn known(path: &str) -> Result<bool> { Ok(canonical(path)?.is_some()) }
 
 pub(crate) fn describe(path: &str) -> Result<Value> {
     ensure!(!path.is_empty() && path.len() <= 256 && !path.chars().any(char::is_whitespace),

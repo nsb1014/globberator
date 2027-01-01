@@ -84,8 +84,8 @@ fn cores_export_their_own_supports() {
             );
         }
         let floating = matches!(action, "swim" | "pulse");
-        let checked = gb_tools::gates::check(&b.glb, &r, &json!({"errors":0}), None).unwrap();
-        let rows = checked["gates"][2]["detail"]["wholeMeshGround"]["clips"]
+        let floor=gb_tools::floor_measurements::measure(&glb,None).unwrap();
+        let rows = floor["clips"]
             .as_array().expect("whole-mesh ground rows");
         for name in glb.animation_names() {
             let matching: Vec<_> = rows.iter().filter(|row| row["clip"] == name).collect();

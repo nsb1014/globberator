@@ -1298,6 +1298,19 @@ fn grounded_observations(target:&gb_tools::BuildResult,anchors:&Value,rotations:
         "samples":rows,"contactAnchors":anchors})
 }
 
+// The former floor gate used the third distinct below-plane vertex on every
+// exported detail level at the actual keys, midpoints and ground moments.
+// Keep exactly that numeric regression, not a creative status.
+fn assert_floor_measurement(m:&Value) {
+    let rows=m["clips"].as_array().unwrap();
+    assert_eq!(rows.len(),3,"all detail levels: {m}");
+    for r in rows {
+        assert_eq!(r["grounded"],true,"{r}");
+        assert!(r["samples"].as_u64().unwrap()>0,"{r}");
+        assert!(r["thirdDepthM"].as_f64().unwrap()<=0.003,"{r}");
+    }
+}
+
 #[test]
 fn grounded_fit_preserves_actual_support_while_root_or_joints_move() {
     let (rest,swept,anchors,target)=grounded_fixture();
@@ -1365,9 +1378,8 @@ fn grounded_fit_preserves_actual_support_while_root_or_joints_move() {
         }
         let (times,values,_)=local_channel(&actual,"root","translation");
         assert!(!times.is_empty()&&len(values[values.len()-3..].try_into().unwrap())>0.05);
-        let g=gb_tools::gates::export_clip_gates(&actual,&["act".to_owned()]).unwrap();
-        let failures=g["clips"]["act"]["failures"].as_array().unwrap();
-        assert!(!failures.iter().any(|r|r["gate"]=="skin stays above the floor"),"{g:#}");
+        let g=gb_tools::floor_measurements::measure(&actual,Some("act")).unwrap();
+        assert_floor_measurement(&g);
         println!("grounded {label}: actual 3LOD key/midpoint max anchor error {worst:.6}m, typed contacts verified");
         assert!(worst<0.01,"{v:#}");
         std::fs::write(dir.join("candidate.glb"),&b.glb).unwrap();
@@ -1399,9 +1411,8 @@ fn explicit_positive_micrometre_sole_target_preserves_actual_plant_contract(){
     let got: [f64;2]=serde_json::from_value(row["actualHeightAboveFloorRangeM"].clone()).unwrap();
     assert!(len([got[0]-sampled[0],got[1]-sampled[1],0.])<1e-6,"{got:?} vs {sampled:?}");
     assert!(row["maxHeightErrorM"].as_f64().unwrap()<1e-4,"{row}");
-    let checks=gb_tools::gates::export_clip_gates(&actual,&["act".to_owned()]).unwrap();
-    assert!(checks["clips"]["act"]["failures"].as_array().unwrap().iter()
-        .all(|r|r["gate"]!="skin stays above the floor"),"{checks}");
+    let floor_measurement=gb_tools::floor_measurements::measure(&actual,Some("act")).unwrap();
+    assert_floor_measurement(&floor_measurement);
     let floor=v["contactConstraints"]["after"]["floorYM"].as_f64().unwrap();
     let bound=plant["heightToleranceM"].as_f64().unwrap();
     for (name,height) in [("below",-0.00005),("above",bound+0.0001)]{
@@ -1429,7 +1440,6 @@ fn grounded_fit_writes_editable_draft_for_unmet_anchor_when_typed_plant_is_valid
     assert_eq!(v["contactConstraints"]["anchorsMet"],false);
     assert_eq!(v["contactConstraints"]["candidateSatisfiesContactIntent"],false);
     assert!(v["contactConstraints"]["candidateTypedContactError"].is_null());
-    assert!(v["next"].as_str().unwrap().contains("not an accepted or checked delivery"));
     let c=common::read_json(&dir.join("recipe.json"));
     let original=common::read_json(&dir.parent().unwrap().join("r.json"));
     assert_eq!(c["motion"]["clips"]["act"]["ops"],original["motion"]["clips"]["act"]["ops"]);
@@ -1669,8 +1679,8 @@ fn grounded_periodic_wrapped_stance_uses_actual_root_lap_and_shared_local_bounda
         }
     }
     for n in ["wrap_root","wrap_mid","wrap_sole","inner_root","inner_mid","inner_sole"] {assert!(actual_seam(&actual,n).0<0.0001);}
-    let gates=gb_tools::gates::export_clip_gates(&actual,&["act".to_owned()]).unwrap();
-    assert!(!gates["clips"]["act"]["failures"].as_array().unwrap().iter().any(|r|r["gate"]=="skin stays above the floor"),"{gates}");
+    let floor_measurement=gb_tools::floor_measurements::measure(&actual,Some("act")).unwrap();
+    assert_floor_measurement(&floor_measurement);
     assert!(worst<0.01,"{v:#}");
     println!("grounded periodic: actual 3LOD unwrapped key/midpoint anchor error {worst:.6}m, retained lap {lap:?}, local seams closed");
     std::fs::write(dir.join("known.glb"),&target.glb).unwrap();
@@ -2157,8 +2167,8 @@ fn directional_periodic_contacts_share_actual_world_endpoints_and_keep_lap() {
     }
     println!("direction+grounded periodic actual wrap anchor {peak:.6}m");
     assert!(peak<0.01&&actual_seam(&a,"wrap_root").0<0.0001);
-    let gates=gb_tools::gates::export_clip_gates(&a,&["act".to_owned()]).unwrap();
-    assert!(!gates["clips"]["act"]["failures"].as_array().unwrap().iter().any(|r|r["gate"]=="skin stays above the floor"));
+    let floor_measurement=gb_tools::floor_measurements::measure(&a,Some("act")).unwrap();
+    assert_floor_measurement(&floor_measurement);
 }
 
 /// A single generated appendage on a generic spindle. Mesh-centering the

@@ -1,5 +1,5 @@
 //! Local standards are snapshots of explicitly approved deliveries. A kept version
-//! pins the one it is compared with, so switching cannot change its check midway.
+//! pins the one it may explicitly be compared with.
 use crate::render::{render_one, RenderArgs, Source};
 use anyhow::{ensure, Context, Result};
 use gb_render::contact_sheet;
@@ -101,6 +101,8 @@ pub fn promote(root: &Path, delivery: &Path, id: &str) -> Result<Value> {
     let mut files = vec![];
     let mut video = None;
     for (kind, f) in made["files"].as_object().context("the delivery lists no files")? {
+        // Legacy quality evidence is historical, not a new project standard.
+        if kind=="checkReport" { continue; }
         let name = Path::new(f["file"].as_str().unwrap_or("")).file_name().context("a file of the delivery has no name")?;
         if kind == "video" {
             video = Some((name.to_owned(), f["sha256"].as_str().unwrap_or("").to_owned()));
@@ -116,6 +118,12 @@ pub fn promote(root: &Path, delivery: &Path, id: &str) -> Result<Value> {
     gb_core::file_access::create_dir(&dst).context("choose a fresh standard name, existing references are preserved")?;
     // Publish the manifest last. Incomplete snapshots are never selected.
     made["name"] = json!(id);
+    if let Some(m)=made.as_object_mut() {
+        for k in ["check","pass","checks","notRun","failures"] { m.remove(k); }
+    }
+    if let Some(m)=made["files"].as_object_mut(){m.remove("checkReport");}
+    if let Some(m)=made["reference"].as_object_mut(){m.remove("pass");}
+    if made["decision"]["is"]=="overridden" { if let Some(m)=made.as_object_mut(){m.remove("decision");} }
     let result = (|| -> Result<()> {
         for (to, bytes) in &files { gb_core::file_access::write(dst.join(to), bytes)?; }
         if let Some((name, expected)) = video {
@@ -236,7 +244,8 @@ mod tests {
         assert!(promote(&root, &src, "v1").is_err(), "the model was changed");
         gb_core::file_access::write(src.join("test.glb"), "snapshot")?;
         state("failed")?;
-        assert!(promote(&root, &src, "previous-failure").is_ok(), "an explicit standard need not pass optional diagnostics");
+        assert!(promote(&root, &src, "previous-failure").is_ok(), "historical quality verdicts do not affect an intact delivery");
+        assert!(read(&root.join("references/previous-failure/standard.json"))?.get("check").is_none());
         state("passed")?;
         assert!(promote(&root, &src, "../bad").is_err());
         // Every part of a delivery has to be there, and it has to be one.

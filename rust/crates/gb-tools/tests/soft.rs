@@ -357,11 +357,10 @@ fn what_it_cannot_give_is_left_to_the_motion_and_bone_is_firm() {
     let left = shallow.overlap("body", "fin_L", 0, 1.0);
     println!("{still} measured {left}");
     assert!(left > 0.015 && shallow.at(0, 1.0).deepest() < 0.0151);
-    let told = gb_tools::gates::soft_flags(&json!([shallow.report]));
-    assert!(told.len() == 1 && told[0]["severity"] == "warning" && told[0]["look"].as_str().unwrap().contains("--between body,fin_L"), "{told:?}");
+    assert!(shallow.row()["pressed"].as_f64().unwrap()>0., "{}", shallow.row());
     // The skin under the limb is held by bone.
     let f = build(&soft(seal(), json!({"by": ["fin"], "depth": 0.06}))).unwrap();
-    assert!(gb_tools::gates::soft_flags(&json!([f.report])).is_empty(), "{}", f.row());
+    assert!(f.row()["stillIn"].is_null() && f.row()["off"]["ranOut"].as_u64().unwrap_or(0)==0, "{}", f.row());
     let s = f.at(0, 1.0);
     let low = (0..s.out.len()).min_by(|a, b| s.out[*a].total_cmp(&s.out[*b])).unwrap();
     // Its place as built, not the stock idle clip's recentered time zero.
@@ -526,9 +525,8 @@ fn what_makes_no_dent_is_told_from_what_needs_none() {
     let seen = sunk.touch("body", "stone", 0, still["time"].as_f64().unwrap());
     println!("{seen}");
     assert!(sunk.row()["touches"] == 0.0 && still["part"] == "stone" && still["into"] == "body" && still["by"].as_f64().unwrap() > 0.05, "{still}");
-    // And what to do about it is another thing: no depth would help.
-    let said = |f: &File| gb_tools::gates::soft_flags(&json!([f.report])).iter().find(|f| f["severity"] == "warning").map(|f| f["look"].as_str().unwrap().to_string()).unwrap();
-    assert!(said(&sunk).contains("doesn't give way at all") && !said(&sunk).contains("depth"), "{}", said(&sunk));
+    // Raw measured skin response, not a prescribed correction.
+    assert_eq!(sunk.row()["pressed"].as_f64().unwrap_or(0.),0.);
 
     let mut r = soft(seal(), json!({"by": ["fin"], "depth": 0.06}));
     r["soft"]["again"] = json!({"by": ["fin"], "depth": 0.06});
@@ -566,8 +564,7 @@ fn too_few_shapes_are_told_and_stay_within_the_depth() {
     let seen = off_by.into_iter().fold(0.0, f64::max);
     println!("off {off} seen {seen}");
     assert!((off - seen).abs() < 0.25 * off + 1e-3);
-    let told = gb_tools::gates::soft_flags(&json!([few.report]));
-    assert!(told.iter().any(|f| f["issue"] == "tooFewShapes" && f["severity"] == "warning"), "{told:?}");
+    let off=&few.row()["off"]; assert!(off["ranOut"].is_u64() && off["most"].as_f64().unwrap()>0. && off["time"].as_f64().unwrap().is_finite(), "{off}");
 }
 
 /// How soon a dent begins is in seconds, whatever the clip's keys, and 0 is not at all.
@@ -650,8 +647,7 @@ fn physical_pressure_limits_the_exported_dent() {
     assert!(after < 0.8 * before);
     assert!(!hard.row()["stillIn"].is_null());
     assert!(!unloaded.row()["stillIn"].is_null(), "zero-pressure contact was hidden: {}", unloaded.row());
-    let told = gb_tools::gates::soft_flags(&json!([hard.report]));
-    assert!(told.iter().any(|f| f["look"].as_str().is_some_and(|s| s.contains("prescribed-pressure material"))));
+    assert_eq!(hard.row()["materialConstrained"], true, "{}", hard.row());
     assert!(unloaded.row()["physical"]["pressurePa"] == 0.0);
 }
 

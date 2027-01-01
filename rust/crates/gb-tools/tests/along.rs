@@ -99,7 +99,8 @@ fn a_repeating_path_runs_down_the_chain_and_closes_its_loop() {
         last = now;
     }
     let half = build(recipe(json!([{"op": "along", "chain": "tail", "path": wave, "repeat": true, "cycles": 0.5}]), json!({}))).unwrap();
-    assert_eq!(half.ops["diagnostics"][0]["code"], "motion.loopSeam");
+    let (a,b)=(half.chain("tail","",0.),half.chain("tail","",2.));
+    assert!(a.iter().zip(&b).any(|(p,q)|len(sub(*p,*q))>1e-3), "half-cycle endpoints should differ: {a:?} {b:?}");
 }
 
 #[test]

@@ -27,7 +27,7 @@ For engine development, run `cargo test --locked --release --workspace` from
 this directory.
 
 For command, field and optional skill lookup, see [Documentation](../README.md#documentation).
-Quality checks are optional; `check --glb` checks an existing GLB without a recipe.
+Ordinary previews do not scan for issues. Selected `try` or `render --show` overlays show measured geometry; `validate --glb FILE` diagnoses file integrity and playback compatibility. Builds validate integrity before export.
 
 **Motion recipe migration (source-built versions):** the automatic support-schedule
 gait generator has been removed. Legacy `motion.clips.NAME.supportSchedule` and

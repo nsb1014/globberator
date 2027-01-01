@@ -1,5 +1,5 @@
-//! Three small bodies pass every hard gate through the build the CLI uses, and
-//! deliberate defects in them are found.
+//! Explicit exported structure, authored contracts and selected visual measurements
+//! on three unlike bodies, with seeded numeric controls.
 use gb_core::Recipe;
 use serde_json::json;
 use std::path::PathBuf;
@@ -47,7 +47,7 @@ fn measured(name: &str) -> Recipe {
 }
 
 #[test]
-fn static_gate_check_reports_unbuilt_deformation_rules_as_not_tested() {
+fn static_build_reports_unbuilt_authored_deformation_rules_as_not_tested() {
     let mut recipe = measured("walker");
     recipe.0["expectations"]["clips"] = json!([]);
     recipe.0["expectations"]["deformations"] = json!([{
@@ -56,41 +56,41 @@ fn static_gate_check_reports_unbuilt_deformation_rules_as_not_tested() {
     }]);
     let opts = gb_tools::BuildOptions { anim: false, texture: 128, ao_rays: 4, ..Default::default() };
     let out = std::env::temp_dir().join(format!("gb-static-deformations-{}", std::process::id()));
-    let result = gb_tools::cmd::write_build(&recipe, &opts, &out, Some("static"), true, false).unwrap();
+    let result = gb_tools::cmd::write_build(&recipe, &opts, &out, Some("static"), true).unwrap();
     let report: serde_json::Value = serde_json::from_slice(
         &std::fs::read(result["report"].as_str().unwrap()).unwrap()).unwrap();
-    assert_eq!(report["gates"]["pass"], serde_json::Value::Null, "{}", report["gates"]);
-    assert_eq!(report["gates"]["complete"], true, "every check that applies has run");
-    assert_eq!(report["diagnostics"]["declaredDeformations"]["events"], json!([]));
-    let row = &report["diagnostics"]["declaredDeformations"]["rules"][0];
+    assert!(report.get("gates").is_none());
+    assert_eq!(report["authoredContracts"]["deformations"]["events"],json!([]));
+    let row=&report["authoredContracts"]["deformations"]["rules"][0];
     assert_eq!(row["status"],"not tested");
     assert_eq!(row["check"],"stretch");
     assert_eq!(row["reason"],"clip not built");
-    assert_eq!(result["gates"]["notTested"],json!([row]));
+    gb_tools::pipeline::ensure_authored_contracts(&report).unwrap();
     recipe.0["expectations"]["deformations"] = json!([]);
-    let control = gb_tools::cmd::write_build(&recipe, &opts, &out, Some("static-control"), true, false).unwrap();
-    assert_eq!(control["gates"]["pass"],true);
+    let control = gb_tools::cmd::write_build(&recipe, &opts, &out, Some("static-control"), true).unwrap();
+    let control_report=serde_json::from_slice(&std::fs::read(control["report"].as_str().unwrap()).unwrap()).unwrap();
+    gb_tools::pipeline::ensure_authored_contracts(&control_report).unwrap();
     let _ = std::fs::remove_dir_all(out);
 }
 
-/// `check` no longer builds twice to show this, so it is shown here.
+/// Developer regression: a cache-free second build produces identical bytes.
 #[test]
 fn the_same_recipe_builds_the_same_file() {
     for name in ["walker", "flyer", "swimmer"] {
-        let opts = gb_tools::BuildOptions { texture: 256, ao_rays: 8, checks: gb_tools::checks::Plan::none(), ..Default::default() };
+        let opts = gb_tools::BuildOptions { texture: 256, ao_rays: 8, uncached: true, ..Default::default() };
         let build = || gb_tools::build_asset(&measured(name), &opts).unwrap().glb;
         assert!(build() == build(), "{name} came out different the second time");
     }
 }
 
 #[test]
-fn small_bodies_pass_the_hard_gates() {
+fn small_bodies_export_declared_contracts_and_measurements() {
     let scratch = std::env::temp_dir().join(format!("gb-gates-{}", std::process::id()));
     for (name, texture) in [("walker", 256), ("flyer", 1024), ("swimmer", 1024)] {
         let opts = gb_tools::BuildOptions { texture, ao_rays: 8, ..Default::default() };
         let out = scratch.join(name);
-        let v = gb_tools::cmd::write_build(&measured(name), &opts, &out, Some(name), true, false)
-            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        let recipe=measured(name);
+        let v=gb_tools::cmd::write_build(&recipe,&opts,&out,Some(name),true).unwrap_or_else(|e|panic!("{name}: {e}"));
         // Keep the Rust-only suite usable without optional Node tooling.
         if PathBuf::from(playback::TOOLS).join("node_modules/three/package.json").is_file() {
             let path = PathBuf::from(v["glb"].as_str().unwrap());
@@ -117,21 +117,34 @@ fn small_bodies_pass_the_hard_gates() {
         assert_eq!(anatomy["pass"], true, "{name}: {anatomy}");
         let checks = anatomy["checks"].as_array().unwrap();
         assert!(checks.len() >= 4 && checks.iter().all(|c| c["pass"] == true), "{name}: {checks:?}");
-        let gates = report["gates"]["gates"].as_array().expect("gates");
-        // The walker's feet follow held paths, so its holds are checked too.
-        let mut want = vec!["valid GLB", "clips exist and loop endpoints match", "planted feet neither slide nor sink",
-            "no detached or missing geometry", "required anatomy"];
-        if name == "walker" { want.push("holds"); }
-        assert_eq!(gates.iter().map(|g| g["gate"].as_str().unwrap()).collect::<Vec<_>>(), want, "{name}");
-        assert!(gates.iter().any(|g| g["gate"] == "required anatomy" && g["blocking"] == true), "{name}: {gates:?}");
-        for gate in gates {
-            assert_eq!(gate["pass"], true, "{name}: {}", serde_json::to_string_pretty(gate).unwrap());
+        gb_tools::pipeline::ensure_authored_contracts(&report).unwrap();
+        if name=="walker" {
+            let rows=report["authoredContracts"]["holds"].as_array().unwrap();
+            assert!(!rows.is_empty()&&rows.iter().all(|r|r["reached"]!=false),"{rows:?}");
         }
-        let flags = report["flags"].as_array().expect("flags");
-        for f in flags {
-            assert!(f["severity"] == "warning" || f["severity"] == "info", "{name}: {f}");
-            assert!(f["look"].as_str().is_some_and(|s| !s.trim().is_empty()), "{name}: {f}");
+        assert!(report.get("gates").is_none()&&report.get("flags").is_none());
+        let path=PathBuf::from(v["glb"].as_str().unwrap());
+        let expected:Vec<String>=recipe.0["expectations"]["clips"].as_array().into_iter().flatten().filter_map(|c|c.as_str().map(str::to_owned)).collect();
+        let valid=gb_tools::validate::validate_file(&path,&expected).unwrap();
+        assert_eq!(valid["valid"],true,"{valid}");
+        assert_eq!(valid["requiredClipsReadable"],true,"{valid}");
+        let glb=gb_render::scene::GlbAsset::load(&std::fs::read(&path).unwrap()).unwrap();
+        assert!(gb_tools::validate::socket_findings(&glb).is_empty());
+        let floor=gb_tools::floor_measurements::measure(&glb,None).unwrap();
+        assert!(floor["clips"].as_array().unwrap().iter().all(|c|c["grounded"]==false||c["thirdDepthM"].as_f64().unwrap()<=0.003),"{floor}");
+        let markers=gb_tools::support_measurements::measure(&glb,Some(&recipe),None).unwrap();
+        let (lo,hi)=glb.scene(0,None,0.,false).unwrap().bounds();
+        let limit=0.01*(hi[1]-lo[1]).max(0.5*(hi[0]-lo[0]).max(hi[2]-lo[2])).max(1e-6);
+        for row in markers["clips"].as_object().unwrap().values().flat_map(|c|c.as_object().into_iter().flat_map(|o|o.values()).filter(|v|v.is_object())) {
+            assert_ne!(row["measured"],false,"{row}");
+            assert!(row["slide"].as_f64().is_none_or(|v|v<=limit)&&row["sink"].as_f64().is_some_and(|v|v<=limit),"{row}");
         }
+        let source=gb_tools::render::Source::from_glb(&path,0).unwrap();
+        let view=gb_tools::show::render_views(&source,&out.join("pieces"),&gb_tools::render::RenderArgs{width:128,height:128,views:vec!["side".into()],..Default::default()},"",&gb_tools::show::ShowArgs{mode:"pieces".into(),time:None,between:None}).unwrap();
+        let measured=view["show"]["measurement"]["measuredFaces"].as_u64().unwrap() as usize;
+        let faces=glb.scene(0,None,0.,false).unwrap().meshes.iter().map(|m|m.indices.len()/3).sum::<usize>();
+        assert_eq!(measured,faces);
+        assert!(view["show"]["measurement"]["components"].as_u64().unwrap()>0);
     }
     let _ = std::fs::remove_dir_all(scratch);
 }
@@ -155,30 +168,27 @@ fn renders_the_body() {
 fn requested_range_of_motion_sweeps_every_joint() {
     let recipe = measured("walker");
     let opts = gb_tools::BuildOptions { anim: false, texture: 256, ao_rays: 4,
-        checks: gb_tools::checks::Plan::of(Some(vec!["bend".into()]), false).unwrap(), ..Default::default() };
+        ..Default::default() };
     let res = gb_tools::build_asset(&recipe, &opts).unwrap();
-    let rom = &res.report["rom"];
+    let (_,_,rom)=gb_tools::rom::sweep(&res.asset,&recipe,&[]);
     assert_eq!(rom["openEdges"], 0, "the clay surface must be closed");
     let joints = rom["joints"].as_array().unwrap();
     let row = |b: &str| joints.iter().find(|j| j["bone"] == b).unwrap_or_else(|| panic!("{b} not swept"));
     for b in ["fore_upper_L", "fore_lower_L", "hind_upper_L", "neck1", "head", "tail_1"] { row(b); }
     let elbow = row("fore_lower_L");
-    assert!(elbow["worst"]["loss"].as_f64().unwrap().abs() < gb_tools::gates::ROM_INFO_VOLUME, "{elbow}");
-    assert!(elbow["worstFold"]["share"].as_f64().unwrap() < gb_tools::gates::ROM_INFO_FOLD, "{elbow}");
-    let flags = gb_tools::gates::rom_flags(rom);
-    // Both hips fold their skin past the warning line, and say so. The elbow
-    // and a tail joint don't, and are left alone.
-    let creased = |bone: &str| flags.iter().find(|f| f["bone"] == bone && f["folded"].is_number());
-    for name in ["hind_upper_L", "hind_upper_R"] {
-        assert!(row(name)["worstFold"]["share"].as_f64().unwrap() >= gb_tools::gates::ROM_WARN_FOLD, "{}", row(name));
-        assert_eq!(creased(name).unwrap()["severity"], "warning");
+    assert!(elbow["worst"]["loss"].as_f64().unwrap().abs() < 0.20, "{elbow}");
+    assert!(elbow["worstFold"]["share"].as_f64().unwrap() < 0.05, "{elbow}");
+    // Fixture control: compare the actual crease shares on unlike joints.
+    for name in ["hind_upper_L","hind_upper_R"] {
+        assert!(row(name)["worstFold"]["share"].as_f64().unwrap()>=0.08,"{}",row(name));
     }
-    for name in ["fore_lower_L", "fore_lower_R", "tail_1"] { assert!(creased(name).is_none(), "{flags:?}"); }
+    for name in ["fore_lower_L","fore_lower_R","tail_1"] {
+        assert!(row(name)["worstFold"]["share"].as_f64().unwrap()<0.05&&row(name)["worst"]["loss"].as_f64().unwrap().abs()<0.20,"{}",row(name));
+    }
     // Side-bending a hind leg under the body runs it into the other hind leg:
     // a collision with a neighbour, told apart from the joint's own crease.
     let hip = row("hind_upper_R");
     assert!(hip["contacts"].as_array().unwrap().iter().any(|c| c["kind"] == "collision" && c["into"] == "hind_upper_L"), "{hip}");
-    assert!(flags.iter().any(|f| f["bone"] == "hind_upper_R" && f["kind"] == "collision"), "{flags:?}");
 }
 
 #[test]

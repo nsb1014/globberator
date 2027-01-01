@@ -255,7 +255,7 @@ fn two_measured_strides_on_one_rig() {
     }
     let rm = audit(&game(&r, &tmp.join("rm"), true), &r);
     let ip = audit(&game(&r, &tmp.join("ip"), false), &r);
-    assert!(rm["clean"] == true && ip["clean"] == true, "{} {}", rm["findings"], ip["findings"]);
+    for report in [&rm,&ip] {assert!(report["findings"].as_array().unwrap().is_empty() && report.get("unmeasuredSupportClips").is_none() && report.get("unmeasuredRecipeChains").is_none(), "{report}");}
     let stride = |a: &Value, name: &str| {
         let c = a["clips"].as_array().unwrap().iter().find(|c| c["clip"] == name).unwrap();
         (c["stride"]["measuredRecipeUnits"].as_f64().unwrap(), c["frequencyHz"].as_f64().unwrap())
@@ -412,7 +412,7 @@ fn curved_swimmer_axial_wave_and_folding_fin_tips() {
         assert!((v.0[0] - w[0]).abs() + (v.0[1] - w[1]).abs() + (v.0[2] - w[2]).abs() < 1e-4, "{k} loop seam");
     }
     let report = audit(&glb, &r);
-    assert!(report["clean"] == true, "{}", report["findings"]);
+    assert!(report["findings"].as_array().unwrap().is_empty() && report.get("unmeasuredSupportClips").is_none() && report.get("unmeasuredRecipeChains").is_none(), "{report}");
 }
 
 /// A socket-mounted inactive claw carrier must inherit the current fin
@@ -535,11 +535,11 @@ fn seeded_faults_name_the_chain_and_interval() {
     // the tripod planted across the seam moves against the root there: those
     // are slips, with the direction reported.
     let all = findings(&rm, "doubled");
-    let d: Vec<&Value> = all.iter().copied().filter(|f| f["kind"] == "doubledRoot").collect();
+    let d: Vec<&Value> = all.iter().copied().filter(|f| f["kind"] == "rootLikeSupportTravel").collect();
     assert_eq!(d.len(), 1, "{all:?}");
     assert_eq!(d[0]["chain"], "root");
     assert!(d[0]["supports"].as_array().unwrap().len() >= 2, "{}", d[0]);
-    for f in all.iter().filter(|f| f["kind"] != "doubledRoot") {
+    for f in all.iter().filter(|f| f["kind"] != "rootLikeSupportTravel") {
         assert_eq!(f["kind"], "slip", "{f}");
         assert!(f["againstRoot"]["directionCos"].as_f64().unwrap() < 0.9, "{f}");
     }
@@ -798,20 +798,18 @@ fn diagnose_one_seeded_fault_and_measure_a_reversible_edit() {
     }
     let samples: Vec<f64> = d["samples"].as_array().unwrap().iter().map(|s| s["time"].as_f64().unwrap()).collect();
     assert!(samples[0] < samples[1] && samples[1] < samples[2] || samples[1] == worst, "{samples:?}");
-    // The cause: a weight seam, not the motion or the rest geometry.
-    assert_eq!(d["likely"], "weights", "{}", d["indicators"]);
+    // Direct weight-edge evidence, not an automatically inferred cause.
+    assert!(d.get("likely").is_none() && d.get("control").is_none());
     let w = &d["indicators"]["weights"];
     assert!(w["regionEdgeJump"].as_f64().unwrap() > 5. * w["boneEdgeJump"].as_f64().unwrap(), "{w}");
-    assert_eq!(d["control"]["path"], "skin.paint");
-    assert_eq!(d["control"]["bone"], "middle_lower");
-    // The same knees without the seam are not blamed on their weights.
+    // The same knees without the seeded seam have less abrupt weight edges.
     let sound = tmp.join("sound.json");
     write_json(&sound, &sound_body);
     let s = diag(&game(&sound, &tmp.join("sound"), false), &sound, "d-sound", None);
-    assert_ne!(s["likely"], "weights", "{}", s["indicators"]);
-    // One reversible edit: the suggested smoothing stroke, then its removal.
+    assert!(w["regionEdgeJump"].as_f64().unwrap()>s["indicators"]["weights"]["regionEdgeJump"].as_f64().unwrap(),"{} {}",d["indicators"],s["indicators"]);
+    // One independently authored reversible smoothing edit, then its removal.
     let mut edited = seeded.clone();
-    edited["skin"]["paint"].as_array_mut().unwrap().push(d["control"]["edit"].clone());
+    edited["skin"]["paint"].as_array_mut().unwrap().push(json!({"op":"smooth","bone":"middle_lower","iterations":40,"strength":1.0,"region":{"within":0.9}}));
     let re = tmp.join("edited.json");
     write_json(&re, &edited);
     let like = tmp.join("d-base/diagnosis.json");

@@ -4,13 +4,12 @@ use gb_core::Recipe;
 use gb_render::scene::GlbAsset;
 use serde_json::{json, Value};
 
-struct Built { glb: GlbAsset, report: Value, flags: Vec<Value> }
+struct Built { glb: GlbAsset, report: Value }
 
 fn build(r: Value) -> anyhow::Result<Built> {
     let opts = gb_tools::BuildOptions { texture: 256, ao_rays: 4, ..Default::default() };
     let b = gb_tools::build_asset(&Recipe::from_value(r)?, &opts)?;
-    let flags = gb_tools::gates::layer_flags(&b.report["layers"]);
-    Ok(Built { glb: GlbAsset::load(&b.glb)?, report: b.report, flags })
+    Ok(Built { glb: GlbAsset::load(&b.glb)?, report: b.report })
 }
 
 fn trunk() -> (Value, impl Fn(f64) -> Value) {
@@ -136,7 +135,7 @@ fn a_fan_and_the_row_on_it_stay_in_order_open_half_closed_and_closed() {
         assert!(l["tilt"].as_f64().unwrap() > 3.0 && l["restLift"].as_f64().unwrap() < 0.01, "a leaning row does not pile up: {l}");
         assert_eq!(b.report["layers"][format!("cover{side}")]["cutting"], 0);
     }
-    assert!(b.flags.is_empty(), "{:?}", b.flags);
+    assert!(b.report["layers"].as_object().unwrap().values().all(|l| l["cutting"].as_u64().unwrap_or(0)==0), "{}", b.report["layers"]);
 }
 
 #[test]
@@ -163,7 +162,8 @@ fn scales_open_about_their_roots_when_the_back_arches() {
     for n in &all { for t in [0.0, 0.5, 1.5] { assert!(len(sub(b.root(n, t), loose.root(n, t))) < 1e-5, "{n} leaves the body"); } }
     let opens = b.clip()["layers"]["scale"]["opens"]["by"].as_f64().unwrap();
     assert!((1.0..25.0).contains(&opens), "{opens}");
-    assert_eq!((&b.report["layers"]["scale"]["cutting"], b.flags.len()), (&json!(0), 0));
+    assert_eq!(b.report["layers"]["scale"]["cutting"], json!(0));
+    assert!(b.report["layers"].as_object().unwrap().values().all(|l|l["cutting"].as_u64().unwrap_or(0)==0));
 }
 
 #[test]
@@ -180,7 +180,7 @@ fn a_scale_without_a_bone_settles_at_rest_and_is_reported_when_it_cuts() {
     let b = build(scales(json!({"pitch": 90}), json!({"next": "over"}))).unwrap();
     let l = &b.report["layers"]["scale"];
     assert!(l["cutting"].as_u64().unwrap() > 0 && l["worst"]["clip"] == "act" && l["worst"]["depth"].as_f64().unwrap() > 0.005, "{l}");
-    assert_eq!((b.flags.len(), &b.flags[0]["severity"], &b.flags[0]["blocking"]), (1, &json!("warning"), &json!(false)));
+    assert_eq!(b.report["layers"].as_object().unwrap().values().filter(|l|l["cutting"].as_u64().unwrap_or(0)>0).count(),1);
     let mut still = scales(json!({"pitch": 90}), json!({"next": "over"}));
     still["motion"]["clips"]["act"]["tracks"] = json!({});
     assert_eq!(build(still).unwrap().report["layers"]["scale"]["cutting"], 0);
@@ -238,7 +238,7 @@ fn plates_that_cross_at_a_right_angle_are_reported() {
     let b = build(r).unwrap();
     let l = &b.report["layers"]["high"];
     assert_eq!((&l["cutting"], &l["steep"], &l["worst"]["depth"]), (&json!(1), &json!(1), &Value::Null), "{l}");
-    assert!(b.flags.len() == 1 && b.flags[0]["look"].as_str().unwrap().contains("too steep") && b.flags[0]["blocking"] == false, "{:?}", b.flags);
+    assert_eq!(b.report["layers"].as_object().unwrap().values().filter(|l|l["cutting"].as_u64().unwrap_or(0)>0).count(),1);
 }
 
 #[test]

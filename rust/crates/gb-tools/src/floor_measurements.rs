@@ -1,47 +1,31 @@
-//! Physical gate 3: independently of foot sockets, check the serialized skin.
-use super::*;
-use anyhow::Context;
+//! Explicit measurement of serialized skin against its declared ground windows.
+use crate::behavior::ground::GroundFrame;
+use anyhow::{Context, Result};
+use gb_core::json as j;
+use gb_render::GlbAsset;
+use serde_json::{json, Value};
+use std::collections::HashSet;
 
-// Three millimetres tolerates small sole tessellation and skinning errors.
-const LIMIT_M: f64 = 0.003;
-
-pub(super) fn measure(glb: &GlbAsset) -> Result<Value> {
-    measure_for(glb, None)
-}
-
-pub(super) fn measure_for(glb: &GlbAsset, only: Option<&str>) -> Result<Value> {
+/// Sample exact keys, midpoints and declared ground-window moments on every
+/// exported mesh level. No aesthetic grade or default scan.
+pub fn measure(glb: &GlbAsset, only: Option<&str>) -> Result<Value> {
     let mut rows = vec![];
-    let mut pass = true;
     for anim in j::arr(&glb.glb.json, "animations").iter().filter(|a| only.is_none_or(|name| a["name"].as_str() == Some(name))) {
         let name = anim["name"].as_str().context("unnamed animation")?;
-        // A clip that cannot be sampled fails on its own row; it does not stop
-        // the measurement of the clips that can.
         match clip_rows(glb, anim, name) {
-            Ok((clip, ok)) => {
-                // It never said it stands on the ground, so this is for review.
-                pass &= ok || anim["extras"]["globberator"]["groundAssumed"] == true;
-                rows.extend(clip);
-            }
-            Err(e) => {
-                pass = false;
-                rows.push(
-                    json!({"clip":name,"grounded":true,"pass":false,"error":format!("{e:#}")}),
-                );
-            }
+            Ok(clip) => rows.extend(clip),
+            Err(e) => rows.push(json!({"clip":name,"measurement":"unavailable","reason":format!("{e:#}")})),
         }
     }
-    Ok(
-        json!({"pass":pass,"limitM":LIMIT_M,"minimumVertices":3,"samples":"keys and midpoints","clips":rows}),
-    )
+    Ok(json!({"samples":"keys, midpoints and ground moments","clips":rows}))
 }
 
-fn clip_rows(glb: &GlbAsset, anim: &Value, name: &str) -> Result<(Vec<Value>, bool)> {
+fn clip_rows(glb: &GlbAsset, anim: &Value, name: &str) -> Result<Vec<Value>> {
     let mut rows = vec![];
-    let mut pass = true;
     let meta = &anim["extras"]["globberator"];
     if meta["grounded"] == false {
         rows.push(json!({"clip":name,"grounded":false}));
-        return Ok((rows, true));
+        return Ok(rows);
     }
     let travel = GroundFrame::new(meta);
     let mut keys = vec![];
@@ -92,17 +76,14 @@ fn clip_rows(glb: &GlbAsset, anim: &Value, name: &str) -> Result<(Vec<Value>, bo
                 peak = (-lowest[2], t, below.len(), -lowest[0]);
             }
         }
-        let ok = peak.0 <= LIMIT_M;
-        pass &= ok;
         rows.push(json!({"clip":name,"lod":lod,"mesh":mesh,"grounded":true,
                 "keys":keys.len(),"samples":times.len(),"peakTime":peak.1,"belowVertices":peak.2,
-                "thirdDepthM":peak.0,"deepestAtPeakM":peak.3,"pass":ok}));
+                "thirdDepthM":peak.0,"deepestAtPeakM":peak.3}));
         let row = rows.last_mut().unwrap();
         if assumed { row["assumed"] = json!(true); }
         if meta["groundTimes"].is_array() { row["groundTimes"] = meta["groundTimes"].clone(); }
-        if !ok && !assumed { row["fix"] = json!(format!("Raise the body or change the pose there. If {name} should be below the ground at {:.3} s, say when it is on the ground: motion.clips.{name}.ground, false or [[from, to], ...]", peak.1)); }
     }
-    Ok((rows, pass))
+    Ok(rows)
 }
 
 #[cfg(test)]
@@ -148,14 +129,11 @@ mod tests {
             scene_extras: None,
         };
         let bytes = doc.to_glb().unwrap();
-        let recipe =
-            gb_core::Recipe::from_value(crate::ops::new_recipe("tip", "blank").unwrap()).unwrap();
-        let result = super::super::check(&bytes, &recipe, &json!({"errors":0}), None).unwrap();
-        let gate = &result["gates"][2];
-        assert_eq!(gate["pass"], false);
-        let clips = &gate["detail"]["wholeMeshGround"]["clips"];
-        assert_eq!(clips[0]["pass"], true);
-        assert_eq!(clips[1]["pass"], false);
+        let source = GlbAsset::load(&bytes).unwrap();
+        let result = measure(&source, None).unwrap();
+        let clips = &result["clips"];
+        assert!(clips[0]["thirdDepthM"].as_f64().unwrap() <= 0.003);
+        assert!(clips[1]["thirdDepthM"].as_f64().unwrap() > 0.003);
         assert_eq!(clips[1]["peakTime"], 0.125);
         assert_eq!(clips[1]["samples"], 3);
         assert_eq!(clips[1]["belowVertices"], 3);

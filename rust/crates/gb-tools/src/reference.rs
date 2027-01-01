@@ -913,7 +913,6 @@ pub fn compare(lock: &Value, subject: &Subject, a: &CompareArgs) -> Result<Value
     }
     out["checks"] = checks_summary(&out);
     out["findings"] = json!(findings);
-    out["pass"] = out["checks"]["pass"].clone();
     if let Some(o) = a.out {
         if !tiles.is_empty() {
             let sheet = gb_render::contact_sheet(&tiles, tiles.len().min(3), Some(&format!("reference comparison: {}", Path::new(&subject.label).file_name().map_or(subject.label.clone(), |n| n.to_string_lossy().into_owned()))))?;
@@ -1605,12 +1604,6 @@ pub fn propose(recipe: &gb_core::Recipe, lock: &Value, lock_path: &Path, subject
         "before": before["report"], "after": after["report"], "search": out.join("search.json")}))
 }
 
-/// The reference gate for `check`: required declared checks must pass and
-/// be evaluated.
-pub fn gate(c: &Value) -> Value {
-    json!({"gate": "reference", "pass": c["checks"]["pass"], "class": "design", "blocking": true,
-        "failed": c["checks"]["failed"], "unevaluated": c["checks"]["unevaluated"], "detail": {"report": c["report"], "sheet": c["sheet"]}})
-}
 
 #[cfg(test)]
 mod tests {

@@ -16,7 +16,7 @@ fn blank() -> Value {
 fn build(r: &Value, dense: bool) -> gb_tools::pipeline::BuildResult {
     let result = build_asset(&Recipe::from_value(r.clone()).unwrap(), &BuildOptions {
         dense, triangles: vec![9000,4000,1800], texture: 64, ao_rays: 1,
-        checks: gb_tools::checks::Plan::none(), ..Default::default()
+        ..Default::default()
     }).unwrap();
     assert_eq!(result.report["validation"]["errors"], 0, "{}", result.report["validation"]);
     result

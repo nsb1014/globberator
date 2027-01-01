@@ -1,4 +1,6 @@
-//! Ordinary overlap uses the shipped skin, not the nearest unrelated ray exit.
+//! Selected overlap views use the shipped skin, not an unrelated dense ray.
+//! Aggregate flags, severity, cache reuse and against-delta rules are retired;
+//! raw measurements are requested at an actual clip time and LOD.
 mod common;
 #[path = "common/bodies.rs"]
 mod bodies;
@@ -8,19 +10,41 @@ use gb_render::scene::GlbAsset;
 use serde_json::{json,Value};
 use std::path::Path;
 
-fn check(d: &Path, name: &str, r: &Value, fresh: bool) -> Value {
-    let p=d.join("recipe.json"); write_json(&p,r);
-    let out=d.join(name);
-    let mut args=vec!["check",p.to_str().unwrap(),"--only","overlap","--lods","6000,2500,1200",
-        "--texture","128","--ao-rays","4","--out",out.to_str().unwrap()];
-    if fresh { args.push("--fresh"); }
-    common::check_saved(&args).unwrap()
+fn build(d:&Path,name:&str,r:&Value,extra:&[&str])->Value {
+    let p=d.join("recipe.json");write_json(&p,r);let out=d.join(name);
+    let mut args=vec!["build",p.to_str().unwrap(),"--lods","6000,2500,1200","--texture","128",
+        "--ao-rays","4","--out",out.to_str().unwrap()];
+    args.extend_from_slice(extra);let v=cli(&args).unwrap();
+    assert!(v.get("pass").is_none()&&v.get("checks").is_none(),"{v}");v
 }
 fn file(r:&Value)->GlbAsset {
     GlbAsset::load(&std::fs::read(r["glb"].as_str().unwrap()).unwrap()).unwrap()
 }
-fn flags<'a>(r:&'a Value, clip:&str)->Vec<&'a Value> {
-    r["flags"].as_array().unwrap().iter().filter(|f| f["source"]=="clipping" && f["clip"]==clip).collect()
+fn view(d:&Path,name:&str,r:&Value,metric:&str,pair:Option<&str>,clip:Option<&str>,time:Option<f64>,lod:usize)->Value {
+    let out=d.join(name);let lod=lod.to_string();let at=time.map(|t|t.to_string());
+    let mut args=vec!["render","--glb",r["glb"].as_str().unwrap(),"--out",out.to_str().unwrap(),
+       "--show",metric,"--lod",&lod,"--size","160x120"];
+    if let Some(p)=pair{args.extend(["--between",p]);}
+    if let Some(c)=clip{args.extend(["--clip",c]);}
+    if let Some(t)=&at{args.extend(["--time",t]);}
+    let v=cli(&args).unwrap();assert!(v.get("pass").is_none()&&v["show"].get("pass").is_none(),"{v}");
+    assert!(Path::new(v["contactSheet"].as_str().unwrap()).is_file());v["show"].clone()
+}
+fn depth(v:&Value)->f64{v["measurement"]["peakDepth"].as_f64().unwrap_or(0.)}
+fn exact_witness(glb:&GlbAsset,lod:usize,clip:&str,v:&Value) {
+    let scene=glb.render_scene(lod,Some(clip),v["time"].as_f64().unwrap(),false).unwrap();
+    let witness=&v["measurement"]["peakWitness"];
+    let at=|w:&Value|->V3{
+        let m=&scene.meshes[w["mesh"].as_u64().unwrap() as usize];
+        let f=w["triangle"].as_u64().unwrap() as usize;
+        let shares=w["barycentric"].as_array().unwrap();
+        let p=[0,1,2].map(|axis|(0..3).map(|k|m.positions[3*m.indices[3*f+k] as usize+axis] as f64*
+            shares[k].as_f64().unwrap()).sum::<f64>());
+        let q:V3=serde_json::from_value(w["point"].clone()).unwrap();
+        assert!(len(sub(p,q))<0.0002,"{w}");q
+    };
+    let a=at(&witness["source"]);let b=at(&witness["target"]);
+    assert!((len(sub(a,b))-depth(v)).abs()<0.0002,"{v}");
 }
 fn region(glb:&GlbAsset, lod:usize, name:&str, clip:Option<&str>, t:f64)->Vec<[V3;3]> {
     let j=&glb.glb.json;
@@ -55,36 +79,22 @@ fn walker()->Value {
     r["expectations"]["clips"]=json!(["crossed","quiet"]);r
 }
 #[test]
-fn crossed_foreleg_warns_about_the_actual_body_hit_and_reuses_the_other_clip() {
-    let unique=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
-    let d=unique.path();
-    let mut r=walker();
-    // Cache lives in the current project. A private, unique export identity
-    // avoids a prior failed test run pre-populating this edit's exact result.
-    r["name"]=json!(format!("exported overlap {}",d.file_name().unwrap().to_string_lossy()));
-    let first=check(&d,"first",&r,true);
-    let f=flags(&first,"crossed");
-    assert_eq!(f.iter().filter(|f|f["severity"]=="warning").count(),1,"{f:?}");
-    let hit=f.iter().find(|f|f["severity"]=="warning").unwrap();
-    assert_eq!(hit["between"],json!(["body","fore_R"]));
-    assert!(hit["depthOfHeight"].as_f64().unwrap()>=0.05);
-    assert!(!f.iter().any(|f|f["between"]==json!(["fore_L","fore_R"])));
-    assert!(flags(&first,"quiet").is_empty());
-    // The exact old witness, coverage and pair counts now live in the report.
-    assert!(hit["look"].as_str().unwrap().contains("body and fore_R overlap"));
-    assert!(hit["look"].as_str().unwrap().contains("LOD0"));
-    let measured=&first["diagnostics"]["clipping"]["clips"]["crossed"]["exportedReview"]["coverage"][0];
-    assert_eq!(measured["times"].as_array().unwrap().len(),31);
-    let saved=common::read_json(Path::new(first["report"].as_str().unwrap()));
-    let full=flags(&saved,"crossed")[0];
-    for field in ["witnesses","places","out","mesh","metric","group","crosses"] {
-        assert!(full.get(field).is_some(),"saved findings preserve {field}");
-    }
-    assert_eq!(full["metric"],"exported touch maximum");
-    let witnesses=full["witnesses"].as_array().unwrap();
-    assert_eq!(witnesses.len(),3,"same fault at all three exported levels");
-    let glb=file(&first);
+fn crossed_foreleg_has_actual_body_hit_on_each_lod() {
+    let d=scratch("exported-overlap-actual");
+    let r=walker();let first=build(&d,"first",&r,&[]);let glb=file(&first);
     for lod in 0..3 {
+        let hit=view(&d,&format!("crossed-{lod}"),&first,"overlap",Some("body,fore_R"),Some("crossed"),
+            if lod==0{None}else{Some(0.5)},lod);
+        assert_eq!(hit["lod"],lod);
+        assert_eq!(hit["measurement"]["peakParts"],json!(["body","fore_R"]));
+        let (lo,hi)=glb.scene(lod,None,0.,false).unwrap().bounds();
+        assert!(depth(&hit)>0.0,"{hit}");
+        if lod==0 {
+            assert!(depth(&hit)/(hi[1]-lo[1])>=0.05,"{hit}");
+            assert!(hit["sampling"]["sampledCount"].as_u64().unwrap()>=31);
+            assert_eq!(hit["sampling"]["times"].as_array().unwrap().last().unwrap(),&json!(1.0));
+        }
+        exact_witness(&glb,lod,"crossed",&hit);
         let a=region(&glb,lod,"fore_L",Some("crossed"),0.533333333);
         let b=region(&glb,lod,"fore_R",Some("crossed"),0.533333333);
         let body=region(&glb,lod,"body",Some("crossed"),0.5);
@@ -92,104 +102,52 @@ fn crossed_foreleg_warns_about_the_actual_body_hit_and_reuses_the_other_clip() {
         assert_eq!(crossing(&a,&b),0,"the two actual forelegs do not cross");
         assert!(crossing(&body,&fore)>10,"the right foreleg crosses the actual body");
     }
-    let cov=&saved["reviewCoverage"]["clips"];
-    let c=cov.as_array().unwrap().iter().find(|c|c["clip"]=="crossed").unwrap();
-    assert_eq!(c["overlapLevels"][0]["times"].as_array().unwrap().len(),31);
-    assert_eq!(measured["unmeasuredPairs"],c["overlapLevels"][0]["unmeasuredPairs"]);
-    assert_eq!(c["overlapLevels"][1]["times"].as_array().unwrap().len(),1);
-    assert_eq!(c["overlapLevels"][2]["times"].as_array().unwrap().len(),1);
-    // An edit that changes the size of the actual first animation cannot
-    // invalidate an unchanged second animation just by shifting accessors.
-    r["motion"]["clips"]["crossed"]["length"]=json!(1.5);
-    let next=check(&d,"next",&r,false);
-    assert_eq!(next["checks"]["overlap"]["reused"],"1 of 2","{next}");
-    // A contact meant in one clip also must not invalidate the other.
-    r["motion"]["touches"]=json!([{"between":["body","fore_R"],"as":"press","depth":0.5,"clips":["crossed"]}]);
-    let meant=check(&d,"meant",&r,false);
-    assert_eq!(meant["checks"]["overlap"]["reused"],"1 of 2","{meant}");
-    assert!(flags(&meant,"crossed").is_empty(),"declared depth exceeds the actual hit");
-    let quiet=json!({"between":["body","hind_R"],"as":"press","depth":0.5,"clips":["quiet"]});
-    // Appending an unrelated row does not shift the crossed row or its path.
-    r["motion"]["touches"].as_array_mut().unwrap().push(quiet.clone());
-    let appended=check(&d,"appended",&r,false);
-    assert_eq!(appended["checks"]["overlap"]["reused"],"1 of 2","{appended}");
-    // Inserting the same row before it changes the crossed row's index and
-    // may change a saved source path, so both clips must remeasure.
-    r["motion"]["touches"].as_array_mut().unwrap().insert(0,quiet);
-    let inserted=check(&d,"inserted",&r,false);
-    assert!(inserted["checks"]["overlap"]["reused"].is_null(),"{inserted}");
-    assert!(flags(&inserted,"crossed").is_empty());
-
+    // Compare unchanged quiet skin across a duration edit. Old per-clip
+    // quality-cache invalidation assertions no longer have a subject.
+    let mut edited=r.clone();edited["motion"]["clips"]["crossed"]["length"]=json!(1.5);
+    let next=build(&d,"next",&edited,&[]);let next_glb=file(&next);
+    let pose=|g:&GlbAsset|g.scene(0,Some("quiet"),0.5,false).unwrap().meshes.into_iter().map(|m|m.positions).collect::<Vec<_>>();
+    assert_eq!(pose(&glb),pose(&next_glb));
 }
 
 #[test]
-fn easing_an_exported_overlap_keeps_the_same_finding_in_against() {
-    let unique=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
-    let d=unique.path();
-    let mut r=walker();
-    r["name"]=json!(format!("overlap delta {}",d.file_name().unwrap().to_string_lossy()));
-    let recipe=d.join("recipe.json");
-    let run=|name:&str, r:&Value, before:Option<&Path>| {
-        write_json(&recipe,r);
-        let out=d.join(name);
-        let mut args=vec!["check",recipe.to_str().unwrap(),"--lods","6000,2500,1200",
-            "--texture","128","--ao-rays","4","--out",out.to_str().unwrap(),"--fresh"];
-        if let Some(p)=before { args.extend(["--against",p.to_str().unwrap()]); } else {args.extend(["--only","clips,ground,pieces,overlap,stretch,bend"]);}
-        common::check_saved(&args).unwrap()
-    };
-    r["motion"]["clips"]["crossed"]=clip("fore_upper_R",[48.,0.,28.]);
-    let old=run("old",&r,None);
-    let old_path=Path::new(old["report"].as_str().unwrap());
-    let old_full=common::read_json(old_path);
-    assert_eq!(old_full["gates"]["complete"],true);
-    let before=flags(&old_full,"crossed").into_iter().find(|f|f["severity"]=="warning").unwrap();
-    r["motion"]["clips"]["crossed"]=clip("fore_upper_R",[46.,0.,26.]);
-    let eased=run("eased",&r,Some(old_path));
-    let new_full=common::read_json(Path::new(eased["report"].as_str().unwrap()));
-    let after=flags(&new_full,"crossed").into_iter().find(|f|f["severity"]=="warning").unwrap();
-    assert_eq!(before["group"],after["group"]);
-    assert_ne!((&before["bone"],&before["into"]),(&after["bone"],&after["into"]),
-        "the deepest witness moves to a different bone identity");
-    let changes=&eased["changes"]["flags"];
-    assert!(changes["new"].as_array().unwrap().iter().all(|f| f["source"]!="clipping" || f["clip"]!="crossed"),"{changes}");
-    assert!(changes["cleared"].as_array().unwrap().iter().all(|f|f!=&before["look"]),"{changes}");
-    assert!(changes["unchanged"].as_u64().unwrap()>0,"{changes}");
+fn easing_an_exported_overlap_still_measures_the_same_pair() {
+    let d=scratch("overlap-edit");let mut r=walker();
+    let mut old=None;
+    for (name,angle) in [("old",[48.,0.,28.]),("eased",[46.,0.,26.])] {
+        r["motion"]["clips"]["crossed"]=clip("fore_upper_R",angle);
+        let built=build(&d,name,&r,&[]);
+        let v=view(&d,&format!("{name}-view"),&built,"overlap",Some("body,fore_R"),Some("crossed"),Some(0.5),0);
+        assert!(depth(&v)>0.0,"{v}");
+        assert_eq!(v["measurement"]["peakParts"],json!(["body","fore_R"]));
+        exact_witness(&file(&built),0,"crossed",&v);
+        if let Some(before)=old.take() {
+            let before:Value=before;
+            assert_ne!(before["measurement"]["peakWitness"],v["measurement"]["peakWitness"],"the actual witness changes with the edit");
+        }else{old=Some(v);}
+    }
 }
 
-
 #[test]
-fn an_excluded_ground_clip_and_an_omitted_airborne_overlap_are_not_false_failures_or_repairs() {
-    let unique=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
-    let d=unique.path();
-    let mut r=walker();
-    r["name"]=json!(format!("subset review {}",d.file_name().unwrap().to_string_lossy()));
+fn excluded_ground_clip_and_omitted_airborne_clip_do_not_claim_clearance() {
+    let d=scratch("subset-review");let mut r=walker();
     r["motion"]["clips"]["spare"]=r["motion"]["clips"]["quiet"].clone();
-    r["motion"]["clips"]["spare"]["ground"]=json!(true);
-    // The spare grounded clip is explicitly outside this version; only
-    // quiet is expected. Crossed is airborne and has a real body overlap.
-    r["expectations"]["clips"]=json!(["quiet"]);
-    let recipe=d.join("recipe.json");
-    write_json(&recipe,&r);
-    let run=|name:&str, more:&[&str]| {
-        let out=d.join(name);
-        let mut args=[&["check",recipe.to_str().unwrap(),"--lods","6000,2500,1200","--texture","128","--ao-rays","4","--out",out.to_str().unwrap()][..],more].concat();
-        if !more.contains(&"--against"){args.extend(["--only","clips,ground,pieces,overlap,stretch,bend"]);}
-        common::check_saved(&args).unwrap()
-    };
-    let all=run("full",&[]);
-    assert_eq!(all["pass"],true,"{}",all["checks"]);
-    assert!(all["notRun"].as_array().unwrap().iter().all(|row|row["detail"]!="spare"),"{}",all["notRun"]);
-    assert!(flags(&all,"crossed").iter().any(|f|f["severity"]=="warning"),"actual exported airborne overlap");
-    let faults:Vec<_>=all["flags"].as_array().unwrap().iter().filter(|f|f["clip"]=="crossed").collect();
-    assert!(faults.iter().any(|f|f["source"]=="deformation"),"airborne strain also measured");
-    let subset=run("subset",&["--clips","quiet","--against",all["report"].as_str().unwrap()]);
-    assert_eq!(subset["pass"],true,"{subset}");
-    assert_eq!(subset["changes"]["clips"],json!({"removed":["crossed"]}));
-    assert!(subset["changes"]["notCompared"].is_null());
-    assert!(subset["changes"]["untestedIntent"].is_null(),"no grounded/hold declarations on the omitted airborne clip");
-    assert!(subset["changes"]["flags"]["cleared"].as_array().unwrap().iter().all(|f|faults.iter().all(|old|f!=&old["look"])),"{}",subset["changes"]);
+    r["motion"]["clips"]["spare"]["ground"]=json!(true);r["expectations"]["clips"]=json!(["quiet"]);
+    let all=build(&d,"full",&r,&[]);let glb=file(&all);
+    assert_eq!(glb.animation_names().len(),2);
+    assert!(!glb.animation_names().iter().any(|c|c=="spare"));
+    let overlap=view(&d,"airborne-overlap",&all,"overlap",Some("body,fore_R"),Some("crossed"),Some(0.5),0);
+    assert!(depth(&overlap)>0.0,"{overlap}");
+    let strain=view(&d,"airborne-strain",&all,"stretch",None,Some("crossed"),Some(0.5),0);
+    assert!(strain["measurement"]["maximumPrincipalRatio"].as_f64().unwrap()>1.0);
+    let subset=build(&d,"subset",&r,&["--clips","quiet"]);
+    assert_eq!(file(&subset).animation_names(),vec!["quiet".to_owned()]);
+    let err=cli(&["render","--glb",subset["glb"].as_str().unwrap(),"--show","overlap","--clip","crossed",
+        "--out",d.join("missing").to_str().unwrap()]).unwrap_err();
+    assert!(err.to_string().contains("crossed"),"{err}");
+    let actual=view(&d,"selected-quiet",&subset,"overlap",Some("body,fore_R"),Some("quiet"),Some(0.5),0);
+    assert_eq!(actual["clip"],"quiet");assert_eq!(actual["sampling"]["sampledCount"],1);
 }
-
 
 fn thin_plate()->Value {
     // Closed, independently kept mesh, wide and thin. Plenty of corners
@@ -230,76 +188,70 @@ fn plates()->Value {
     r
 }
 #[test]
-fn a_still_rest_overlap_is_ignored_but_new_skin_sliding_into_it_warns() {
-    let d=scratch("exported-overlap-plates");
-    let r=check(&d,"plates",&plates(),true);
-    let glb=file(&r);
+fn raw_rest_overlap_remains_visible_and_sliding_skin_increases_contact() {
+    let d=scratch("overlap-plates");let r=build(&d,"plates",&plates(),&[]);let glb=file(&r);
     let overlap=|clip,t| {
-        let a=region(&glb,0,"plate_a",clip,t);
-        let b=region(&glb,0,"plate_b",clip,t);
+        let a=region(&glb,0,"plate_a",clip,t);let b=region(&glb,0,"plate_b",clip,t);
         let bounds=|p:&[[V3;3]]|p.iter().flatten().fold([f64::INFINITY,f64::NEG_INFINITY],
             |[lo,hi],q|[lo.min(q[2]),hi.max(q[2])]);
-        let (a,b)=(bounds(&a),bounds(&b));
-        a[1].min(b[1])-a[0].max(b[0])
+        let (a,b)=(bounds(&a),bounds(&b));a[1].min(b[1])-a[0].max(b[0])
     };
-    let rest=overlap(None,0.);
-    let still=overlap(Some("still"),0.5);
-    let moved=overlap(Some("slide"),1.);
-    assert!(rest>0.06 && (rest-still).abs()<1e-5 && moved-rest>0.12,"{rest} {still} {moved}");
-    assert!(flags(&r,"still").is_empty(),"still independent intersections must not become clip findings");
-    assert!(flags(&r,"slide").iter().any(|f|f["between"]==json!(["plate_a","plate_b"])&&f["severity"]=="warning"),"{r}");
+    let rest=overlap(None,0.);let still=overlap(Some("still"),0.5);let moved=overlap(Some("slide"),1.);
+    assert!(rest>0.06&&(rest-still).abs()<1e-5&&moved-rest>0.12,"{rest} {still} {moved}");
+    let old=view(&d,"rest",&r,"overlap",Some("plate_a,plate_b"),None,None,0);
+    let quiet=view(&d,"still",&r,"overlap",Some("plate_a,plate_b"),Some("still"),Some(0.5),0);
+    let slide=view(&d,"slide",&r,"overlap",Some("plate_a,plate_b"),Some("slide"),Some(1.),0);
+    assert!(depth(&old)>0.&& (depth(&old)-depth(&quiet)).abs()<1e-5,"{old} {quiet}");
+    assert!(depth(&slide)>0.,"{slide}");
+    assert!(slide["measurement"]["trianglesWithDepth"].as_u64().unwrap()>
+        quiet["measurement"]["trianglesWithDepth"].as_u64().unwrap(),"new penetrating skin must not disappear");
+    exact_witness(&glb,0,"slide",&slide);
 }
+
 #[test]
-fn declared_press_changes_only_the_finding_not_the_export() {
-    let d=scratch("exported-overlap-press");
-    let mut recipe=common::seal();
-    let old=check(&d,"old",&recipe,true);
-    let peak=flags(&old,"press").into_iter().find(|f|f["between"]==json!(["body","fin_L"])).unwrap();
-    let deep=peak["depth"].as_f64().unwrap();
-    let glb=file(&old); let unit=glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
-    assert!(deep>0.02);
+fn declared_press_changes_contract_not_raw_view_or_export() {
+    let d=scratch("overlap-press");let mut recipe=common::seal();
+    let old=build(&d,"old",&recipe,&[]);
+    let raw=view(&d,"old-view",&old,"overlap",Some("body,fin_L"),Some("press"),None,0);
+    let deep=depth(&raw);let glb=file(&old);
+    let unit=glb.glb.json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
+    assert!(deep>0.02,"{raw}");let time=raw["time"].as_f64().unwrap();
     for (name,fraction) in [("within",2.),("beyond",0.1)] {
         recipe["motion"]["touches"]=json!([{"between":["body","fin_L"],"as":"press","depth":fraction*deep/unit,"clips":["press"]}]);
-        let now=check(&d,name,&recipe,true);
-        // No geometry or animation changes, only the source provenance.
-        assert!(file(&now).glb.bin==glb.glb.bin);
-        let rows:Vec<_>=flags(&now,"press").into_iter().filter(|f|f["between"]==json!(["body","fin_L"])).collect();
-        if name=="within" { assert!(rows.is_empty(),"{rows:?}"); }
-        else { assert!(rows.iter().any(|f|f["severity"]=="warning" && f["beyondTouchM"].as_f64().is_some_and(|v|v>0.)), "{rows:?}"); }
+        let now=build(&d,name,&recipe,&[]);
+        assert_eq!(file(&now).glb.bin,glb.glb.bin);
+        let shown=view(&d,&format!("{name}-view"),&now,"overlap",Some("body,fin_L"),Some("press"),Some(time),0);
+        assert!((depth(&shown)-deep).abs()<1e-5,"{shown}");
+        let touch=cli(&["motion","touch",now["glb"].as_str().unwrap(),"--recipe",d.join("recipe.json").to_str().unwrap(),
+            "--between","body,fin_L","--clips","press","--lod","0"]).unwrap();
+        let worst=&touch["pairs"][0]["worst"];
+        assert_eq!(worst["meant"]["as"],"press","{touch}");
+        if name=="within"{assert!(worst.get("wrong").is_none(),"{touch}");}
+        else{assert_eq!(worst["wrong"],"too deep");assert!(worst["byM"].as_f64().unwrap()>0.);}
     }
 }
 
 #[test]
-fn a_firm_skin_hold_uses_the_same_rest_intent_as_touch() {
-    let d=scratch("exported-overlap-hold");
-    // Same still-flank contact producer used by the grip/dent regressions.
-    let mut recipe=common::seal();
+fn a_firm_skin_hold_reports_its_actual_rest_intent() {
+    let d=scratch("overlap-hold");let mut recipe=common::seal();
     recipe["limbs"][0]["articulation"]["joints"]=json!([
         {"type":"swing","axis":[1,0,-0.5],"up":[0,1,0],"cone":120,"twist":[-60,60]},
         {"type":"swing","axis":[1,0,-1],"up":[0,1,0],"cone":100,"twist":[-60,60]}]);
     recipe["motion"]["clips"]["press"]["tracks"]=json!({"bone:chest.rotation":[[0,0,0,0],[1,0,12,0],[2,0,0,0]]});
     recipe["motion"]["clips"]["press"]["ops"]=json!([
         {"id":"h","op":"hold","limb":"fin_L","to":"skin:body","at":[0.26,0.17,-0.1],"start":0.6,"end":1.4,"ramp":0.2}]);
-    let report=check(&d,"hold",&recipe,true);
-    let path=d.join("recipe.json");
-    let touch=cli(&["motion","touch",report["glb"].as_str().unwrap(),"--recipe",path.to_str().unwrap(),
+    let report=build(&d,"hold",&recipe,&[]);
+    let touch=cli(&["motion","touch",report["glb"].as_str().unwrap(),"--recipe",d.join("recipe.json").to_str().unwrap(),
         "--between","body,fin_L","--clips","press","--from","0.8","--to","1.2"]).unwrap();
     let worst=&touch["pairs"][0]["worst"];
     assert_eq!(worst["meant"]["as"],"rest","firm whole-limb hold on actual exported skin: {touch}");
-    let saved=common::read_json(Path::new(report["report"].as_str().unwrap()));
-    let rows:Vec<_>=flags(&saved,"press").into_iter().filter(|f| f["between"]==json!(["body","fin_L"])).collect();
-    // Missing a grip is not itself a clipping finding. Where newly buried
-    // skin exceeds the firm hold's zero-depth limit, retain that witness.
-    assert_eq!(worst["wrong"],"goes in","the actual held fin penetrates here");
-    assert!(touch["pairs"][0]["atRestM"].is_null() && worst["depthM"].as_f64().unwrap()>0.003);
-    assert!(rows.iter().any(|f| f["touchLimitM"]==0.0 && f["severity"]=="warning"
-        && (0.8-1e-6..=1.2+1e-6).contains(&f["peakTime"].as_f64().unwrap())), "{rows:?}");
-    for row in rows {
-        assert!(!row.get("wrong").is_some_and(|w|w=="does not touch"));
-    }
+    assert_eq!(worst["wrong"],"goes in","actual held fin penetrates here");
+    assert_eq!(worst["meant"]["limitM"],0.0);
+    assert!(touch["pairs"][0]["atRestM"].is_null()&&worst["depthM"].as_f64().unwrap()>0.003);
+    let time=worst["time"].as_f64().unwrap();assert!((0.8-1e-6..=1.2+1e-6).contains(&time));
+    let raw=view(&d,"hold-view",&report,"overlap",Some("body,fin_L"),Some("press"),Some(time),0);
+    assert!(depth(&raw)>0.003,"{raw}");
 }
-
-
 /// A two-triangle kept shell, with a deliberately long free edge. The two
 /// corners of that edge must remain outside the ball even when the middle
 /// slides in. This differs from a solid going through the middle of a web.
@@ -328,7 +280,7 @@ fn sliding_open_shell() -> Value {
 #[test]
 fn open_sheet_rim_sliding_into_ball_reports_sheet_depth_on_each_exported_lod() {
     let d=scratch("exported-overlap-open-rim");
-    let report=check(&d,"open-rim",&sliding_open_shell(),true);
+    let report=build(&d,"open-rim",&sliding_open_shell(),&[]);
     let glb=file(&report);
     let pair=|row:&Value| row["between"]==json!(["ball","sheet"]) || row["between"]==json!(["sheet","ball"]);
     let nearest=|q:V3, tris:&[[V3;3]]| tris.iter().map(|[a,b,c]|common::point_triangle(q,*a,*b,*c)).fold(f64::INFINITY,f64::min);
@@ -376,19 +328,10 @@ fn open_sheet_rim_sliding_into_ball_reports_sheet_depth_on_each_exported_lod() {
         assert_eq!(crossing(&sheet,&ball),0,"LOD{lod}: separated bind pose");
         assert!(bounds(&sheet).1[0]<bounds(&ball).0[0],"LOD{lod}: no preexisting burial");
     }
-    let checked=|clip:&str| &report["diagnostics"]["clipping"]["clips"][clip]["events"];
-    assert!(checked("still").as_array().unwrap().iter().all(|e|!pair(e)||e["metric"]!="exported touch maximum"),
-        "the clear control needs no report: {}",checked("still"));
-    let event=checked("slide").as_array().unwrap().iter().find(|e|pair(e)&&e["metric"]=="exported touch maximum")
-        .expect("selected overlap records the new shell crossing");
-    let witnesses=event["witnesses"].as_array().unwrap();
-    assert_eq!(witnesses.len(),3,"one actual peak per exported LOD: {event}");
     for lod in 0..3 {
-        let hit=witnesses.iter().find(|e|e["lod"]==json!(lod)).unwrap();
-        assert_eq!(hit["crosses"],true,"{hit}");
-        check_depth(lod,hit["peakTime"].as_f64().unwrap(),hit["depth"].as_f64().unwrap(),&hit["places"]);
+        let still=view(&d,&format!("still-{lod}"),&report,"overlap",Some("ball,sheet"),Some("still"),Some(1.),lod);
+        assert_eq!(depth(&still),0.0,"{still}");
     }
-    // The independently requested diagnostic must agree with the saved check.
     let review=cli(&["motion","touch",report["glb"].as_str().unwrap(),"--between","ball,sheet","--clips","slide",
         "--lod","all","--recipe",d.join("recipe.json").to_str().unwrap()]).unwrap();
     let rows:Vec<_>=review["pairs"].as_array().unwrap().iter().filter(|row|pair(row)).collect();
@@ -397,6 +340,12 @@ fn open_sheet_rim_sliding_into_ball_reports_sheet_depth_on_each_exported_lod() {
         let touch=rows.iter().find(|row|row["lod"]==json!(lod)).unwrap();
         let worst=&touch["worst"];
         assert_eq!(worst["crosses"],true,"{touch}");
-        check_depth(lod,worst["time"].as_f64().unwrap(),worst["depthM"].as_f64().unwrap(),&worst["places"]);
+        let time=worst["time"].as_f64().unwrap();
+        check_depth(lod,time,worst["depthM"].as_f64().unwrap(),&worst["places"]);
+        let v=view(&d,&format!("rim-{lod}"),&report,"overlap",Some("ball,sheet"),Some("slide"),Some(time),lod);
+        let w=&v["measurement"]["peakWitness"];
+        let places=json!(["source","target"].map(|k|json!({"part":w[k]["part"],"triangle":w[k]["triangle"],"share":w[k]["barycentric"],"at":w[k]["point"]})));
+        check_depth(lod,time,depth(&v),&places);
+        exact_witness(&glb,lod,"slide",&v);
     }
 }

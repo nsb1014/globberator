@@ -70,8 +70,10 @@ fn keep_freezes_padding_and_deliver_copies_the_checked_bytes() {
         "--lods","2000","--texture","256","--texture-padding",padding]).unwrap();
     let a = keep("1");
     let b = keep("2");
-    assert_eq!(a["check"], "not run", "{a}");
-    assert_eq!(b["check"], "not run", "{b}");
+    for row in [&a,&b] {
+        assert_eq!(row["artifactReady"], true, "{row}");
+        assert!(row.get("check").is_none(), "{row}");
+    }
     assert_ne!(a["id"], b["id"]);
     assert_eq!(keep("1")["id"], a["id"]);
     let dest = tmp.join("delivery");

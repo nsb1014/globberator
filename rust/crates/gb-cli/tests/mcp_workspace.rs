@@ -130,37 +130,39 @@ fn project_setup_and_nested_reference() {
 }
 
 #[test]
-fn kept_worker_and_reference_pictures() {
+fn kept_artifact_and_explicit_reference_pictures() {
     let d = Folders::new("keep");
     let p = d.project();
     recipe(&p.join("model.json"));
     let mut s = Server::run(&d.0, &["--project",p.to_str().unwrap()], None);
     let started = data(&s.ok("keep", json!({"recipe":"model.json","out":"saved","dense":true,"no_anim":true})));
-    let final_result = s.ok("kept", json!({"recipe":"model.json","out":"saved","id":started["id"],"wait":true}));
+    let final_result = s.ok("kept", json!({"recipe":"model.json","out":"saved","id":started["id"]}));
     let checked = data(&final_result);
-    assert_eq!(checked["check"], "not run", "{checked}");
+    assert_eq!(checked["artifactStatus"],"ready","{checked}");
+    assert!(checked.get("check").is_none());
     assert_eq!(checked["artifactReady"],true);
-    assert_eq!(pictures(&final_result), 1, "the worker's finished picture is attached");
+    assert_eq!(pictures(&final_result), 1, "the saved version picture is attached");
     let delivery = s.ok("kept", json!({"recipe":"model.json","out":"saved","id":started["id"],"deliver":"delivered","no_video":true}));
-    assert_eq!(pictures(&delivery), 1, "delivery attaches the checked picture");
+    assert_eq!(pictures(&delivery), 1, "delivery attaches the saved picture");
     let output = p.join(data(&delivery)["files"]["glb"].as_str().unwrap());
     let original = p.join(checked["files"]["glb"].as_str().unwrap());
     assert_eq!(fs::read(output).unwrap(),fs::read(&original).unwrap());
     let timestamp=fs::metadata(&original).unwrap().modified().unwrap();
-    let asked=data(&s.ok("keep",json!({"recipe":"model.json","out":"saved","dense":true,"no_anim":true,"check":"pieces"})));
+    let asked=data(&s.ok("keep",json!({"recipe":"model.json","out":"saved","dense":true,"no_anim":true})));
     assert_eq!(asked["id"],started["id"]);assert_eq!(asked["artifactReady"],true);
-    let one=data(&s.ok("kept",json!({"recipe":"model.json","out":"saved","id":asked["id"],"wait":true})));
-    assert_eq!(one["id"],started["id"]);assert_eq!(one["check"],"partial");
-    assert_eq!(one["checks"]["overlap"]["result"],"not run");
+    let one=s.ok("render",json!({"glb":checked["files"]["glb"],"show":"pieces","out":"pieces"}));
+    assert!(pictures(&one)>0);assert!(data(&one)["show"]["measurement"]["components"].as_u64().unwrap()>0);
     assert_eq!(fs::metadata(&original).unwrap().modified().unwrap(),timestamp);
+    assert!(!p.join("saved/0001/check.json").exists());
 
     s.ok("reference", json!({"action":"promote","name":"standard","dir":"delivered"}));
     let selected = s.ok("reference", json!({"action":"use","name":"standard"}));
     assert_eq!(pictures(&selected), 1, "the existing standard picture is attached");
     let compared = data(&s.ok("keep", json!({"recipe":"model.json","out":"compared","dense":true,"no_anim":true,"standard":"standard"})));
-    let compared = s.ok("kept", json!({"recipe":"model.json","out":"compared","id":compared["id"],"wait":true}));
-    assert_eq!(data(&compared)["check"], "not run");
-    assert_eq!(pictures(&compared), 2, "the worker's sheet and standard comparison are both attached");
+    let compared = s.ok("kept", json!({"recipe":"model.json","out":"compared","id":compared["id"]}));
+    assert_eq!(data(&compared)["artifactStatus"],"ready");
+    assert!(data(&compared).get("check").is_none());
+    assert_eq!(pictures(&compared), 2, "the saved sheet and standard comparison are both attached");
 
     let sheet = PathBuf::from(data(&selected)["contactSheet"].as_str().unwrap());
     let saved_picture = d.references().join("standard.png");
@@ -187,10 +189,13 @@ fn kept_reference_scope_survives_restart() {
     drop(s);
     // The new session does not inherit the former session's read grant.
     let mut s = Server::run(&p, &[], None);
-    let started = data(&s.ok("keep", json!({"recipe":"model.json","out":"saved","references":"reference.lock.json","dense":true,"no_anim":true,"check":"clips"})));
-    let checked = data(&s.ok("kept", json!({"recipe":"model.json","out":"saved","id":started["id"],"wait":true})));
-    assert_eq!(checked["check"], "error", "{checked}");
-    assert!(checked["error"].as_str().unwrap().contains("MCP file access refused"));
+    let err=mcp_error(&mut s,"keep",json!({"recipe":"model.json","out":"saved","references":"reference.lock.json","dense":true,"no_anim":true}));
+    assert!(err.contains("MCP file access refused"),"{err}");
+    // The explicit comparison was refused under this session's scope; the
+    // immutable native export itself is still intact and deliverable.
+    let art=data(&s.ok("kept",json!({"recipe":"model.json","out":"saved","id":"0001"})));
+    assert_eq!(art["artifactReady"],true,"{art}");
+    assert!(art["files"]["comparison"].is_null());assert!(!p.join("saved/0001/check.json").exists());
     s.ok("help", json!({"command":"describe"}));
 }
 
@@ -210,49 +215,30 @@ fn invalid_explicit_launch_folder_explains_the_problem() {
 }
 
 #[test]
-fn simultaneous_servers_keep_separate_check_outputs() {
-    let d = Folders::new("simultaneous");
-    let p = d.project();
-    recipe(&p.join("model.json"));
-    let mut first = Server::run(&p, &[], None);
-    let mut second = Server::run(&p, &[], None);
-    let args = json!({"recipe":"model.json","dense":true,"no_anim":true,"only":"clips","fresh":true});
-    let (a, b) = std::thread::scope(|s| {
-        let a = s.spawn(|| data(&first.ok("check", args.clone())));
-        let b = s.spawn(|| data(&second.ok("check", args.clone())));
-        (a.join().unwrap(), b.join().unwrap())
+fn simultaneous_servers_keep_independent_artifact_outputs() {
+    let d=Folders::new("simultaneous");
+    let p=d.project();recipe(&p.join("model.json"));
+    let mut first=Server::run(&p,&[],None);let mut second=Server::run(&p,&[],None);
+    let (a,b)=std::thread::scope(|s| {
+        let a=s.spawn(||data(&first.ok("keep",json!({"recipe":"model.json","dense":true,"no_anim":true,"out":"first"}))));
+        let b=s.spawn(||data(&second.ok("keep",json!({"recipe":"model.json","dense":true,"no_anim":true,"out":"second"}))));
+        (a.join().unwrap(),b.join().unwrap())
     });
-    let file = |v: &Value| p.join(v["glb"].as_str().unwrap());
-    let (a_glb, b_glb) = (file(&a), file(&b));
-    assert_ne!(a_glb.parent(), b_glb.parent());
-    let scratch = fs::canonicalize(p.join(".globberator/tmp")).unwrap();
-    assert!(a_glb.starts_with(&scratch));
-    assert!(b_glb.starts_with(&scratch));
-    assert_eq!(fs::read(&a_glb).unwrap(), fs::read(&b_glb).unwrap());
-    let read = |v:&Value| serde_json::from_slice::<Value>(&fs::read(p.join(v["report"].as_str().unwrap())).unwrap()).unwrap();
-    let (a_report,b_report)=(read(&a),read(&b));
-    assert_eq!(a_report["checks"]["clips"]["result"], b_report["checks"]["clips"]["result"]);
-    assert_eq!(a_report["gates"], b_report["gates"]);
-    let cache = p.join(".globberator/checks");
-    assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
-    let mut list = args.clone();
-    let obj = list.as_object_mut().unwrap();
-    obj.remove("only");
-    obj.remove("fresh");
-    obj.insert("list".into(), json!(true));
-    let known = data(&second.ok("check", list.clone()));
-    assert_eq!(known["checks"]["clips"]["reused"], "1 of 1");
-    let stored = fs::read_dir(&cache).unwrap().next().unwrap().unwrap().path();
-    fs::write(stored, b"{").unwrap();
-    assert_eq!(data(&first.ok("check", list.clone()))["checks"]["clips"]["result"], "not run");
-    let mut ordinary_args = args;
-    ordinary_args.as_object_mut().unwrap().remove("fresh");
-    let ordinary = data(&first.ok("check", ordinary_args));
-    assert!(read(&ordinary)["checks"]["clips"]["reused"].is_null());
-    assert_eq!(fs::read(file(&ordinary)).unwrap(), fs::read(&a_glb).unwrap());
-    assert_eq!(data(&second.ok("check", list))["checks"]["clips"]["reused"], "1 of 1");
-    assert_eq!(fs::read_dir(p.join(".globberator/tmp")).unwrap().count(), 3);
-    first.ok("help", json!({"command":"describe"}));
+    let file=|v:&Value|p.join(v["files"]["glb"].as_str().unwrap());
+    let (a_glb,b_glb)=(file(&a),file(&b));
+    assert_ne!(a_glb.parent(),b_glb.parent());
+    assert!(a_glb.starts_with(p.join("first")));assert!(b_glb.starts_with(p.join("second")));
+    assert_eq!(fs::read(&a_glb).unwrap(),fs::read(&b_glb).unwrap());
+    assert_eq!(a["artifactReady"],true);assert_eq!(b["artifactReady"],true);
+    assert!(!p.join(".globberator/checks").exists());
+    let shown=first.ok("render",json!({"glb":a["files"]["glb"],"show":"floor","out":"view-first"}));
+    assert!(picture(&shown));
+    let ordinary=second.ok("render",json!({"glb":b["files"]["glb"],"show":"floor","out":"view-second"}));
+    assert!(picture(&ordinary));
+    let (ar,br)=(data(&shown),data(&ordinary));
+    assert_eq!(ar["show"]["measurement"],br["show"]["measurement"]);
+    assert_eq!(fs::read(file(&a)).unwrap(),fs::read(file(&b)).unwrap());
+    first.ok("help",json!({"command":"describe"}));
 }
 
 #[test]
@@ -556,8 +542,8 @@ fn scene_actions_require_their_actual_arguments_and_ao_rays_stays_private() {
         assert!(err.contains("scene-audit")&&err.contains(missing),"{err}");
         assert!(!p.join("bad-audit.json").exists());
     }
-    for (cmd,extra) in [("build",vec![]),("check",vec!["--only","pieces"]),("keep",vec![])] {
-        let mut args=vec![cmd,"model.json","--ao-rays","0","--out","invalid-ao"];args.extend(extra);
+    for cmd in ["build","keep"] {
+        let args=vec![cmd,"model.json","--ao-rays","0","--out","invalid-ao"];
         let err=cli_error(&p,&args);
         assert!(err.contains("--ao-rays")&&err.contains("at least 1"),"{err}");
         assert!(!p.join("invalid-ao").exists());
@@ -570,137 +556,67 @@ fn scene_actions_require_their_actual_arguments_and_ao_rays_stays_private() {
 }
 
 #[test]
-fn check_discovery_runs_nothing_and_explicit_all_preserves_full_saved_measurements() {
-    let d=Folders::new("check-discovery");let p=d.project();
-    recipe(&p.join("model.json"));
+fn retired_quality_routes_refuse_before_work_and_explicit_tools_match() {
+    let d=Folders::new("visual-discovery");let p=d.project();recipe(&p.join("model.json"));
     let mut s=Server::run(&p,&[],None);
-    let verify_discovery=|v:&Value| {
-        for name in ["clips","ground","pieces","overlap","stretch","bend","rebuild"] {
-            assert!(v["checks"][name].as_str().is_some_and(|q|!q.is_empty()),"{name}: {v}");
-        }
-        assert!(v.get("report").is_none()&&v.get("glb").is_none()&&v.get("findings").is_none(),"{v}");
-    };
-    for args in [vec!["check"],vec!["check","model.json"],vec!["check","--list"]] {
-        verify_discovery(&cli_ok(&p,&args));
+    for args in [vec!["check"],vec!["check","model.json","--out","should-not-exist"],vec!["build","model.json","--check","--out","should-not-exist"]] {
+        let err=cli_error(&p,&args);assert!(err.contains("check")&&(err.contains("validate")||err.contains("--show")),"{err}");
     }
-    verify_discovery(&data(&s.ok("check",json!({"recipe":"model.json"}))));
-    // Build/output options cannot be mistaken for an actual selection.
-    let err=cli_error(&p,&["check","model.json","--out","should-not-exist"]);
-    assert!(err.contains("--only"),"{err}");
     let err=mcp_error(&mut s,"check",json!({"recipe":"model.json","out":"should-not-exist"}));
-    assert!(err.contains("--only"),"{err}");
-    assert!(!p.join("should-not-exist").exists());
-    assert!(!p.join(".globberator/checks").exists(),"discovery populated the check cache");
-    // Use the actual binary, not a simulated report or direct Plan.
-    let one=cli_ok(&p,&["check","model.json","--only","ground","--dense","--no-anim","--out","one"]);
-    let one_saved=exact_report(&p,&one);
-    assert_eq!(one["pass"],Value::Null);
-    assert_ne!(one_saved["checks"]["ground"]["result"],"not run");
-    for name in ["clips","pieces","overlap","stretch","bend","rebuild"] {
-        assert_eq!(one_saved["checks"][name]["result"],"not run","{one_saved}");
+    assert!(err.contains("check")&&(err.contains("validate")||err.contains("show")),"{err}");
+    assert!(!p.join("should-not-exist").exists());assert!(!p.join(".globberator/checks").exists());
+    let built=cli_ok(&p,&["build","model.json","--dense","--no-anim","--out","built"]);
+    let report=exact_report(&p,&built);let glb=built["glb"].as_str().unwrap();
+    let before=fs::read(p.join(glb)).unwrap();
+    for k in ["checks","gates","flags","pass"] {assert!(report.get(k).is_none(),"{k}: {report}");}
+    let validation=cli_ok(&p,&["validate","--glb",glb]);
+    let mcp=data(&s.ok("validate",json!({"glb":glb})));
+    assert_eq!(validation,mcp);assert_eq!(validation["valid"],true);
+    for mode in ["floor","pieces","stretch","overlap"] {
+        let cli=cli_ok(&p,&["render","--glb",glb,"--show",mode,"--out",&format!("cli-{mode}")]);
+        let mcp=s.ok("render",json!({"glb":glb,"show":mode,"out":format!("mcp-{mode}")}));
+        assert!(picture(&mcp));
+        assert_eq!(cli["show"]["measurement"],data(&mcp)["show"]["measurement"]);
+        assert!(cli.get("pass").is_none());
     }
-    assert!(one.get("gates").is_none()&&one.get("diagnostics").is_none());
-    let all=cli_ok(&p,&["check","model.json","--only","all","--dense","--no-anim","--fresh","--out","all"]);
-    let named=cli_ok(&p,&["check","model.json","--only","clips,ground,pieces,overlap,stretch","--dense","--no-anim","--fresh","--out","named"]);
-    let (all_saved,named_saved)=(exact_report(&p,&all),exact_report(&p,&named));
-    assert_eq!(all["pass"],true,"{all}");
-    assert_eq!(all["pass"],named["pass"]);
-    for name in ["clips","ground","pieces","overlap","stretch"] {
-        assert_ne!(all_saved["checks"][name]["result"],"not run");
-        assert_eq!(all_saved["checks"][name]["result"],named_saved["checks"][name]["result"]);
-    }
-    for name in ["bend","rebuild"] {
-        assert_eq!(all_saved["checks"][name]["result"],"not run");
-        assert_eq!(named_saved["checks"][name]["result"],"not run");
-    }
-    let special=cli_ok(&p,&["check","model.json","--only","bend,rebuild","--dense","--no-anim","--fresh","--out","special"]);
-    let special=exact_report(&p,&special);
-    for name in ["bend","rebuild"] { assert_ne!(special["checks"][name]["result"],"not run"); }
-    for name in ["clips","ground","pieces","overlap","stretch"] { assert_eq!(special["checks"][name]["result"],"not run"); }
-    assert!(special["gates"]["gates"].as_array().unwrap().iter().any(|g|g["gate"]=="deterministic build"));
-    assert_eq!(all_saved["gates"],named_saved["gates"]);
-    fn without_timing(v:&Value)->Value{
-        let mut v=v.clone();
-        match &mut v {
-            Value::Object(m)=>{m.retain(|k,_|!["seconds","timings","timingsMs"].contains(&k.as_str()));
-                for x in m.values_mut(){*x=without_timing(x);}},
-            Value::Array(a)=>for x in a {*x=without_timing(x);},
-            _=>{}
-        }
-        v
-    }
-    assert_eq!(without_timing(&all_saved["diagnostics"]),without_timing(&named_saved["diagnostics"]));
-    assert_eq!(all_saved["flags"],named_saved["flags"]);
-    // No copies of successful gate/observation rows in a passing reply;
-    // its complete saved report remains independently readable.
-    for key in ["gates","flags","diagnostics","behavior","notRun"] {assert!(all.get(key).is_none(),"{all}");}
-    assert!(all["findings"].as_array().is_none_or(|a|a.is_empty()),"{all}");
-    assert!(serde_json::to_string(&all).unwrap().len()<1000,"{all}");
+    assert_eq!(fs::read(p.join(glb)).unwrap(),before);
+    assert!(!p.join(".globberator/checks").exists());
 }
 
 #[test]
-fn external_glb_checks_only_run_supported_explicit_selections() {
-    let d=Folders::new("check-external-select");let p=d.project();
+fn external_file_validation_and_visual_requests_select_actual_data() {
+    let d=Folders::new("file-visual-select");let p=d.project();
     let mut walker:Value=serde_json::from_str(include_str!("../../gb-tools/tests/fixtures/bodies/walker.json")).unwrap();
     walker["clay"]["voxel"]=json!(0.024);
     walker["motion"]=json!({"fps":12,"include":["stand"],"clips":{"stand":{"from":"rest","length":1,"loop":true,"ground":true,"tracks":{}}}});
     walker["expectations"]["clips"]=json!(["stand"]);
     fs::write(p.join("model.json"),walker.to_string()).unwrap();
     let built=cli_ok(&p,&["build","model.json","--dense","--out","built"]);
-    let glb=built["glb"].as_str().unwrap();
-    let before=fs::read(p.join(glb)).unwrap();
+    let glb=built["glb"].as_str().unwrap();let before=fs::read(p.join(glb)).unwrap();
     let mut s=Server::run(&p,&[],None);
-    let discovery=|v:&Value| {
-        let checks=v["checks"].as_object().unwrap();
-        assert_eq!(checks.len(),3,"{v}");
-        for name in ["clips","ground","pieces"] {assert!(checks[name].as_str().is_some_and(|q|!q.is_empty()),"{v}");}
-        assert!(v.get("report").is_none()&&v.get("glb").is_none(),"{v}");
-    };
-    discovery(&cli_ok(&p,&["check","--glb",glb]));
-    discovery(&cli_ok(&p,&["check","--glb",glb,"--list"]));
-    discovery(&data(&s.ok("check",json!({"glb":glb}))));
-    let err=cli_error(&p,&["check","--glb",glb,"--out","discovery"]);
-    assert!(err.contains("--only"),"{err}");
-    let err=mcp_error(&mut s,"check",json!({"glb":glb,"out":"discovery"}));
-    assert!(err.contains("--only"),"{err}");
-    assert!(!p.join("discovery").exists());
-    let selected=cli_ok(&p,&["check","--glb",glb,"--only","ground","--out","ground"]);
-    let from_mcp=data(&s.ok("check",json!({"glb":glb,"only":"ground","out":"mcp-ground"})));
-    let (only,mcp)=(exact_report(&p,&selected),exact_report(&p,&from_mcp));
-    let gates=|r:&Value|r["gates"].as_array().unwrap().iter().map(|g|g["gate"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-    let ground_gates=gates(&only);
-    let measured=only["gates"].as_array().unwrap().iter().find(|g|g["gate"]=="planted feet neither slide nor sink").expect("actual ground gate");
-    assert!(measured["detail"]["clips"]["stand"].is_object(),"{measured}");
-    assert!(!ground_gates.iter().any(|g|g=="clips exist and loop endpoints match"),"{only}");
-    assert_eq!(ground_gates,gates(&mcp));
-    let all=cli_ok(&p,&["check","--glb",glb,"--only","all","--out","all"]);
-    let all=exact_report(&p,&all);
-    assert!(gates(&all).iter().any(|g|g=="clips exist and loop endpoints match"),"{all}");
-    assert!(gates(&all).iter().all(|g|g!="deterministic build"),"{all}");
-    for g in ground_gates {assert!(gates(&all).contains(&g),"{g}: {all}");}
-    for unsupported in ["nonsense","overlap","stretch","bend","rebuild"] {
-        let err=cli_error(&p,&["check","--glb",glb,"--only",unsupported,"--out","refused"]);
+    let valid=cli_ok(&p,&["validate","--glb",glb,"--clips","stand"]);
+    assert_eq!(valid["readableRequiredClips"],json!(["stand"]));
+    assert_eq!(data(&s.ok("validate",json!({"glb":glb,"clips":"stand"}))),valid);
+    let cli=cli_ok(&p,&["render","--glb",glb,"--show","floor","--clip","stand","--time","0.5","--out","ground"]);
+    let measured=s.ok("render",json!({"glb":glb,"show":"floor","clip":"stand","time":0.5,"out":"mcp-ground"}));
+    assert!(picture(&measured));
+    assert_eq!(data(&measured)["show"]["measurement"],cli["show"]["measurement"]);
+    for unsupported in ["nonsense","bend","rebuild"] {
+        let err=cli_error(&p,&["render","--glb",glb,"--show",unsupported,"--out","refused"]);
         assert!(err.contains(unsupported),"{err}");
-        for name in ["clips","ground","pieces"] {assert!(err.contains(name),"{err}");}
-        let err=mcp_error(&mut s,"check",json!({"glb":glb,"only":unsupported,"out":"refused"}));
-        assert!(err.contains(unsupported)&&err.contains("ground"),"{err}");
-        assert!(!p.join("refused").exists());
+        let err=mcp_error(&mut s,"render",json!({"glb":glb,"show":unsupported,"out":"refused"}));
+        assert!(err.contains(unsupported),"{err}");assert!(!p.join("refused").exists());
     }
     for extra in [vec!["--fresh"],vec!["--texture","64"],vec!["--lods","600"],vec!["--sculpt","bounded"],vec!["--voxel",".02"],vec!["--dense"],vec!["--no-anim"],vec!["--ao-rays","1"]] {
-        let mut args=vec!["check","--glb",glb,"--only","ground","--out","refused"];
-        args.extend(extra.iter().copied());
-        let err=cli_error(&p,&args);
-        assert!(err.contains(extra[0]),"{err}");
-        assert!(!p.join("refused").exists());
+        let mut args=vec!["validate","--glb",glb];args.extend(extra.iter().copied());
+        assert!(cli_error(&p,&args).contains(extra[0]));
     }
     for (key,value) in [("fresh",json!(true)),("texture",json!(64)),("lods",json!("600")),("sculpt",json!("bounded"))] {
-        let mut args=json!({"glb":glb,"only":"ground","out":"refused"});args[key]=value;
-        let err=mcp_error(&mut s,"check",args);
-        assert!(err.contains(key),"{err}");assert!(!p.join("refused").exists());
+        let mut args=json!({"glb":glb});args[key]=value;
+        assert!(mcp_error(&mut s,"validate",args).contains(key),"{key}");
     }
-    assert_eq!(fs::read(p.join(glb)).unwrap(),before,"checks must never edit the source GLB");
+    assert_eq!(fs::read(p.join(glb)).unwrap(),before,"visual and validity tools must never edit the source GLB");
 }
-
 
 #[path = "../../gb-fbx/tests/common/texture_fixture.rs"]
 mod fbx_texture_fixture;

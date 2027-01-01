@@ -1,10 +1,10 @@
-//! The two public review regressions: rank the real moving overlap before
-//! baseline contact/estimated depth, and print each clipping finding once.
+//! The former priority regressions now retain separate raw requested
+//! measurements, including estimates and actual authored disagreements,
+//! without a creative ranking or aggregate quality verdict.
 mod common;
 use common::{cli,read_json,scratch,write_json};
 use serde_json::{json,Value};
 use std::path::Path;
-
 fn rank_recipe() -> Value {
     let mut r=gb_tools::ops::new_recipe("rank","blank").unwrap();
     r["scale"]=json!({"metersPerUnit":1});
@@ -29,135 +29,96 @@ fn rank_recipe() -> Value {
 fn n(v:&Value) -> f64 {v.as_f64().unwrap_or_else(||panic!("not a number: {v}"))}
 
 #[test]
-fn broad_scan_prioritizes_real_motion_without_dropping_rest_or_estimated_pairs() {
-    let dir=scratch("review-priority");
+fn broad_scan_retains_measured_pairs_and_separate_estimates_without_ranking() {
+    let dir=scratch("review-raw-pairs");
     let mut recipe=rank_recipe();
     let recipe_file=dir.join("rank.json");write_json(&recipe_file,&recipe);
-    let build=dir.join("rank-built");
-    let built=cli(&["build",recipe_file.to_str().unwrap(),"--clips","slide","--lods","6000","--texture","128","--out",build.to_str().unwrap()]).unwrap();
+    let built=cli(&["build",recipe_file.to_str().unwrap(),"--clips","slide","--lods","6000","--texture","128",
+        "--out",dir.join("built").to_str().unwrap()]).unwrap();
     let file=built["glb"].as_str().unwrap();
-    let out=dir.join("rank-review");
-    let report=cli(&["motion","touch",file,"--recipe",recipe_file.to_str().unwrap(),"--clips","slide","--lod","0","--out",out.to_str().unwrap()]).unwrap();
-    let rows=report["pairs"].as_array().unwrap();
-    assert_eq!(rows.len(),2,"{report}");
+    let report=cli(&["motion","touch",file,"--recipe",recipe_file.to_str().unwrap(),"--clips","slide","--lod","0",
+        "--out",dir.join("review").to_str().unwrap()]).unwrap();
     let saved=read_json(Path::new(report["report"].as_str().unwrap()));
-    let estimates=saved["estimates"].as_array().unwrap();
-    assert_eq!(report["reviewCounts"]["estimates"],1);
-    assert!(report.get("estimates").is_none());
-    assert_eq!(estimates.len(),1,"{report}");
-    for (row,(names,priority)) in rows.iter().chain(estimates).zip([
-        (["move_a","move_b"],"newOrWorsened"),
-        (["rest_a","rest_b"],"existing"),
-        (["sheet_ball","sheet"],"estimate")
-    ]) {
-        assert_eq!(row["between"],json!(names),"{row}");
-        assert_eq!(row["reviewPriority"],priority,"{row}");
+    let rows=saved["pairs"].as_array().unwrap();let estimates=saved["estimates"].as_array().unwrap();
+    assert_eq!(rows.len(),2,"{report}");assert_eq!(estimates.len(),1,"{report}");
+    let find=|names:[&str;2]|rows.iter().find(|r|r["between"]==json!(names)).unwrap();
+    let moved=find(["move_a","move_b"]);let rest=find(["rest_a","rest_b"]);
+    assert!(n(&moved["worst"]["depthM"])>0.04&&moved["worst"]["crosses"]==true);
+    assert!(moved["worst"]["places"].as_array().is_some_and(|p|!p.is_empty()));
+    assert!(moved["atRestM"].as_f64().is_none_or(|v|v==0.));
+    // A separated rest pair need not have a measured inside depth; do not
+    // invent a zero baseline solely to calculate a change.
+    if let Some(delta)=moved["depthChangeFromRestM"].as_f64(){
+        assert!((delta-n(&moved["worst"]["depthM"])).abs()<0.0001,"{moved}");
     }
-    assert!(n(&rows[0]["worst"]["depthM"])>0.04 && rows[0]["worst"]["crosses"]==true);
-    assert!(n(&rows[0]["worst"]["placesInside"])>0.);
-    assert_eq!(rows[0]["worsenedByM"],rows[0]["worst"]["depthM"]);
-    assert!(rows[0].get("atRestM").is_none());
-    assert!(n(&rows[1]["atRestM"])>n(&rows[0]["worst"]["depthM"]));
-    assert_eq!(rows[1]["worsenedByM"],0.);
+    assert!(n(&rest["atRestM"])>n(&moved["worst"]["depthM"]));
+    assert!(n(&rest["depthChangeFromRestM"]).abs()<0.0001,"{rest}");
     assert!(rows.iter().all(|row|row["worst"].get("estimate").is_none()));
-    assert!(n(&estimates[0]["worst"]["depthM"])>n(&rows[1]["worst"]["depthM"]));
+    assert_eq!(estimates[0]["between"],json!(["sheet_ball","sheet"]));
+    assert!(n(&estimates[0]["worst"]["depthM"])>n(&rest["worst"]["depthM"]));
     assert!(estimates[0]["worst"]["estimate"].as_str().unwrap().contains("sheet"));
-    assert!(report["estimateNote"].as_str().unwrap().contains("not verified inside"));
-    assert_eq!(report["asMeant"],false);
+    assert!(report.get("asMeant").is_none()&&saved.get("asMeant").is_none());
+    assert!(rows.iter().chain(estimates).all(|r|r.get("reviewPriority").is_none()&&r.get("next").is_none()));
     assert!(Path::new(report["sheet"].as_str().unwrap()).is_file());
-    // Saved JSON deliberately prints integral floats as integers. Compare the
-    // exact same numeric values, row order and witnesses in that format.
     let normalized=gb_tools::jsfmt::normalize(report.clone());
-    assert_eq!(saved["pairs"],normalized["pairs"]);
-    assert_eq!(saved["estimates"].as_array().unwrap().len(),1);
-    assert_eq!(saved["lods"],normalized["lods"]);
+    assert_eq!(saved["pairs"],normalized["pairs"]);assert_eq!(saved["lods"],normalized["lods"]);
     let like=cli(&["motion","touch",file,"--recipe",recipe_file.to_str().unwrap(),"--like",report["report"].as_str().unwrap()]).unwrap();
-    // A receipt remeasures both lists by name, retaining the existing named-pair
-    // result format. Old broad receipts put all rows in pairs.
     assert_eq!(like["pairs"].as_array().unwrap().len(),3);
     assert_eq!(like["comparison"].as_array().unwrap().len(),3);
     assert!(like["comparison"].as_array().unwrap().iter().any(|p|p["between"]==json!(["sheet_ball","sheet"])));
-    assert!(like["pairs"].as_array().unwrap().iter().all(|p| p.get("reviewPriority").is_none()));
-    assert!(like.get("estimates").is_none());
-    let mut old=saved.clone();
-    let old_estimates=old.as_object_mut().unwrap().shift_remove("estimates").unwrap();
-    old["pairs"].as_array_mut().unwrap().extend(old_estimates.as_array().unwrap().iter().cloned());
+    assert!(like["pairs"].as_array().unwrap().iter().all(|p|p.get("reviewPriority").is_none()));
+    let mut old=saved.clone();let estimates=old.as_object_mut().unwrap().shift_remove("estimates").unwrap();
+    old["pairs"].as_array_mut().unwrap().extend(estimates.as_array().unwrap().iter().cloned());
     let old_file=dir.join("old-touch.json");write_json(&old_file,&old);
     let again=cli(&["motion","touch",file,"--recipe",recipe_file.to_str().unwrap(),"--like",old_file.to_str().unwrap()]).unwrap();
-    assert_eq!(again["pairs"],like["pairs"]);
-    assert_eq!(again["comparison"],like["comparison"]);
+    assert_eq!(again["pairs"],like["pairs"]);assert_eq!(again["comparison"],like["comparison"]);
     let named=cli(&["motion","touch",file,"--between","rest_a,rest_b","--between","move_a,move_b"]).unwrap();
     assert_eq!(named["pairs"][0]["between"],json!(["rest_a","rest_b"]));
     assert_eq!(named["pairs"][1]["between"],json!(["move_a","move_b"]));
-    assert!(named["pairs"].as_array().unwrap().iter().all(|p| p.get("reviewPriority").is_none()));
     let named_estimate=cli(&["motion","touch",file,"--between","sheet_ball,sheet"]).unwrap();
-    assert!(named_estimate.get("estimates").is_none());
     assert_eq!(named_estimate["pairs"][0]["between"],json!(["sheet_ball","sheet"]));
     assert!(named_estimate["pairs"][0]["worst"]["estimate"].is_string());
     let err=cli(&["motion","touch",file,"--between","rest_a,rest_b","move_a,move_b"]).unwrap_err().to_string();
     assert!(err.contains("repeat --between A,B --between C,D"),"{err}");
-
-    // A forbidden rest overlap or excessive declared press is an actual
-    // violation, even if it was equally bad at rest. It outranks the lesser
-    // genuine moving overlap by its actual byM.
+    // An explicit input declaration remains distinct from raw measurements:
+    // forbidden rest contact and excessive press still report their actual
+    // disagreement, without giving them an automatic review rank.
     for (kind,limit,wrong) in [("clear",json!({"gap":0}),"goes in"),("press",json!({"depth":0.01}),"too deep")] {
-        let mut row=json!({"between":["rest_a","rest_b"],"as":kind});
-        row.as_object_mut().unwrap().extend(limit.as_object().unwrap().clone());
-        recipe["motion"]["touches"]=json!([row]);
-        write_json(&recipe_file,&recipe);
-        let authored=cli(&["motion","touch",file,"--recipe",recipe_file.to_str().unwrap()]).unwrap();
-        let first=&authored["pairs"][0];
-        assert_eq!(first["between"],json!(["rest_a","rest_b"]),"{authored}");
-        assert_eq!(first["reviewPriority"],"authoredViolation");
+        let mut row=json!({"between":["rest_a","rest_b"],"as":kind});row.as_object_mut().unwrap().extend(limit.as_object().unwrap().clone());
+        recipe["motion"]["touches"]=json!([row]);write_json(&recipe_file,&recipe);
+        let authored=cli(&["motion","touch",file,"--recipe",recipe_file.to_str().unwrap(),
+            "--between","rest_a,rest_b","--between","move_a,move_b"]).unwrap();
+        let first=&authored["pairs"][0];let move_row=&authored["pairs"][1];
+        assert_eq!(first["between"],json!(["rest_a","rest_b"]));
         assert_eq!(first["worst"]["wrong"],wrong);
-        assert!(n(&first["worst"]["byM"])>n(&authored["pairs"][1]["worsenedByM"]));
-        assert!(first.get("worsenedByM").is_none());
-        assert_eq!(authored["pairs"].as_array().unwrap().len(),2);
-        assert_eq!(authored["reviewCounts"]["estimates"],1);
-        assert!(authored.get("estimates").is_none());
+        assert!(n(&first["worst"]["byM"])>n(&move_row["worst"]["depthM"]));
+        assert!(first.get("reviewPriority").is_none()&&first.get("next").is_none(),"{authored}");
     }
 }
 
 #[test]
-fn visible_check_lists_fold_overlap_events_once_but_keeps_raw_evidence() {
-    let dir=scratch("review-printed-overlap");
+fn both_fold_pairs_have_separate_actual_visual_measurements() {
+    let dir=scratch("review-explicit-fold");
     let mut recipe=read_json(&common::fixture_dir().join("bodies/walker.json"));
     recipe.as_object_mut().unwrap().remove("expectations");
     recipe["clay"]["voxel"]=json!(0.025);
     recipe["motion"]=json!({"fps":10,"include":["fold"],"clips":{"fold":{"from":"rest","length":1,
         "loop":false,"ground":false,"tracks":{"bone:hind_upper_L.rotation":[[0,0,0,0],[0.5,-80,0,0],[1,-80,0,0]]}}}});
     let p=dir.join("walker.json");write_json(&p,&recipe);
-    let out=dir.join("checked");
-    let checked=cli(&["check",p.to_str().unwrap(),"--only","overlap","--fresh","--out",out.to_str().unwrap(),
+    let built=cli(&["build",p.to_str().unwrap(),"--out",dir.join("built").to_str().unwrap(),
         "--voxel",".025","--lods","3500,1500","--texture","128","--ao-rays","2"]).unwrap();
-    let saved=read_json(Path::new(checked["report"].as_str().unwrap()));
-    let flags:Vec<_>=saved["flags"].as_array().unwrap().iter().filter(|f| f["source"]=="clipping").collect();
-    assert_eq!(flags.len(),2,"{checked}");
-    assert_eq!(flags[0]["between"],json!(["body","hind_L"]));
-    assert_eq!(flags[1]["between"],json!(["fore_L","hind_L"]));
-    assert!(n(&flags[0]["depth"])>n(&flags[1]["depth"]));
-    assert!(flags.iter().all(|f| f["peakTime"]==0.5));
-    // A concise answer lists actionable overlap evidence once, worst-first;
-    // the complete clip measurements and witnesses stay in the report.
-    assert!(checked.get("diagnostics").is_none() && checked.get("flags").is_none());
-    let findings=checked["findings"].as_array().unwrap();
-    let at=|other:&str| findings.iter().position(|f|{
-        let where_=f["where"].to_string();
-        where_.contains(other)&&where_.contains("hind_L")&&where_.contains("fold")
-    }).expect("actionable overlap location");
-    assert!(at("body")<at("fore_L"),"{findings:?}");
-    for f in [ &findings[at("body")], &findings[at("fore_L")] ] {
-        assert!(matches!(f["severity"].as_str(),Some("warning"|"error")));
-        for key in ["what","where","howBad","fix"] {assert!(f[key].as_str().is_some_and(|s|!s.is_empty()),"{f}");}
+    let mut depths=vec![];
+    for names in [["body","hind_L"],["fore_L","hind_L"]] {
+        let pair=names.join(",");let out=dir.join(names[0]);
+        let r=cli(&["render","--glb",built["glb"].as_str().unwrap(),"--show","overlap","--between",&pair,
+            "--lod","0","--clip","fold","--time","0.5","--size","160x120","--out",out.to_str().unwrap()]).unwrap();
+        let s=&r["show"];assert_eq!(s["measurement"]["peakParts"],json!(names));
+        let depth=n(&s["measurement"]["peakDepth"]);assert!(depth>0.,"{s}");depths.push(depth);
+        assert_eq!(s["time"],0.5);assert_eq!(s["sampling"]["sampledCount"],1);
+        assert!(s["measurement"]["peakWitness"]["source"]["triangle"].is_u64());
+        assert!(s["measurement"]["peakWitness"]["target"]["triangle"].is_u64());
+        assert!(r.get("findings").is_none()&&r.get("pass").is_none()&&s.get("pass").is_none());
+        assert!(Path::new(r["contactSheet"].as_str().unwrap()).is_file());
     }
-    let clip=&saved["diagnostics"]["clipping"]["clips"]["fold"];
-    assert!(clip["exportedReview"]["coverage"].is_array());
-    let events=saved["diagnostics"]["clipping"]["clips"]["fold"]["events"].as_array().unwrap();
-    assert_eq!(events.len(),2);
-    for (event,flag) in events.iter().zip(flags) {
-        for key in ["depth","between","peakTime","kind"] { assert_eq!(event[key],flag[key]); }
-        assert!(event["witnesses"].is_array());
-    }
-    assert_ne!(saved["checks"]["overlap"]["result"],"not run");
-    assert_eq!(saved["gates"]["pass"],checked["pass"]);
+    assert!(depths[0]>depths[1],"body hit deeper than foreleg hit: {depths:?}");
 }

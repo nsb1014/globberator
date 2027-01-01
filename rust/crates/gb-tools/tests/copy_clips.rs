@@ -45,6 +45,26 @@ fn build(r: Value) -> anyhow::Result<Built> {
     let b = gb_tools::pipeline::build_asset(&Recipe::from_value(r)?, &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() })?;
     Ok(Built { glb: GlbAsset::load(&b.glb)?, report: b.report })
 }
+// Explicit exported structure, motion contracts and measured support data.
+fn assert_exported_motion(glb:&GlbAsset,names:&[String]) {
+    assert!(gb_tools::validate::socket_findings(glb).is_empty());
+    let limits=gb_tools::behavior::declared_joint_motion(glb,None,Some(names));
+    assert_eq!(limits["blocking"],false,"{limits}");
+    let (lo,hi)=glb.scene(0,None,0.,false).unwrap().bounds();
+    let bound=0.01*(hi[1]-lo[1]).max(0.5*(hi[0]-lo[0]).max(hi[2]-lo[2])).max(1e-6);
+    for n in names {
+        let d=glb.animation_duration(n).unwrap();
+        assert!(d>0.);
+        for t in [0.,d] { assert!(glb.scene(0,Some(n),t,false).is_ok(),"{n} at {t}"); }
+        let support=gb_tools::support_measurements::measure(glb,None,Some(n)).unwrap();
+        for row in support["clips"][n].as_object().unwrap().values().filter(|v|v.is_object()) {
+            assert_ne!(row["measured"],false,"{n}: {row}");
+            assert!(row["slide"].as_f64().is_none_or(|v|v<=bound) && row["sink"].as_f64().is_some_and(|v|v<=bound),"{n}: {row}");
+        }
+        let floor=gb_tools::floor_measurements::measure(glb,Some(n)).unwrap();
+        assert!(floor["clips"].as_array().unwrap().iter().all(|r|r["grounded"]==false||r["thirdDepthM"].as_f64().unwrap()<=0.003),"{n}: {floor}");
+    }
+}
 impl Built {
     fn pose(&self, clip: &str, t: f64) -> BTreeMap<String, V3> { self.glb.joint_positions(Some(clip), t).unwrap().into_iter().collect() }
     fn lasts(&self, clip: &str) -> f64 { self.glb.animation_duration(clip).unwrap() }
@@ -235,8 +255,7 @@ fn a_walk_keeps_its_footing_when_it_is_copied() {
     assert!(l[1][3].abs() > 80.0 && (l[1][3] + r[1][3]).abs() < 1e-5 && (l[1][0] + r[1][0]).abs() < 1e-5, "{l:?} {r:?}");
     assert!((l[1][3] + back[1][3]).abs() < 1e-5 && back[0].iter().all(|x| x.abs() < 1e-6), "{l:?} {back:?}");
     let names = ["walk", "stroll", "mirrored", "later", "turn_left_90", "turn_R", "return"].map(String::from);
-    let gates = gb_tools::gates::export_clip_gates(&b.glb, &names).unwrap();
-    for n in &names { assert_eq!(gates["clips"][n]["pass"], true, "{n}: {}", gates["clips"][n]); }
+    assert_exported_motion(&b.glb,&names);
 }
 
 /// Read the actual exported animation clocks, including the points halfway
@@ -596,8 +615,7 @@ fn a_turn_retimes_with_crowded_keys() {
     for [t, s] in &rows { let d = apart(("uneven", *t), ("turn_left_90", *s)); assert!(d < 2e-4, "{t}: {d}"); }
     for (t, s) in [(0.0, 0.0), (0.5, 1.017), (0.507, 1.023), (2.0, whole)] { let d = apart(("again", t), ("uneven", s)); assert!(d < 2e-4, "{t}: {d}"); }
     let names = ["turn_left_90", "uneven"].map(String::from);
-    let gates = gb_tools::gates::export_clip_gates(&b.glb, &names).unwrap();
-    for n in &names { assert_eq!(gates["clips"][n]["pass"], true, "{n}: {}", gates["clips"][n]); }
+    assert_exported_motion(&b.glb,&names);
 }
 
 
@@ -612,11 +630,11 @@ fn nonlinear_in_place_retime_reports_its_actual_stance_slip() {
     let mut b=build(r).unwrap();
     legacy_motion::legacy_in_place(&mut b.glb);
     let names=["walk","uneven"].map(String::from);
-    let gates=gb_tools::gates::export_clip_gates(&b.glb,&names).unwrap();
-    assert_eq!(gates["clips"]["walk"]["pass"],true);
-    assert_eq!(gates["clips"]["uneven"]["pass"],false);
-    assert!(gates["clips"]["uneven"]["failures"].as_array().unwrap().iter().any(|f|
-        f["gate"]=="planted feet neither slide nor sink"&&f["detail"]["slide"].as_f64().is_some_and(|v|v>0.005)));
+    assert_exported_motion(&b.glb,&names[..1]);
+    let uneven=gb_tools::support_measurements::measure(&b.glb,None,Some("uneven")).unwrap();
+    let (lo,hi)=b.glb.scene(0,None,0.,false).unwrap().bounds();
+    let bound=0.01*(hi[1]-lo[1]).max(0.5*(hi[0]-lo[0]).max(hi[2]-lo[2])).max(1e-6);
+    assert!(uneven["clips"]["uneven"].as_object().unwrap().values().any(|r|r["slide"].as_f64().is_some_and(|v|v>0.005&&v>bound)),"{uneven}");
 }
 
 /// A known-answer scene journey: the root translates, the body carries an
@@ -640,9 +658,8 @@ fn explicitly_authored_scene_travel_preserves_stance_through_a_crowded_retime() 
     }});
     let b=build(r).unwrap();
     let names=["act","uneven"].map(String::from);
-    let gates=gb_tools::gates::export_clip_gates(&b.glb,&names).unwrap();
+    assert_exported_motion(&b.glb,&names);
     for n in names {
-        assert_eq!(gates["clips"][&n]["pass"],true,"{n}: {}",gates["clips"][&n]);
         let first=b.pose(&n,0.);
         let last=b.pose(&n,b.lasts(&n));
         assert!(len(sub(last["root"],first["root"]))>0.01);

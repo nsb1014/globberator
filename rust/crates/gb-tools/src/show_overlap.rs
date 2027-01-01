@@ -109,6 +109,8 @@ pub(crate) struct Prepared {
     pairs: Vec<NamedPair>,
     names: Vec<String>,
     faces: BTreeMap<String,Vec<usize>>,
+    /// One-based rest-welded component per flattened rendered face.
+    components: Vec<usize>,
     scope: String,
     units: String,
 }
@@ -117,6 +119,8 @@ impl Prepared {
     pub(crate) fn new(src:&Source,rest:&Scene,between:Option<(&str,&str)>)->Result<Self> {
         let flat=flat(rest)?;
         let (named,scope)=groups(src,rest)?;
+        let components:Vec<usize>=crate::show_floor_pieces::rest_component_ids(src,rest)?.into_iter().flatten().collect();
+        ensure!(components.len()==flat.indices.len()/3,"overlap component attribution differs from rendered triangle order");
         let names:Vec<String>=named.keys().cloned().collect();
         let selected:Vec<[usize;2]>=if let Some((a,b))=between {
             let find=|s:&str|names.iter().position(|x|x==s)
@@ -145,7 +149,7 @@ impl Prepared {
             pair:Pair::new(&mesh,patches[&a].clone(),(a!=b).then(||patches[&b].clone()),None,&|_,_|false),
         }).collect();
         let units=match src { Source::Asset{..}=>"recipe units", Source::Glb{..}=>"m" }.to_owned();
-        Ok(Self{mesh,offsets:flat.offsets,pairs,names,faces:named,scope,units})
+        Ok(Self{mesh,offsets:flat.offsets,pairs,names,faces:named,components,scope,units})
     }
 
     fn local(&self,face:usize)->Option<(usize,usize)> {
@@ -227,23 +231,54 @@ impl Prepared {
                 }
             };
             let mut witness_parts=None;
-            if let Some((source_part,other))=opposite {
+            let source_component=self.components[s.source.face];
+            let target_component=self.components[s.target.face];
+            // A named mesh may contain many loose components (e.g. a
+            // third-party robot). Exact rest-welded component identity is
+            // enough to omit the target component even for a self pair.
+            // For distinct named patches still require unambiguous,
+            // disjoint provenance, as before.
+            let disjoint=opposite.is_some_and(|(source_part,other)| {
                 let source_faces=&self.faces[source_part];
                 let hidden_faces=&self.faces[other];
-                if !source_faces.iter().any(|f|hidden_faces.binary_search(f).is_ok()) {
+                !source_faces.iter().any(|f|hidden_faces.binary_search(f).is_ok())
+            });
+            let known_pair=if names[0]==names[1] {
+                has(&names[0],s.source.face)&&has(&names[0],s.target.face)
+            }else{disjoint};
+            if known_pair && source_component!=target_component {
+                let mask:Vec<Vec<bool>>=self.offsets.windows(2)
+                    .map(|r|(r[0]..r[1]).map(|f|self.components[f]==target_component).collect()).collect();
+                let count=mask.iter().flatten().filter(|&&hide|hide).count();
+                if count>0 {
+                    let (source_part,other)=opposite.unwrap_or((&names[0],&names[1]));
+                    summary["hiddenCover"]=json!({"kind":"component","component":target_component,
+                        "sourceComponent":source_component,"part":other,"triangles":count,
+                        "identity":"rest-welded component; same IDs as pieces view for selected geometry"});
+                    witness_parts=Some((source_part,other));
+                    cover=Some(mask);
+                }
+            }
+            // A known pair of disjoint named patches on joined skin may
+            // still have useful explicit part attribution. Keep that
+            // established close-up path, never omit an entire shared
+            // component.
+            if cover.is_none() && disjoint {
+                if let Some((source_part,other))=opposite {
+                    let hidden_faces=&self.faces[other];
                     let mask:Vec<Vec<bool>>=self.offsets.windows(2)
                         .map(|r|(r[0]..r[1]).map(|f|has(other,f)).collect()).collect();
                     let count=mask.iter().flatten().filter(|&&hide|hide).count();
                     if count==hidden_faces.len() && count>0 {
-                        summary["hiddenCover"]=json!({"part":other,"triangles":count});
+                        summary["hiddenCover"]=json!({"kind":"part","part":other,"triangles":count});
                         witness_parts=Some((source_part,other));
                         cover=Some(mask);
                     }
                 }
             }
             if cover.is_none() {
-                summary["coverNote"]=json!(if names[0]==names[1] {
-                    "self-contact has no separately identified covering patch"
+                summary["coverNote"]=json!(if names[0]==names[1] && source_component==target_component {
+                    "self-contact on the same rest-welded component; no skin omitted"
                 } else {"covering-patch identity is ambiguous; no skin omitted"});
             }
             let source=self.local(s.source.face).unwrap();
@@ -256,8 +291,8 @@ impl Prepared {
             summary["peakParts"]=json!(parts);
             summary["peakName"]=json!(format!("{} / {}",parts[0],parts[1]));
             summary["peakDepth"]=json!(s.depth);
-            summary["peakWitness"]=json!({"source":{"mesh":source.0,"triangle":source.1,"barycentric":s.source.share,"point":s.source_point},
-                "target":{"mesh":target.0,"triangle":target.1,"barycentric":s.target.share,"point":s.target_point},"estimated":s.estimated});
+            summary["peakWitness"]=json!({"source":{"mesh":source.0,"triangle":source.1,"component":source_component,"barycentric":s.source.share,"point":s.source_point},
+                "target":{"mesh":target.0,"triangle":target.1,"component":target_component,"barycentric":s.target.share,"point":s.target_point},"estimated":s.estimated});
             if let Some((source_part,other))=witness_parts {
                 summary["peakWitness"]["source"]["part"]=json!(source_part);
                 summary["peakWitness"]["target"]["part"]=json!(other);
@@ -301,6 +336,7 @@ mod tests {
         let posed=Scene{meshes:vec![block([0.1,0.7,0.],[0.2,0.3,0.2],3),block([0.;3],[1.,0.5,1.],6)],joints:vec![]};
         let f=flat(&rest).unwrap();
         let boundary=f.offsets[1];
+        let total=f.offsets[2];
         let mesh=Mesh::new(f.positions,f.indices);
         let pair=Pair::new(&mesh,Arc::new(Patch::new(&mesh,&|f|f<boundary)),Some(Arc::new(Patch::new(&mesh,&|f|f>=boundary))),None,&|_,_|false);
         let faces=BTreeMap::from([
@@ -308,7 +344,7 @@ mod tests {
             ("body".to_string(),(boundary..f.offsets[2]).collect())
         ]);
         let mut prepared=Prepared{mesh,offsets:f.offsets,pairs:vec![NamedPair{names:["moving".into(),"body".into()],pair}],
-            names:vec!["moving".into(),"body".into()],faces,scope:"test".into(),units:"m".into()};
+            names:vec!["moving".into(),"body".into()],faces,components:vec![1;boundary].into_iter().chain(std::iter::repeat_n(2, total-boundary)).collect(),scope:"test".into(),units:"m".into()};
         let clear=prepared.measure(&rest,None,0.).unwrap();
         assert!(clear.values.iter().flatten().all(|c|c.is_none()) && clear.peak.is_none());
         assert!(clear.cover.is_none());

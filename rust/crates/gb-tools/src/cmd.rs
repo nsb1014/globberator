@@ -71,7 +71,7 @@ pub(crate) fn show_args(command: &str, a: &Args) -> Result<Option<crate::show::S
         let mut names = s.split(',').map(str::trim);
         let x = names.next().unwrap_or("");
         let y = names.next().unwrap_or("");
-        need(!x.is_empty() && !y.is_empty() && x != y && names.next().is_none(), "--between needs two distinct names, A,B")?;
+        need(!x.is_empty() && !y.is_empty() && names.next().is_none(), "--between needs two names, A,B (A,A selects self-overlap)")?;
         Ok([x.to_owned(), y.to_owned()])
     }).transpose()?;
     need(a.get("frames").is_none(), "--show draws one selected time or the worst sampled time, not --frames")?;
@@ -135,23 +135,8 @@ pub fn base_name(recipe: &Recipe) -> String {
     s
 }
 
-fn anatomy_status(report:&mut Value, measured:bool) {
-    if let Some(a)=report.get_mut("anatomy").filter(|v|v.is_object()) {
-        fn row(r:&mut Value, measured:bool) {
-            if measured {
-                if let Some(v)=r.get("observedPass").cloned(){r["pass"]=v;}
-            } else if r.get("pass").is_some_and(|v|!v.is_null()){
-                r["observedPass"]=r["pass"].clone();r["pass"]=Value::Null;
-            }
-        }
-        row(a,measured);
-        for r in a["checks"].as_array_mut().into_iter().flatten(){row(r,measured);}
-        a["status"]=json!(if measured{"measured"}else{"not run"});
-    }
-}
-
-/// Build and write GLB + sidecar + report (+ textures); optionally run the gates.
-pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Option<&str>, check: bool, textures: bool) -> Result<Value> {
+/// Build and write the GLB, sidecar and report (plus requested textures).
+pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Option<&str>, textures: bool) -> Result<Value> {
     let requested = name.map(String::from).unwrap_or_else(|| base_name(recipe));
     // Check the longest extension before expensive work; all three outputs share the stem.
     let leaf = crate::portable_name::names(&[requested.clone()], ".report.json", 255).remove(0);
@@ -162,14 +147,19 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
             "Choose a shorter portable --name without path separators, trailing dots/spaces or reserved file names, or omit --name").into());
     }
     let res = crate::build_asset(recipe, opts)?;
+    publish_build(res, out, base, textures)
+}
+
+/// Validate the existing build measurements before creating any output.
+fn publish_build(res: crate::BuildResult, out: &Path, base: &str, textures: bool) -> Result<Value> {
     crate::validate::ensure_valid(&res.report["validation"])?;
+    crate::pipeline::ensure_authored_contracts(&res.report)?;
     gb_core::file_access::create_dir_all(out)?;
     let glb_path = out.join(format!("{base}.glb"));
     gb_core::file_access::write(&glb_path, &res.glb)?;
     gb_core::file_access::write_data(out.join(format!("{base}.asset.json")), crate::jsfmt::pretty(&res.sidecar) + "\n")?;
     let mut report = res.report.clone();
     report["glb"] = json!(format!("{base}.glb"));
-    anatomy_status(&mut report,check && opts.checks.wants("pieces"));
     let mut summary = json!({
         "glb": glb_path.display().to_string(),
         "lods": res.sidecar["lods"].as_array().unwrap().iter().map(|l| l["triangles"].clone()).collect::<Vec<_>>(),
@@ -196,13 +186,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
     if !missed.is_empty() { summary["missedHolds"] = json!(missed); }
     let partial: Vec<Value> = held(&report).into_iter().filter(|h| h["partial"] == true || h["unmeasured"].is_string()).collect();
     if !partial.is_empty() { summary["partialHolds"] = json!(partial); }
-    if report["buried"].as_array().is_some_and(|b| !b.is_empty()) { summary["buried"] = report["buried"].clone(); }
-    summary["connectionCoverage"] = report["connections"]["coverage"].clone();
-    summary["buriedCoverage"] = report["buriedCoverage"].clone();
-    if check {
-        let names: Vec<_> = res.clips.iter().map(|c| c.name.clone()).collect();
-        measure_checks(recipe, opts, &glb_path, &res.glb, &names, Some(&res), &mut report, &mut summary)?;
-    }
+    if let Some(coverage) = report["connections"].get("coverage") { summary["connectionCoverage"] = coverage.clone(); }
     gb_core::file_access::write_data(out.join(format!("{base}.report.json")), crate::jsfmt::pretty(&report) + "\n")?;
     if textures {
         for (n, png) in &res.textures { gb_core::file_access::write(out.join(n), png)?; }
@@ -212,348 +196,69 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
     Ok(summary)
 }
 
-/// Ordinary check and a later explicit check of a frozen export share one
-/// measurement path. The latter never rewrites the GLB or its build report.
-pub(crate) fn measure_checks(recipe: &Recipe, opts: &BuildOptions, glb_path: &Path, glb: &[u8], names: &[String],
-    res: Option<&crate::BuildResult>, report: &mut Value, summary: &mut Value) -> Result<()> {
-    let plan = &opts.checks;
-    anatomy_status(report,plan.wants("pieces"));
-    let expanded = &*recipe.expanded()?;
-    let file = crate::checks::file_key(glb, expanded);
-    let some = |only: &[&str]| crate::gates::check_some(glb, recipe, &report["validation"], None, only);
-    // Whether the file is valid is always asked, of this very file.
-    let mut gates = some(&[])?;
-    // A file that is not valid can't be read further, and nothing is stored about it.
-    let valid = report["validation"]["errors"] == 0;
-    for name in ["clips", "ground", "pieces"].into_iter().filter(|_| valid) {
-        let Some(mut found) = plan.result(name, &file, || some(&[name]))? else { continue };
-        gates["gates"].as_array_mut().unwrap().extend(found["gates"].as_array_mut().unwrap().drain(1..));
-        if let Some(rows) = found["behavior"]["clips"].as_object_mut() {
-            if gates["behavior"].is_null() { gates["behavior"] = found["behavior"].take(); }
-            else {
-                // Each named check supplied only its own behavior evidence.
-                for (clip, row) in rows {
-                    let into = &mut gates["behavior"]["clips"][clip];
-                    into["ground"] = row["ground"].take();
-                    if let Some(f) = into["findings"].as_array_mut() {
-                        f.extend(row["findings"].as_array().into_iter().flatten().cloned());
-                    }
-                }
-            }
-        }
-    }
-    if let Some(same) = plan.result("rebuild", &file, || { let b = crate::build_asset(recipe, opts)?.glb; Ok(json!({"bytes": [glb.len(), b.len()], "identical": b == glb})) })? {
-        gates["gates"].as_array_mut().unwrap().push(json!({"gate": "deterministic build", "pass": same["identical"], "detail": same, "class": "structural", "blocking": true}));
-    }
-    gates["pass"] = json!(gates["gates"].as_array().unwrap().iter().all(|g| g["pass"] == true));
-    let mut diag = crate::gates::diagnostics(report);
-    let t = std::time::Instant::now();
-    let mut declared = crate::deformations::Rules::unmeasured(recipe, names);
-    let mut strain = vec![];
-    if let Some(res) = res {
-    if plan.measures("bend") { diag["restFusion"] = crate::diag::rest_fusion_scaled(&res.asset, &crate::diag::appendages(recipe, &res.asset), res.report["metersPerUnit"].as_f64().unwrap_or(1.0)); }
-    let mpu = res.report["metersPerUnit"].as_f64().unwrap_or(1.0);
-    let voxel = res.asset.report["voxel"].as_f64().unwrap_or(0.0) * mpu;
-    // Static builds deliberately omit all clips, just like a clip subset
-    // omits some. Still validate declaration structure and bone names.
-    let subset = !opts.anim || opts.clips.is_some();
-    let rules = crate::deformations::Rules::read(recipe, &res.asset, &res.clips, subset, mpu, 1.)?;
-    let shape = crate::checks::shape_key(&res.asset, expanded);
-    let keys: Vec<String> = res.clips.iter().map(|c| crate::checks::clip_key(&shape, c)).collect();
-    let these = |at: &[usize]| at.iter().map(|&i| res.clips[i].clone()).collect::<Vec<_>>();
-    // The ordinary overlap answer is on the exported file. The older ray
-    // sampler survives only for explicitly declared fold limits and ground.
-    let overlap_keys = if plan.wants("overlap") && !res.clips.is_empty() {
-        crate::checks::overlap_keys(&res.glb,&res.asset,&res.clips,recipe)?
-    } else { vec![] };
-    let overlap = plan.results("overlap", &overlap_keys, |at| {
-        let clips = these(at);
-        let actual = crate::touches::overlap_review::run(glb_path, recipe, &clips, voxel)?;
-        let dense = crate::diag::clipping_declared_and_ground(&res.asset, &clips, 15.0, 6, voxel, &rules);
-        Ok(crate::touches::overlap_review::combined_rows(&clips,&dense,actual))
-    })?;
-    let stretch = plan.results("stretch", &keys, |at| {
-        let v = crate::diag::deformation(&res.asset, &these(at), 6);
-        let found: Vec<Value> = crate::strain::find(&res.asset, &these(at), &rules).into_iter().map(|f| f.flag).collect();
-        Ok(at.iter().map(|&i| {
-            let name = &res.clips[i].name;
-            json!({"clip": v["clips"][name], "embeddedAtRest": v["embeddedAtRest"], "events": found.iter().filter(|f| f["clip"] == name.as_str()).collect::<Vec<_>>()})
-        }).collect())
-    })?;
-    // Coverage comes from actual returned (possibly cached) clip results,
-    // not merely from the requested checks. Strain examines baked keys.
-    let overlap_samples: BTreeMap<_, _> = res.clips.iter().zip(&overlap).filter_map(|(c, v)| {
-        let v = v.as_ref()?;
-        v["events"].as_array()?;
-        Some((c.name.as_str(), v["declaredFrames"].as_u64()? as usize))
-    }).collect();
-    let stretch_samples: BTreeMap<_, _> = res.clips.iter().zip(&stretch).filter_map(|(c, v)| {
-        let v = v.as_ref()?;
-        v["events"].as_array()?;
-        (v["clip"]["frames"].as_u64()? > 0).then_some((c.name.as_str(), c.times.len()))
-    }).collect();
-    if plan.wants("overlap") {
-        diag["clipping"] = json!({"clips": {}, "note": "Overlap: newly buried skin on the exported GLB, LOD0 keys and lower levels at LOD0 peaks only. Rest intersections and meant contact within its declared depth are excluded. Depth is the measured contact maximum; area is qualifying rest-area support. Dense ray depth is retained only for authored separated-fold limits; floor findings retain their dense sampler."});
-        for (c, v) in res.clips.iter().zip(overlap) { diag["clipping"]["clips"][&c.name] = v.unwrap_or_default(); }
-    }
-
-    if plan.wants("stretch") {
-        diag["deformation"] = crate::diag::deformation(&res.asset, &[], 6);
-        for (c, v) in res.clips.iter().zip(stretch) {
-            let mut v = v.unwrap_or_default();
-            diag["deformation"]["clips"][&c.name] = v["clip"].take();
-            if let Some(e) = v["events"].as_array_mut() { strain.append(e); }
-        }
-    }
-    let mut events = crate::gates::clipping_flags(&diag["clipping"]);
-    events.extend(strain.iter().cloned());
-    declared = rules.reviewed(events.iter(), &res.clips, |clip, check| {
-        let sampled = if check == "overlap" { &overlap_samples } else { &stretch_samples };
-        sampled.get(clip.name.as_str()).copied()
-    });
-    }
-    // Flags: quality findings to review, warnings first.
-    if let Some(v) = report.get("anatomy") { diag["anatomy"] = v.clone(); }
-    diag["rom"] = res.map_or(Value::Null, |r| r.report["rom"].clone());
-    let mut flags = crate::gates::rest_flags(&diag["restFusion"]);
-    flags.extend(crate::gates::rom_flags(&diag["rom"]));
-    flags.extend(crate::gates::clipping_flags(&diag["clipping"]));
-    if plan.wants("stretch") { diag["deformation"]["events"] = json!(strain); }
-    flags.extend(strain);
-    flags.extend(crate::gates::buried_flags(&report["buried"]));
-    flags.extend(crate::gates::material_flags(&report["game"]["material"]));
-    flags.extend(crate::gates::object_flags(&report["objects"]));
-    flags.extend(crate::gates::slide_flags(&report["connections"]));
-    flags.extend(crate::gates::layer_flags(&report["layers"]));
-    flags.extend(crate::gates::link_flags(&report["clips"]));
-    flags.extend(crate::gates::glide_flags(&report["glides"], &report["clips"]));
-    flags.extend(crate::gates::soft_flags(&report["clips"]));
-    flags.extend(crate::gates::ground_flags(&gates));
-    flags.sort_by_key(|f| match f["severity"].as_str() { Some("error") => 0, Some("warning") => 1, _ => 2 });
-    let untested = declared["rules"].as_array().unwrap().iter().any(|r| r["pass"].is_null());
-    if declared["rules"].as_array().is_some_and(|r| !r.is_empty()) {
-        if declared["pass"] == false { gates["pass"] = json!(false); }
-        else if declared["pass"].is_null() && gates["pass"] == true { gates["pass"] = Value::Null; }
-        let mut gate = json!({"gate": "declared deformations stay in their limits", "pass": declared["pass"], "detail": declared, "class": "physical", "blocking": true});
-        if gate["pass"].is_null() { gate["status"] = json!("not tested"); }
-        if untested {
-            gate["notTested"] = json!(declared["rules"].as_array().unwrap().iter()
-                .filter(|r| r["pass"].is_null()).map(|r| &r["look"]).collect::<Vec<_>>());
-        }
-        gates["gates"].as_array_mut().unwrap().push(gate);
-    }
-    diag["declaredDeformations"] = declared;
-    // The proportions the recipe marks as required.
-    let required: Vec<Value> = report["anatomy"]["checks"].as_array().into_iter().flatten().filter(|c| c["required"] == true).cloned().collect();
-    if !required.is_empty() && plan.wants("pieces") {
-        let pass = report["anatomy"]["pass"] == true;
-        let failed: Vec<&Value> = required.iter().filter(|c| c["pass"] != true).collect();
-        if !pass { gates["pass"] = json!(false); }
-        gates["gates"].as_array_mut().unwrap().push(json!({"gate": "required anatomy", "pass": pass, "detail": {"required": required.len(), "failed": failed}, "class": "design", "blocking": true}));
-    }
-    for g in seam_gates(report).into_iter().filter(|g| if g["gate"]=="holds" {plan.wants("ground")} else {plan.wants("pieces")}) {
-        if g["pass"] != true { gates["pass"] = json!(false); }
-        gates["gates"].as_array_mut().unwrap().push(g);
-    }
-    if let Some(res) = res.filter(|r| !r.lods.is_empty()) { diag["lodSilhouettes"] = crate::diag::lod_silhouettes(&res.lods); }
-    // The exported asset has metre-space vertices/bones but a recipe-space layout.
-    // Reuse the same grounded, unscaled measurements made by this build.
-    diag["proportions"] = report["restProportions"].clone();
-    diag["thinFeatures"] = report["thinFeatures"].clone();
-    diag["partFits"] = report["partFits"].clone();
-    diag["seconds"] = json!(gb_core::math::round_dp(t.elapsed().as_secs_f64(), 2));
-    report["gates"] = gates.clone();
-    if let Some(res) = res {
-        let (coverage, detail) = crate::diag::review_coverage(&res.asset, &res.clips, &diag["clipping"], &diag["deformation"], false);
-        report["reviewCoverage"] = detail;
-        summary["coverage"] = json!(coverage);
-    } else { summary["coverage"] = json!("Dense overlap and stretch not run; see selected checks."); }
-    summary["coverage"] = json!(crate::support_markers::foot_coverage(summary["coverage"].as_str().unwrap_or(""), &gates));
-    report["coverage"] = summary["coverage"].clone();
-    report["requestedChecks"] = json!(crate::checks::CHECKS.iter().filter(|c| plan.wants(c.name)).map(|c|c.name).collect::<Vec<_>>());
-    report["diagnostics"] = diag;
-    for f in flags.iter_mut().filter(|f| f["severity"] != "info") {
-        let next = match f["source"].as_str().unwrap_or("") {
-            "buried" => "describe --field parts.row",
-            "material" => "describe --field material",
-            "object" => "describe --field parts.surface",
-            "layer" => "describe --field parts.row",
-            "slide" => "describe --field parts.params.prims.slide",
-            "link" => "describe --field rig.links",
-            "glide" => "describe --field rig.glides",
-            "soft" => "describe --field soft",
-            "clipping" if f["metric"] == "exported touch maximum" => "help motion touch",
-            "clipping" => "help motion touch",
-            "deformation" => "help motion deform",
-            "rom" => "help rig pose",
-            "restFusion" => "describe --field limbs.surface",
-            "lock" | "design" => "help reference compare",
-            _ => continue,
-        };
-        f["help"] = json!(format!("globberator {next}"));
-    }
-    report["flags"] = json!(flags);
-    // Which check a gate or a warning came from.
-    let gate = |name: &str| match name { "clips" => "clips exist", "ground" => "planted feet", "pieces" => "no detached", _ => "deterministic" };
-    report["checks"] = plan.summary(|name| {
-        let from = |f: &&Value| match name { "overlap" => f["source"] == "clipping", "stretch" => f["source"] == "deformation", "bend" => f["source"] == "rom", _ => false };
-        if ["overlap", "stretch", "bend"].contains(&name) {
-            if ["overlap", "stretch"].contains(&name) && names.is_empty() { return "not applicable"; }
-            let of: Vec<&Value> = flags.iter().filter(from).collect();
-            return if of.iter().any(|f| f["severity"] == "error") { "failed" } else if of.iter().any(|f| f["severity"] == "warning") { "warnings" } else { "passed" };
-        }
-        let ran: Vec<&Value> = gates["gates"].as_array().unwrap().iter().filter(|g| g["gate"].as_str().is_some_and(|g| g.starts_with(gate(name)) || name=="ground" && g=="holds" || name=="pieces" && ["required anatomy","sculpt","membranes","connections"].contains(&g))).collect();
-        if ran.is_empty() { "not run" } else if ran.iter().all(|g| g["pass"] == true) { "passed" } else { "failed" }
-    });
-    // Some checks passing is not a pass.
-    let complete = crate::checks::complete(&report["checks"]);
-    report["gates"]["complete"] = json!(complete);
-    if !complete && gates["pass"] == true { gates["pass"] = Value::Null; report["gates"]["pass"] = Value::Null; }
-    report["notRun"] = unmeasured_intent(recipe, report, plan, names);
-    for row in report["diagnostics"]["declaredDeformations"]["rules"].as_array().cloned().unwrap_or_default().iter().filter(|r|r["pass"].is_null() && plan.wants(r["check"].as_str().unwrap_or(""))) {
-        report["notRun"].as_array_mut().unwrap().push(row.clone());
-    }
-    summary["notRun"] = report["notRun"].clone();
-    summary["checks"] = report["checks"].clone();
-    summary["gates"] = json!({"pass": gates["pass"], "complete": complete,
-        "failed": gates["gates"].as_array().unwrap().iter().filter(|g| g["pass"] == false).map(|g| g["gate"].clone()).collect::<Vec<_>>()});
-    if untested {
-        summary["gates"]["notTested"] = json!(report["diagnostics"]["declaredDeformations"]["rules"].as_array().unwrap().iter()
-            .filter(|r| r["pass"].is_null()).collect::<Vec<_>>());
-    }
-    summary["flags"] = report["flags"].clone();
-    without_witnesses(&mut summary["flags"]);
-    Ok(())
+#[cfg(test)]
+#[test]
+fn malformed_export_is_refused_before_any_publication() {
+    let recipe = Recipe::from_value(crate::ops::new_recipe("malformed export", "blank").unwrap()).unwrap();
+    let opts = BuildOptions { texture: 64, triangles: vec![600,300], anim: false, ..Default::default() };
+    let mut res = crate::build_asset(&recipe, &opts).unwrap();
+    // Inject an actual truncated byte sequence at the publication boundary,
+    // measured by the same export validator as an ordinary build.
+    res.glb.truncate(7);
+    res.report["validation"] = crate::validate::validate_export_bytes(&res.glb, "malformed export");
+    assert!(res.report["validation"]["errors"].as_u64().unwrap_or(0)>0);
+    let root = gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+    let out = root.path().join("out");
+    gb_core::file_access::create_dir_all(&out).unwrap();
+    assert!(publish_build(res, &out, "bad", true).is_err());
+    assert_eq!(gb_core::file_access::read_dir(&out).unwrap().count(), 0);
 }
 
-pub(crate) fn unmeasured_intent(recipe: &Recipe, report: &Value, plan: &crate::checks::Plan, names: &[String]) -> Value {
-    let mut rows = vec![];
-    let mut add = |check: &str, path: String, detail: Value, missing: bool| {
-        if !plan.wants(check) || missing { rows.push(json!({"check":check,"path":path,"status":"not run","pass":null,"detail":detail,
-            "action":if missing{format!("build the named clip and check RECIPE --only {check}")}else{format!("check RECIPE --only {check}")}})); }
-    };
-    for clip in gb_core::json::arr(recipe.get("expectations"), "clips") {
-        add("clips","/expectations/clips".into(),clip.clone(),false);
-    }
-    // A clip that motion.include leaves out is no part of this version.
-    let include = &recipe.get("motion")["include"];
-    let left_out = |clip: &Value| include.as_array().is_some_and(|all| !all.contains(clip)) && !names.iter().any(|n| clip == n);
-    for (name, clip) in recipe.get("motion")["clips"].as_object().into_iter().flatten().filter(|(n, _)| !left_out(&json!(n))) {
-        if clip.get("ground").is_some_and(|g|g!=false) { add("ground",format!("/motion/clips/{}",gb_core::diagnostic::pointer(name)),json!(name),!names.contains(name)); }
-        for (i, op) in gb_core::json::arr(clip,"ops").iter().enumerate().filter(|(_,o)|o["op"]=="hold") {
-            add("ground",format!("/motion/clips/{}/ops/{i}",gb_core::diagnostic::pointer(name)),op["id"].clone(),!names.contains(name));
-        }
-    }
-    for (i,row) in gb_core::json::arr(recipe.get("motion"),"touches").iter().enumerate() {
-        // An explicitly targeted row solely on clips excluded by include is
-        // also outside this version, even when overlap was not requested.
-        if row["clips"].as_array().is_some_and(|cs|!cs.is_empty() && cs.iter().all(left_out)) { continue; }
-        add("overlap",format!("/motion/touches/{i}"),row["between"].clone(),names.is_empty() || row["clips"].as_array().is_some_and(|cs|cs.iter().any(|c|!left_out(c) && !names.iter().any(|n|c==n))));
-    }
-    for (i,row) in gb_core::json::arr(recipe.get("anatomy"),"checks").iter().enumerate().filter(|(_,r)|r["required"]==true) {
-        add("pieces",format!("/anatomy/checks/{i}"),row["name"].clone(),false);
-    }
-    for row in gb_core::json::arr(&crate::deformations::Rules::unmeasured(recipe,names),"rules") {
-        add(row["check"].as_str().unwrap_or("stretch"),format!("/expectations/deformations/{}",row["index"]),row.clone(),false);
-    }
-    for gate in seam_gates(report) {
-        let check=if gate["gate"]=="holds" {"ground"} else {"pieces"};
-        add(check,format!("/{}",gate["gate"].as_str().unwrap_or("")),gate["gate"].clone(),false);
-    }
-    json!(rows)
-}
-
-/// Only the printed recipe check is abridged. The saved report (and the
-/// measurements and gates used to make it) keeps all the original data.
-// Preserve evidence in the saved report; do not repeat all detail-tier
-// witnesses in a command's printed JSON.
-pub(crate) fn without_witnesses(v: &mut Value) {
-    match v {
-        Value::Object(o) => {
-            o.shift_remove("witnesses");
-            // The exact skin points stay in the saved report.
-            if o.get("metric").is_some_and(|m| m == "exported touch maximum") {
-                for k in ["places", "out", "mesh", "metric", "group", "crosses"] { o.shift_remove(k); }
-                o.retain(|_, v| !v.is_null());
-            }
-            // Actual overlap coverage has one row per tier. Keep the scope,
-            // number of poses and omitted pair count here; full lists remain
-            // at report, including the specific unmeasured intent.
-            if o.contains_key("lod") && o.contains_key("mesh") && o.contains_key("unmeasuredPairs") && o.contains_key("scope") {
-                if let Some(times) = o.shift_remove("times") { o.insert("moments".into(),json!(times.as_array().map_or(0,Vec::len))); }
-                if let Some(pairs) = o.shift_remove("unmeasuredPairs") { o.insert("unmeasuredPairCount".into(),json!(pairs.as_array().map_or(0,Vec::len))); }
-            }
-            for v in o.values_mut() { without_witnesses(v); }
-        },
-        Value::Array(a) => for v in a { without_witnesses(v); },
-        _ => (),
-    }
-}
-
-/// Keep broad contact review readable without changing the report on disk.
+/// Bound the displayed rows from a broad contact measurement; the saved
+/// report retains each sampled witness and all coverage details.
 fn printed_touch(mut report: Value) -> Value {
     const SHOW: usize = 12;
-    // Named and receipt-selected pairs retain their original full result.
-    if report.get("reviewOrder").is_none() { return report; }
-    let mut counts = serde_json::Map::new();
-    for priority in ["newOrWorsened", "authoredViolation", "existing", "asMeant", "estimates"] {
-        counts.insert(priority.into(), json!(0));
-    }
-    if let Some(rows) = report["pairs"].as_array_mut() {
-        for row in rows.iter() {
-            let priority = row["reviewPriority"].as_str().unwrap_or("unclassified");
-            let count = counts.entry(priority.to_owned()).or_insert(json!(0));
-            *count = json!(count.as_u64().unwrap_or(0)+1);
+    for (key, count_key, shown_key) in [("pairs","pairCount","shownPairs"),
+        ("estimates","estimateCount","shownEstimates"), ("unmeasured","unmeasuredCount","shownUnmeasured")] {
+        if let Some(rows) = report[key].as_array_mut() {
+            let count = rows.len();
+            rows.truncate(SHOW);
+            report[count_key] = json!(count);
+            report[shown_key] = json!(count.min(SHOW));
         }
     }
-    let pair_count = report["pairs"].as_array().map_or(0, Vec::len);
-    report["pairCount"] = json!(pair_count);
-    if let Some(pairs) = report["pairs"].as_array_mut() { pairs.truncate(SHOW); }
-    report["shownPairs"] = json!(pair_count.min(SHOW));
-    let estimates = report["estimates"].as_array().map_or(0, Vec::len);
-    counts.insert("estimates".into(),json!(estimates));
-    report.as_object_mut().unwrap().shift_remove("estimates");
-    report["reviewCounts"] = json!(counts);
-    // A broad scan can also encounter many unmeasurable folds. Preserve the
-    // coverage count and a few examples; the full rows stay in touch.json.
-    if let Some(rows) = report["unmeasured"].as_array_mut() {
-        let count = rows.len();
-        rows.truncate(SHOW);
-        report["unmeasuredCount"] = json!(count);
-    }
     report["reviewOutput"] = json!(if let Some(path) = report["report"].as_str() {
-        format!("Showing up to {SHOW} measured pairs. Every measured row, estimate and unmeasured finding is in {path}.")
+        format!("Showing up to {SHOW} rows of each kind. All measured rows, estimates and unmeasured coverage are in {path}.")
     } else {
-        format!("Showing up to {SHOW} measured pairs. Rerun with --out DIR to save every row, estimate and unmeasured finding.")
+        format!("Showing up to {SHOW} rows of each kind. Use --out DIR to save every row, estimate and unmeasured coverage.")
     });
     report
 }
 
 #[cfg(test)]
 #[test]
-fn broad_touch_projection_keeps_only_first_twelve_and_counts_all_rows() {
-    let priorities = ["newOrWorsened","authoredViolation","existing","asMeant"];
+fn broad_touch_projection_keeps_witness_rows_and_counts_all_rows() {
     let pairs: Vec<_> = (0..60).map(|i|json!({"between":[format!("part_{i}"),"body"],
-        "reviewPriority":priorities[i/15],"worst":{"evidence":"x".repeat(1000)}})).collect();
-    let estimates: Vec<_> = (0..100).map(|i|json!({"between":[format!("estimate_{i}"),"body"],"worst":{"evidence":"x".repeat(1000)}})).collect();
+        "worst":{"depth":60-i,"places":["example witness"]}})).collect();
+    let estimates: Vec<_> = (0..100).map(|i|json!({"between":[format!("estimate_{i}"),"body"]})).collect();
     let unmeasured: Vec<_> = (0..30).map(|i|json!({"why":format!("unmeasured_{i}")})).collect();
     let full=json!({"pairs":pairs,"estimates":estimates,"unmeasured":unmeasured,
-        "reviewOrder":"ranked","lods":[{"coverage":[{"clip":"walk","keysAndMiddles":73}]}],"asMeant":null});
+        "lods":[{"coverage":[{"clip":"walk","keysAndMiddles":73}]}]});
     let printed=printed_touch(full.clone());
     assert_eq!(printed["pairs"],json!(&pairs[..12]));
     assert_eq!(printed["pairCount"],60);
     assert_eq!(printed["shownPairs"],12);
-    assert_eq!(printed["reviewCounts"],json!({"newOrWorsened":15,"authoredViolation":15,"existing":15,"asMeant":15,"estimates":100}));
-    assert!(printed.get("estimates").is_none());
+    assert_eq!(printed["estimates"],json!(&estimates[..12]));
+    assert_eq!(printed["estimateCount"],100);
+    assert_eq!(printed["shownEstimates"],12);
     assert_eq!(printed["unmeasured"],json!(&unmeasured[..12]));
     assert_eq!(printed["unmeasuredCount"],30);
+    assert_eq!(printed["shownUnmeasured"],12);
     assert_eq!(printed["lods"],full["lods"]);
-    assert!(printed["reviewOutput"].as_str().unwrap().contains("Rerun with --out DIR"));
-    assert!(printed.to_string().len()<full.to_string().len()/5);
+    assert!(printed.get("reviewCounts").is_none());
+    assert!(printed["reviewOutput"].as_str().unwrap().contains("--out DIR"));
     let mut saved=full.clone();saved["report"]=json!("review/touch.json");
     assert!(printed_touch(saved)["reviewOutput"].as_str().unwrap().contains("review/touch.json"));
-    let named=json!({"pairs":pairs});
-    assert_eq!(printed_touch(named.clone()),named);
 }
 
 fn source(a: &Args, with_clips: bool) -> Result<Source> {
@@ -586,7 +291,6 @@ fn warned_recipe(cmd: &str, a: &Args) -> Option<String> {
     let first = a.pos.first().cloned();
     match cmd {
         "build" => first,
-        "check" if a.get("glb").is_none() && (a.flag("list") || a.get("only").is_some() || a.get("against").is_some() || a.get("references").is_some()) => first,
         "render" if a.get("glb").is_none() => first,
         "describe" if a.get("field").is_none() && a.get("part").is_none() && !a.flag("generators") && !a.flag("skin") => first.or_else(|| a.get("motion").map(String::from)),
         "rig" if a.pos.first().map(String::as_str) == Some("resolve") => a.pos.get(1).cloned(),
@@ -903,22 +607,6 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
         }
 
-        "inspect" => {
-            need(a.pos.len() == 1, "inspect needs RECIPE")?;
-            if let Some(glb)=a.get("glb"){ return crate::playback::inspect(&Recipe::load(Path::new(&a.pos[0]))?,Path::new(glb),Path::new(a.get("out").context("inspect needs --out DIR")?),a.list("clips"),a.flag("video")); }
-            let recipe = Recipe::load(Path::new(&a.pos[0]))?;
-            let top = a
-                .get("top")
-                .unwrap_or("4")
-                .parse::<usize>()
-                .context("--top needs an integer")?;
-            crate::inspect::inspect(
-                &recipe,
-                Path::new(a.get("out").context("inspect needs --out DIR")?),
-                a.list("clips"),
-                top,
-            )
-        }
         "preset" => {
             if a.pos == ["list"] {
                 let dir = crate::project::folder(a.get("project"))?.join("presets");
@@ -952,10 +640,10 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 // one folder per input value.
                 if let Some(dir) = a.get("renders") {
                     let views = a.list("views").unwrap_or_else(|| vec!["side".into(), "top".into()]);
-                    let stems: Vec<_> = rows.iter().filter(|r| r.get("error").is_none())
+                    let stems: Vec<_> = rows.iter().filter(|r| r["built"]==true)
                         .map(|r| format!("{}={}", r["input"].as_str().unwrap(), r["value"].as_f64().unwrap())).collect();
                     let leaves = crate::portable_name::names(&stems, "", 255);
-                    for (row, leaf) in rows.iter_mut().filter(|r| r.get("error").is_none()).zip(leaves) {
+                    for (row, leaf) in rows.iter_mut().filter(|r| r["built"]==true).zip(leaves) {
                         let (k, v) = (row["input"].as_str().unwrap().to_string(), row["value"].as_f64().unwrap());
                         let (next, _) = crate::components::apply(&recipe, &preset, a.get("uid"), &json!({k.clone(): v}))?;
                         let src = Source::from_recipe(&Recipe::from_value(next)?, None, false)?;
@@ -1231,115 +919,12 @@ fn run_command(argv: &[String]) -> Result<Value> {
             write_recipe(out, &r)?;
             Ok(json!({"recipe": out, "changes": changes}))
         }
-        "check" if a.get("glb").is_some() => {
-            need(a.pos.is_empty(), "check takes RECIPE.json or --glb FILE.glb, not both")?;
-            for k in ["against", "references", "fresh", "no-anim", "root-motion", "dense", "lods", "texture", "texture-padding", "voxel", "smoothing", "sculpt", "ao-rays", "name", "textures"] {
-                need(a.get(k).is_none() && !a.flag(k), &format!("--{k} needs a recipe check, not --glb"))?;
-            }
-            if a.flag("list") || a.get("only").is_none() {
-                need(a.get("only").is_none() && a.get("out").is_none() && a.get("clips").is_none(), "choose checks with --only NAME,... or --only all; --list is discovery only")?;
-                return Ok(crate::checks::discovery(true));
-            }
-            let selected=crate::checks::explicit(a.list("only").unwrap_or_default(),true)?;
-            need(a.get("clips").is_none() || selected.iter().any(|n|n=="clips"), "--clips declares required clip names; select the clips check")?;
-            let glb = Path::new(a.get("glb").unwrap());
-            let mut v = crate::check_file::check_selected(glb, &a.list("clips").unwrap_or_default(), &selected.iter().map(String::as_str).collect::<Vec<_>>())?;
-            let scratch = if a.get("out").is_none() { Some(crate::check_output::CheckOutput::new()?) } else { None };
-            let out = a.get("out").map(PathBuf::from).unwrap_or_else(||scratch.as_ref().unwrap().path().to_path_buf());
-            gb_core::file_access::create_dir_all(&out)?;
-            let stem = glb.file_stem().and_then(|s| s.to_str()).unwrap_or("file").to_owned();
-            let leaf = crate::portable_name::names(&[stem], ".check.json", 255).remove(0);
-            let at = out.join(leaf);
-            v["report"] = json!(at.display().to_string());
-            gb_core::file_access::write_data(&at, crate::jsfmt::pretty(&v) + "\n")?;
-            let printed=crate::check_summary::file(&v);
-            if let Some(scratch)=scratch { scratch.persist(); }
-            Ok(printed)
-        }
-        "check" if a.flag("list") => {
-            need(a.get("only").is_none() && a.get("against").is_none() && a.get("references").is_none() && !a.flag("fresh"), "--list does not run selected checks or comparisons")?;
-            if a.pos.is_empty() {
-                need(a.kv.is_empty() && a.flags.iter().all(|s|s=="list"), "check --list with no recipe only lists check names")?;
-                return Ok(crate::checks::discovery(false));
-            }
-            // An explicitly requested recipe cache-status lookup: make the
-            // temporary export, but never work out missing diagnostic results.
-            need(a.pos.len()==1, "check --list takes one RECIPE.json, or nothing")?;
-            let scratch=gb_core::file_access::ScratchDir::new(&gb_core::file_access::temp_dir())?;
-            let mut opts=build_options(&a)?;
-            opts.checks=crate::checks::Plan::of(None,false)?.looking();
-            let v=write_build(&Recipe::load(Path::new(&a.pos[0]))?,&opts,scratch.path(),None,true,false)?;
-            Ok(json!({"checks":v["checks"]}))
-        }
-        "check" if a.get("only").is_none() && a.get("against").is_none() && a.get("references").is_none() => {
-            // No check names, no opening the file, building, or inspecting its cache.
-            need(a.pos.len()<=1 && a.kv.is_empty() && a.flags.is_empty(), "choose checks with --only NAME,... or --only all before supplying build/check options")?;
-            Ok(crate::checks::discovery(false))
-        }
-        "build" | "check" => {
-            need(a.pos.len() == 1, &format!("{cmd} needs RECIPE.json"))?;
-            let checking=cmd=="check" || a.flag("check");
-            need(a.get("only").is_none() || cmd=="check", "--only works with check")?;
-            let names=a.list("only").map(|names|crate::checks::explicit(names,false)).transpose()?;
-            need(!a.flag("fresh") || names.is_some() || a.get("against").is_some(), "--fresh needs explicitly selected diagnostics or --against")?;
-            if let Some(names) = names.as_ref().filter(|_| a.get("against").is_some()) {
-                need(crate::checks::CHECKS.iter().filter(|c| c.always).all(|c| names.iter().any(|n| n == c.name)),
-                    "--against needs all five ordinary checks; choose a subset without --against, omit --only, request --only all, or name clips,ground,pieces,overlap,stretch plus optional bend/rebuild")?;
-            }
-            need(a.get("against").is_none() || a.get("references").is_none() && cmd == "check", "--against works with check, and without --references")?;
-            let scratch = if cmd == "check" && a.get("out").is_none() { Some(crate::check_output::CheckOutput::new()?) } else { None };
-            let out = match (a.get("out"), &scratch) { (Some(o), _) => PathBuf::from(o), (None, Some(dir)) => dir.path().to_path_buf(), _ => bail!("build needs --out DIR") };
-            let result = (|| -> Result<Value> {
-                let recipe = Recipe::load(Path::new(&a.pos[0]))?;
-                let mut opts = build_options(&a)?;
-                opts.checks = if checking {
-                    if cmd=="check" && names.is_none() && a.get("against").is_none() { crate::checks::Plan::none() }
-                    else { crate::checks::Plan::of(names, a.flag("fresh"))? }
-                } else { crate::checks::Plan::none() };
-                // Read first: the earlier check may be in the folder this one writes to.
-                let earlier = a.get("against").map(|p| crate::delta::Checked::baseline(Path::new(p))).transpose()?;
-                let v = write_build(&recipe, &opts, &out, a.get("name"), checking, a.flag("textures"))?;
-                if cmd == "check" {
-                    let mut report: Value = read_json(v["report"].as_str().unwrap())?;
-                    let report_path=Path::new(v["report"].as_str().unwrap());
-                    if let Some(earlier) = &earlier {
-                        let changes = crate::delta::compare(earlier, &crate::delta::Checked::load(Path::new(v["report"].as_str().unwrap()))?)?;
-                        report["changes"]=changes;
-                        report["failures"]=json!(crate::delta::failures(&report));
-                        gb_core::file_access::write_data(report_path,crate::jsfmt::pretty(&report)+"\n")?;
-                        let mut printed=crate::check_summary::recipe(&report,&v);
-                        printed["changes"]=crate::check_summary::changes(&report["changes"]);
-                        return Ok(printed);
-                    }
-                    if let Some(lock) = a.get("references") {
-                        // The exported GLB's top LOD against the locked references.
-                        let lock = read_json(lock)?;
-                        let glb = PathBuf::from(v["glb"].as_str().context("check wrote no GLB")?);
-                        let subject = crate::reference::Subject::from_glb(&glb, 0)?;
-                        let dir = out.join("reference");
-                        // Design proportions as the build measured them, before export scaling.
-                        let c = crate::reference::compare(&lock, &subject, &crate::reference::CompareArgs { out: Some(&dir), against: None, owners: None,
-                            measured: report.get("restProportions").map(|p| (p, "the delivered build, before export scaling")),
-                            reproduce: format!("globberator check {} --references {}", a.pos[0], a.get("references").unwrap()) })?;
-                        let mut gates = report["gates"]["gates"].as_array().cloned().unwrap_or_default();
-                        gates.push(crate::reference::gate(&c));
-                        // Null when nothing failed but not every check ran.
-                        let pass = if c["checks"]["pass"] == true { report["gates"]["pass"].clone() } else { json!(false) };
-                        report["gates"]["gates"]=json!(gates);
-                        report["gates"]["pass"]=pass;
-                        report["reference"]=json!({"report":c["report"],"findings":c["findings"],"checks":c["checks"]});
-                        gb_core::file_access::write_data(report_path,crate::jsfmt::pretty(&report)+"\n")?;
-                        let mut printed=crate::check_summary::recipe(&report,&v);
-                        printed["reference"]=c["report"].clone();
-                        return Ok(printed);
-                    }
-                    return Ok(crate::check_summary::recipe(&report,&v));
-                }
-                Ok(v)
-            })();
-            // The caller may inspect the successful check's returned files.
-            if result.is_ok() { if let Some(scratch) = scratch { scratch.persist(); } }
-            result
+        "build" => {
+            need(a.pos.len() == 1, "build needs RECIPE.json")?;
+            let out = Path::new(a.get("out").context("build needs --out DIR")?);
+            let recipe = Recipe::load(Path::new(&a.pos[0]))?;
+            let opts = build_options(&a)?;
+            write_build(&recipe, &opts, out, a.get("name"), a.flag("textures"))
         }
         "validate" => {
             need(a.pos.is_empty(), "validate needs --glb FILE [--clips NAMES]")?;
@@ -1353,7 +938,6 @@ fn run_command(argv: &[String]) -> Result<Value> {
             crate::validate::validate_file(path, &clips)
         }
         "keep" => {
-            if a.pos.is_empty() { if let Some(dir) = a.get("check") { crate::keep::check(Path::new(dir))?; return Ok(Value::Null); } }
             need(a.pos.len() == 1, "keep needs RECIPE.json")?;
             crate::keep::keep(Path::new(&a.pos[0]), &a)
         }
@@ -1470,12 +1054,11 @@ fn motion_authoring() -> Value {
         "rig": "Resolved bones specify axes, ranges, contacts and limb chains. Motion is authored per asset; clip names do not select a motion generator.",
         "include": "motion.clips holds declared clips. motion.include or --clips selects a subset; omitted means all declarations. No declarations means a rigged mesh without animation. expectations.clips names required deliverable clips; motion list reports declarations.",
         "action": "Direct clips in motion.clips start from rest; length is in seconds, loop is a Boolean (default false), and tracks is a map of named timed channels. Exact channel row forms are in describe --field motion.clips.tracks. An empty tracks map produces a still clip. ops are typed moves. ground is true, false or [[from,to],...] for actual contact intervals; plant/release and holds specify contacts.",
-        "coordination": "Contact times, swing paths and body poses are authored on resolved limbs and bones; plant/release and holds describe contacts, rootMotion specifies travel. Fields: describe --field motion.clips.ops and motion.clips.rootMotion.",
         "bone channels": "bone:NAME.rotation (degrees) or bone:NAME.translation (recipe units), [t,x,y,z] rows or {keys,chain,delay}; bone:NAME.slide, [t,distance] rows for a part with params.slide; bone:NAME.glide, [t,along] or [t,along,across] rows for a limb in rig.glides, whose root goes over the body. See globberator describe --field motion.clips.tracks.",
         "body controls": "Axial rig pose channels: body_pitch, body_roll, body_lift, crouch, jump, spine_arch, spine_bend, spine_twist, head_pitch, head_yaw, head_tilt, tail_lift, mouth, arms_up, reach, grasp, finger_curl, hand_to_mouth. These are pose controls, not hidden motion. With ground:true the body helpers keep bind contacts; see globberator describe --field motion.clips.tracks for units and limits.",
         "limb channels": "LIMB.hand [t,x,y,z] is a target from the limb root in whole-chain lengths (X outward, Y up, Z forward); weight [t,0..1] blends that authored target; swivel [t,degrees] turns bend direction. hand_pitch, hand_yaw and hand_roll rotate its terminal. Exact keys move one side; UID moves mirrored partners. Legs take swivel only; holds or explicit bone tracks encode contact targets.",
         "targets": "Motion ops encode reach, track, hold or placement; rootMotion specifies explicit travel. Joint ranges and bend axes are declarations, not inferred from role names. Secondary chains require explicit requests; idle or tail motion is authored.",
-        "review": "motion plan reports clip dispatch; try previews poses and paths; motion audit measures exported motion evidence; rig pose measures selected poses. A passing check verifies selected constraints, not naturalness."
+        "review": "try previews poses and paths; render --show colors a selected measurement on the actual pose; motion audit reports measured contact and motion evidence on an export; rig pose draws selected poses."
     })
 }
 
@@ -1486,46 +1069,6 @@ pub fn held(report: &Value) -> Vec<Value> {
         h["clip"] = c["name"].clone();
         h
     })).collect()
-}
-
-/// The blocking gates on a build's seams and sculpt stack: membranes (no
-/// crossing, collapse or turned face at rest or in any sampled clip frame,
-/// roots seated), the sculpt repair checks (inside masks and bands, off
-/// protected zones, pieces, regions, faces and contacts kept) and authored
-/// connections (each weld, overlap or clear holds on every exported LOD;
-/// implied connections are reported, not gated) and `hold` ops (each grip
-/// within reach for as long as it lasts).
-pub fn seam_gates(report: &Value) -> Vec<Value> {
-    let mut out = vec![];
-    if let Some(ms) = report.get("membranes").and_then(|m| m.as_array()).filter(|m| !m.is_empty()) {
-        let pass = ms.iter().all(|m| m["pass"] == true);
-        let detail: Vec<Value> = ms.iter().map(|m| json!({"name": m["name"], "path": m["path"], "pass": m["pass"], "faults": m["faults"], "maxRootGap": m["maxRootGap"]})).map(|mut d| {
-            // Every fault is in a clip and about the sheet's shape, so it may be meant.
-            let found: Vec<&Value> = ms.iter().filter(|m| m["name"] == d["name"]).flat_map(|m| m["clips"].as_object().into_iter().flat_map(|c| c.values())
-                .flat_map(|c| c["faults"].as_array().into_iter().flatten())).collect();
-            if !found.is_empty() && found.len() as u64 == d["faults"].as_u64().unwrap_or(0) && found.iter().all(|f| f["code"] != "membrane.rootGap") {
-                d["fix"] = json!("if this sheet is meant to close in the clip, set params.folds to true");
-            }
-            d
-        }).collect();
-        out.push(json!({"gate": "membranes", "pass": pass, "detail": detail, "class": "structural", "blocking": true}));
-    }
-    if let Some(repair) = report["sculpt"].get("repair").filter(|r| r.is_object()) {
-        out.push(json!({"gate": "sculpt", "pass": repair["pass"] == true, "detail": {"faults": repair["faults"], "warnings": repair["warnings"], "maxLeak": repair["maxLeak"],
-            "tolerance": repair["tolerance"], "band": repair["band"]}, "class": "structural", "blocking": true}));
-    }
-    let holds = held(report);
-    if !holds.is_empty() {
-        out.push(json!({"gate": "holds", "pass": holds.iter().all(|h| h["reached"] != false), "unmeasured": holds.iter().filter(|h| h["partial"] == true || h["unmeasured"].is_string()).count(), "detail": holds, "class": "structural", "blocking": true}));
-    }
-    let authored = |c: &&Value| c["declared"] == true && c["membrane"] != true;
-    if let Some(cs) = report["connections"]["connections"].as_array().filter(|c| c.iter().any(|c| authored(&c))) {
-        let pass = report["connections"]["gated"].as_array().is_some_and(|g| g.is_empty());
-        let detail: Vec<Value> = cs.iter().filter(authored)
-            .map(|c| json!({"name": c["name"], "path": c["path"], "kind": c["kind"], "mode": c["mode"], "targets": c["targets"], "pass": c["pass"], "faults": c["faults"]})).collect();
-        out.push(json!({"gate": "connections", "pass": pass, "detail": detail, "failed": report["connections"]["gated"], "class": "structural", "blocking": true}));
-    }
-    out
 }
 
 /// The subject of a reference command: `--glb FILE [--lod N]` or a recipe

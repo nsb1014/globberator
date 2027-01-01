@@ -29,10 +29,11 @@ fn generated_texture_paths_and_explicit_names_preserve_labels_and_bytes() {
     let glb = PathBuf::from(result["glb"].as_str().unwrap());
     assert_eq!(leaf(&glb), "Café 2.glb");
     let side = read_json(&out.join("Café 2.asset.json"));
-    let checked = tmp.join("checked");
-    let check = cli(&["check", "--glb", p(&glb), "--only", "all", "--out", p(&checked)]).unwrap();
-    assert_eq!(Path::new(check["report"].as_str().unwrap()), checked.join("Café 2.check.json"));
-    assert!(checked.join("Café 2.check.json").is_file());
+    let hash = common::digest(&glb);
+    let validated = cli(&["validate", "--glb", p(&glb)]).unwrap();
+    assert_eq!(validated["valid"], true, "{validated}");
+    assert_eq!(Path::new(validated["glb"].as_str().unwrap()), glb);
+    assert_eq!(common::digest(&glb), hash);
     assert_eq!(side["name"], "Élan 東京");
     assert_eq!(glb_json(&glb)["scenes"][0]["name"], "Élan 東京");
     for (k, suffix) in [("baseColor", "basecolor"), ("normal", "normal"), ("orm", "orm")] {

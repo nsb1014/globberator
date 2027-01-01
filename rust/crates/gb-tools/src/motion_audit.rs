@@ -423,7 +423,7 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
                     let (t0, t1) = (t0.rem_euclid(d), t1.rem_euclid(d));
                     if root_motion && root_distance > tol.slip * height && (0.6..1.4).contains(&ratio) && cos > 0.9 {
                         // A candidate only: a doubled root needs several supports agreeing.
-                        clip_findings.push(json!({"kind":"doubledRoot","clip":name,"chain":"root","supports":[foot],
+                        clip_findings.push(json!({"kind":"rootLikeSupportTravel","clip":name,"chain":"root","supports":[foot],
                             "interval":interval(t0, t1),"units":"s","drift":round_dp(drift, 5),"driftUnits":"m","tolerance":round_dp(tol.slip * height, 5),
                             "ratioToRootTravel":round_dp(ratio, 3),"directionCos":round_dp(cos, 3)}));
                     } else {
@@ -439,11 +439,10 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
             }
             supports.insert(foot.clone(), entry);
         }
-        // A doubled root is claimed only when two or more supports each travel
-        // with the root, in its direction and at about its speed. With one
-        // support it stays a slip, and the root comparison is a hypothesis.
-        let doubled: Vec<Value> = clip_findings.iter().filter(|f| f["kind"] == "doubledRoot").cloned().collect();
-        clip_findings.retain(|f| f["kind"] != "doubledRoot");
+        // A shared root-like support travel pattern requires at least two
+        // supports; a single support keeps its own raw root comparison.
+        let doubled: Vec<Value> = clip_findings.iter().filter(|f| f["kind"] == "rootLikeSupportTravel").cloned().collect();
+        clip_findings.retain(|f| f["kind"] != "rootLikeSupportTravel");
         if doubled.len() >= 2 {
             let mut f = doubled[0].clone();
             f["supports"] = json!(doubled.iter().map(|x| x["supports"][0].clone()).collect::<Vec<_>>());
@@ -465,14 +464,14 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
                 f["pelvis"] = json!({"window":interval(times[i0], times[i1]),"relativeToRoot":round_dp(rel[0].hypot(rel[2]), 5),
                     "alongRoot":round_dp(along, 5),"rootTravel":round_dp(rw[0].hypot(rw[2]), 5),"units":"m"});
             }
-            f["detail"] = json!("Several planted supports travel with the root in its direction and at about its speed: root displacement is likely applied in the bones and again on the root.");
+            f["detail"] = json!("Several planted supports travel with the root in its direction and at about its speed.");
             clip_findings.push(f);
         } else {
             for x in doubled {
                 let mut f = json!({"kind":"slip","clip":name,"chain":x["supports"][0],"interval":x["interval"],"units":"s",
                     "drift":x["drift"],"driftUnits":"m","tolerance":x["tolerance"],"space":"world"});
-                f["hypothesis"] = json!({"cause":"root displacement applied twice","ratioToRootTravel":x["ratioToRootTravel"],"directionCos":x["directionCos"],
-                    "why":"Only this support travels with the root, so the cause is not attributed to the root."});
+                f["rootComparison"] = json!({"ratioToRootTravel":x["ratioToRootTravel"],"directionCos":x["directionCos"],
+                    "scope":"one support showing root-like travel"});
                 clip_findings.push(f);
             }
         }
@@ -646,7 +645,7 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
     let meanings: BTreeMap<_,_> = kinds.keys().filter_map(|kind| {
         let text = match kind.as_str() {
             "slip" => "Horizontal support drift during planted intervals (exclude first/last 3% of each window). Travel space is world for root motion; recorded travel/yaw or declared forward speed times time for in-place clips.",
-            "doubledRoot" => "At least two planted supports travel with the root (direction cosine >0.9, root-distance ratio >=0.6 and <1.4, clip root travel greater than slip tolerance). A single such support is a slip with a hypothesis, not proof of a root error.",
+            "rootLikeSupportTravel" => "At least two planted supports travel with the root (direction cosine >0.9, root-distance ratio >=0.6 and <1.4, clip root travel greater than slip tolerance). A single support keeps its own rootComparison ratios.",
             "reversedAxis" => "One-sided signed hinge bends opposite its declared direction by more than limitDeg.",
             "jointLimit" => "Measured signed geometric hinge bend outside its authored interval by more than limitDeg.",
             "keyPenetration" => "Run of grounded LOD0 keys deeper than crossing tolerance. affectedChains gives the deepest vertex of each affected chain and number of affected keys, not a vertex count.",
@@ -656,20 +655,19 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
         Some((kind.clone(), text))
     }).collect();
     let mut report=json!({"metersPerUnit":mpu,"height":height,"tolerance":{"slip":tol.slip*height,"crossing":tol.crossing*height,"limitDeg":tol.limit_deg,"units":"m"},
-        "clips":out,"findings":findings,"counts":kinds,"clean":findings.is_empty(),
-        "note":"Sampled GLB keys, midpoints and contact events; floor uses LOD0 in grounded intervals. Slip/crossing tolerances are metres (default 2%/1% of rest height), limitDeg is degrees (default 8). clean:null means incomplete, not clearance. No continuous guarantee between samples."});
+        "clips":out,"findings":findings,"counts":kinds,
+        "note":"Sampled GLB keys, midpoints and contact events; floor uses LOD0 in grounded intervals. Selection thresholds for slip/crossing are metres (default 2%/1% of rest height), limitDeg is degrees (default 8). Raw supportMeasurements additionally samples 60 Hz, keys and declared ground boundaries; no continuous guarantee between samples."});
     if !meanings.is_empty() { report["findingMeaning"] = json!(meanings); }
     if !missing_chains.is_empty() {
         // The requested hinge audit is incomplete even if no measured
         // finding was emitted. Keep any actual findings alongside this.
-        report["clean"]=Value::Null;
         report["unmeasuredRecipeChains"]=json!(missing_chains);
     }
     if !unmeasured_support_clips.is_empty() {
-        report["clean"] = Value::Null;
         report["unmeasuredSupportClips"] = json!(unmeasured_support_clips);
         report["coverage"] = json!(crate::support_markers::NO_FEET_NOTE);
     }
+    report["supportMeasurements"] = crate::support_measurements::measure_selected(glb,recipe,Some(&names))?;
     Ok(report)
 }
 
@@ -892,7 +890,7 @@ mod tests {
         hinged["motion"]=json!({"include":["hinge"],"clips":{"hinge":{"from":"rest","ground":false,"length":1.,"ops":[{"op":"compress","limb":"fore_L","amount":0.2}]}}});
         for (raw,clip) in [(crate::bodies::walker("walker"),"walk"),(crate::bodies::flyer("flyer"),"flap"),(crate::bodies::swimmer("swimmer"),"cruise"),(hinged,"hinge")] {
             let recipe=Recipe::from_value(raw).unwrap();
-            let built=build_asset(&recipe,&BuildOptions{clips:Some(vec![clip.into()]),texture:128,triangles:vec![6000,2500],checks:crate::checks::Plan::none(),..Default::default()}).unwrap();
+            let built=build_asset(&recipe,&BuildOptions{clips:Some(vec![clip.into()]),texture:128,triangles:vec![6000,2500],..Default::default()}).unwrap();
             let mut glb=GlbAsset::load(&built.glb).unwrap();
             let (draft,fallback)=audit_asset(&glb,&recipe).unwrap();
             assert!(fallback.is_none(),"matching native bind for {clip}: {fallback:?}");
@@ -920,7 +918,7 @@ mod tests {
             for finding in faulty["findings"].as_array().unwrap().iter().filter(|f| f["kind"]=="reversedAxis" || f["kind"]=="jointLimit") {
                 assert!(faulty["findingMeaning"][finding["kind"].as_str().unwrap()].as_str().unwrap().contains("limitDeg"));
             }
-            assert!(faulty["note"].as_str().unwrap().contains("clean:null"));
+            assert!(faulty["note"].as_str().unwrap().contains("No continuous guarantee") || faulty["note"].as_str().unwrap().contains("no continuous guarantee"));
             // Conflicts belong to the recipe even when the mismatched clip
             // could not have been built at all.
             let mut conflict=recipe.clone();
@@ -949,7 +947,7 @@ mod tests {
                 let missing=GlbAsset::from_glb(missing.glb).unwrap();
                 let report=audit(&missing,Some(&recipe),None,&Tolerance::default()).unwrap();
                 assert_eq!(report["recipeRig"]["source"],"dense recipe fallback");
-                assert!(report["clean"].is_null(),"incomplete requested chain: {report}");
+                assert!(report.get("clean").is_none(),"no aggregate verdict: {report}");
                 assert!(report["findings"].as_array().unwrap().is_empty(),"clean measured control: {report}");
                 assert!(report["unmeasuredRecipeChains"].as_array().unwrap().iter().any(|r|
                     r["clip"]=="hinge" && r["chain"]=="fore_L" && r["joint"]=="fore_lower_L" && r["missingJoints"]==json!([missing_name])));
@@ -960,7 +958,7 @@ mod tests {
             n["name"]=json!("missing_fore_upper_R");
             let partial=GlbAsset::from_glb(glb.glb).unwrap();
             let report=audit(&partial,Some(&recipe),None,&Tolerance::default()).unwrap();
-            assert!(report["clean"].is_null(),"incomplete with measured failure: {report}");
+            assert!(report.get("clean").is_none(),"no aggregate verdict: {report}");
             assert_eq!(report["findings"],faulty["findings"],"measured failure survives");
             assert!(report["unmeasuredRecipeChains"].as_array().unwrap().iter().any(|r|
                 r["chain"]=="fore_R" && r["missingJoints"]==json!(["fore_upper_R"])));
@@ -975,11 +973,11 @@ pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static s
             ("affectedChains", "Per floor finding, deepest sampled vertex and dominant bone per affected chain, depth and worst time; count affected keys (or one midpoint), not vertices."),
             ("againstRoot", "World-space slip distance relative to root travel (dimensionless ratio and direction cosine)."),
             ("betweenKeyCrossing", "Grounded LOD0 midpoint below crossing tolerance while both bounding keys are clear; not continuous clearance."),
-            ("clean", "True only when no measured findings; false with findings; null when requested support/chain evidence is unmeasured, including with other findings."),
+            ("supportMeasurements", "Raw selected support marker slide and sink in metres, rolling anchor minimum movement, 60 Hz plus keys/ground boundaries; unknown values null, not continuous clearance."),
             ("conflict", "Multiple ambiguous recipe operation/track writes reported from recipe analysis, even if build refuses them."),
-            ("doubledRoot", "At least two planted supports travel with root, direction cosine >0.9 and ratio >=0.6 and <1.4, beyond slip tolerance. This is evidence, not proof of cause."),
+            ("rootLikeSupportTravel", "At least two planted supports travel with root, direction cosine >0.9 and ratio >=0.6 and <1.4, beyond slip tolerance. Measured travel pattern, no attribution of cause."),
             ("groundSupports", "Exported support metadata identifies actual leg/heel-toe chains and points; older/external files can infer from usable timed footfall or paired heel/toe evidence, not arbitrary sockets."),
-            ("hypothesis", "Possible cause from a single support showing root-like slip; not confirmed doubled-root classification."),
+            ("rootComparison", "Single support showing root-like travel: measured distance ratio and direction cosine, not attribution of cause."),
             ("jointLimit", "Signed hinge bend outside authored range by more than limitDeg (degrees)."),
             ("keyPenetration", "Run of grounded LOD0 animation keys deeper than floor crossing tolerance (depth m, time s)."),
             ("reversedAxis", "One-sided signed hinge bends opposite declared direction beyond limitDeg degrees."),

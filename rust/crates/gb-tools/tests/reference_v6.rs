@@ -265,7 +265,7 @@ fn a_held_out_view_catches_a_change_that_only_fits_the_fitted_view() {
     let a = keep(&live, &variant("arm"), &["--references", &s(&r.lock)]);
     assert_eq!((&a["finished"], a["reference"]["views"].as_array().unwrap().len()), (&json!(true), 3), "{a}");
     let b = keep(&live, &second, &["--references",&s(&r.lock)]);
-    assert_eq!((&b["check"], &b["finished"], &b["failures"]), (&json!("partial"), &json!(true), &json!([])), "{b}");
+    assert!(b["artifactReady"] == true && b["finished"] == true && b.get("check").is_none(), "{b}");
     let worse = b["reference"]["worse"].as_array().unwrap().iter().find(|w| w["view"] == "front").unwrap_or_else(|| panic!("{b}"));
     assert!(worse["heldOut"] == true && worse["detail"].as_str().unwrap().contains("fits one angle"), "{worse}");
     assert!(std::fs::metadata(worse["overlay"].as_str().unwrap()).unwrap().len() > 1000, "{worse}");
@@ -275,23 +275,21 @@ fn a_held_out_view_catches_a_change_that_only_fits_the_fitted_view() {
 fn a_clean_glb_with_the_wrong_silhouette_fails_its_declared_design_check() {
     let tmp = scratch("v6-glb");
     let r = references(&tmp, |_, _| {});
-    let check = |name: &str, recipe: &Value| {
-        let p = r.dir.join(format!("{name}.json"));
-        write_json(&p, recipe);
-        common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", &s(&p), "--out", &s(&r.dir.join(format!("check_{name}"))), "--no-anim", "--references", &s(&r.lock)]).unwrap()
+    let compare_export = |name: &str, recipe: &Value| {
+        let p=r.dir.join(format!("{name}.json"));
+        let kept=keep(&p,recipe,&["--references",&s(&r.lock)]);
+        assert_eq!(kept["artifactReady"],true,"{kept}");
+        let glb=kept["files"]["glb"].as_str().unwrap();
+        assert_eq!(cli(&["validate","--glb",glb]).unwrap()["valid"],true);
+        read_json(Path::new(kept["files"]["comparison"].as_str().unwrap()))
     };
-    let good = check("good", &fixture());
-    let bad = check("bad", &variant("trunk"));
-    let gate = |v: &Value, n: &str| v["gates"].as_array().unwrap().iter().find(|g| g["gate"] == n).cloned().unwrap();
-    let structural = |v: &Value| v["gates"].as_array().unwrap().iter().filter(|g| g["gate"] != "reference").all(|g| g["pass"] == true);
-    assert!(structural(&good) && structural(&bad), "both GLBs are clean: {} / {}", good["gates"], bad["gates"]);
-    assert_eq!(gate(&good, "reference")["pass"], true, "{}", gate(&good, "reference"));
-    assert_eq!(gate(&bad, "reference")["pass"], false);
-    assert_eq!(bad["pass"], false);
-    let failed = gate(&bad, "reference")["failed"].clone();
-    assert!(failed.as_array().unwrap().iter().any(|f| f["name"] == "front silhouette"), "{failed}");
-    eprintln!("evidence: check --references on the exported GLB: the fixture passes every gate; the broadened trunk passes the {} structural gates and fails the reference gate ({})",
-        bad["gates"].as_array().unwrap().len() - 1, failed);
+    let good=compare_export("good",&fixture());
+    let bad=compare_export("bad",&variant("trunk"));
+    assert_eq!(good["checks"]["pass"],true,"{}",good["checks"]);
+    assert_eq!(bad["checks"]["pass"],false,"{}",bad["checks"]);
+    let failed=&bad["checks"]["failed"];
+    assert!(failed.as_array().unwrap().iter().any(|f|f["name"]=="front silhouette"),"{failed}");
+    eprintln!("Both exports are structurally valid; explicitly declared front silhouette differs: {failed}");
 }
 
 #[test]
@@ -428,11 +426,11 @@ fn a_proposal_fits_and_suggests_from_the_fitted_views_only() {
         p["objectiveViews"], p["objectiveViews"], search["variables"].as_array().unwrap().len());
 }
 
-/// Write the recipe over the live one and keep it, checked to the end.
+/// Write the recipe and synchronously keep the immutable export.
 fn keep(live: &Path, recipe: &Value, more: &[&str]) -> Value {
     write_json(live, recipe);
     let (live, home) = (s(live), s(live.parent().unwrap()));
-    cli(&[&["keep", &live, "--wait", "--no-anim", "--lods", "20000", "--texture", "64", "--project", &home], more].concat()).unwrap()
+    cli(&[&["keep", &live, "--no-anim", "--lods", "20000", "--texture", "64", "--project", &home], more].concat()).unwrap()
 }
 
 #[test]
@@ -441,20 +439,22 @@ fn reference_lock_is_remembered_but_only_compared_when_requested() {
     let first=keep(&live,&variant("arm"),&[]);
     assert!(first["reference"].is_null() && first["finished"]==true);
     let a=keep(&live,&variant("arm"),&["--references",&s(&r.manifest)]);
-    assert_ne!(a["id"],first["id"]);assert_eq!(a["reference"]["pass"],true);
+    assert_ne!(a["id"],first["id"]);
+    let cmp=read_json(Path::new(a["files"]["comparison"].as_str().unwrap()));
+    assert_eq!(cmp["checks"]["pass"],true);
     assert!(a["reference"]["against"].is_null(),"no earlier measured reference");
     let b=keep(&live,&fixture(),&[]);
     assert!(b["references"].is_string() && b["reference"].is_null());
-    assert_eq!(b["referenceStatus"],"not run");
+    assert_eq!(b["referenceStatus"],"not compared");
     let glb=Path::new(b["files"]["glb"].as_str().unwrap());
     let bytes=std::fs::read(glb).unwrap();let time=std::fs::metadata(glb).unwrap().modified().unwrap();
     let compared=keep(&live,&fixture(),&["--references",b["references"].as_str().unwrap()]);
     assert_eq!(compared["id"],b["id"]);assert_eq!(compared["reference"]["lockId"],a["reference"]["lockId"]);
     assert_eq!((std::fs::read(glb).unwrap(),std::fs::metadata(glb).unwrap().modified().unwrap()),(bytes,time));
     let d=keep(&live,&variant("trunk"),&["--references",a["references"].as_str().unwrap()]);
-    let gate=d["failures"].as_array().unwrap().iter().find(|g|g["gate"]=="reference").unwrap();
-    assert!(gate["failed"].to_string().contains("front silhouette"));
-    assert_eq!((&d["check"],&d["finished"]),(&json!("failed"),&json!(true)));
+    let cmp=read_json(Path::new(d["files"]["comparison"].as_str().unwrap()));
+    assert!(cmp["checks"]["failed"].to_string().contains("front silhouette"));
+    assert!(cmp["checks"]["pass"]==false && d["finished"]==true && d["artifactReady"]==true && d.get("check").is_none(),"{d}");
     cli(&["kept",&s(&live),"--deliver",&s(&tmp.join("failed-delivery")),"--no-video"]).unwrap();
     let e=keep(&live,&variant("trunk"),&["--references","none"]);
     assert!(e["reference"].is_null() && e["finished"]==true);
@@ -480,15 +480,19 @@ fn the_next_version_is_held_to_what_was_chosen_last() {
     let shift=|f:&Path|{let mut l=read_json(f);l["sources"]["side"]["transform"]["scale"]=json!(123.0);write_json(f,&l);};
     shift(&folder.join("reference.lock.json"));
     let now=cli(&["kept",&s(&live),"--id",next["id"].as_str().unwrap()]).unwrap();
-    assert_eq!((&now["check"],&now["finished"]),(&json!("damaged"),&json!(false)));
+    assert_eq!((&now["artifactStatus"],&now["finished"]),(&json!("damaged"),&json!(false)));
     write_json(&live,&variant("eye"));
     let args=|more:&[&str]|gb_tools::cmd::Args::parse(&[&["--no-anim"],more].concat().iter().map(|a|a.to_string()).collect::<Vec<_>>());
     let error=gb_tools::keep::fix(&live,&args(&[])).unwrap_err().to_string();
     assert!(error.contains("--references"));
     let (dir,new)=gb_tools::keep::fix(&live,&args(&["--references",&s(&r.lock)])).unwrap();
     assert!(new);shift(&dir.join("reference.lock.json"));
-    assert!(gb_tools::keep::check(&dir).is_err(),"a worker must not create an unfinished artifact");
-    assert_eq!(gb_tools::keep::state(&dir).unwrap()["finished"],false);
+    let corrupt=gb_tools::keep::state(&dir).unwrap();
+    assert_eq!(corrupt["finished"],false);
+    assert!(!dir.join("artifact.json").exists(),"a corrupted frozen lock must not have an artifact");
+    let retry=cli(&["keep",&s(&live),"--no-anim","--references",&s(&r.lock)]);
+    if let Ok(new)=retry {assert_ne!(Path::new(new["folder"].as_str().unwrap()),dir,"the damaged frozen version must not be reused");}
+    assert!(!dir.join("artifact.json").exists());
 }
 
 #[test]
@@ -614,21 +618,23 @@ fn check_availability_follows_source_authority_and_text_proportions_reach_delive
         let lock = tmp.join(format!("text_{tag}.lock.json"));
         cli(&["reference", "lock", &s(&text), "--recipe", &s(&base), "--out", &s(&lock)]).unwrap();
         let cmp = cli(&["reference", "compare", &s(&base), "--lock", &s(&lock), "--out", &s(&tmp.join(format!("cmp_text_{tag}")))]).unwrap();
-        let chk = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", &s(&base), "--out", &s(&tmp.join(format!("check_text_{tag}"))), "--no-anim", "--references", &s(&lock)]).unwrap();
-        let g = chk["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "reference").cloned().unwrap();
-        (cmp["checks"]["pass"].clone(), g)
+        let live=tmp.join(format!("text_live_{tag}.json"));
+        let delivered=keep(&live,&fixture(),&["--references",&s(&lock)]);
+        assert_eq!(delivered["artifactReady"],true,"{delivered}");
+        let measured=read_json(Path::new(delivered["files"]["comparison"].as_str().unwrap()));
+        (cmp["checks"]["pass"].clone(), measured)
     };
     let (cand_ok, gate_ok) = gate(ratio, "pass");
     let (cand_bad, gate_bad) = gate(ratio + 0.5, "fail");
     assert_eq!(cand_ok, true);
-    assert_eq!(gate_ok["pass"], true, "a required text proportion that holds passes delivery: {gate_ok}");
+    assert_eq!(gate_ok["checks"]["pass"], true, "declared text proportion holds on delivered build: {gate_ok}");
     assert_eq!(cand_bad, false);
-    assert_eq!(gate_bad["pass"], false, "{gate_bad}");
-    assert!(gate_bad["failed"].as_array().unwrap().iter().any(|f| f["name"] == name.as_str() && f["required"] == true), "{gate_bad}");
-    let delivered = read_json(Path::new(gate_ok["detail"]["report"].as_str().unwrap()));
+    assert_eq!(gate_bad["checks"]["pass"], false, "{gate_bad}");
+    assert!(gate_bad["checks"]["failed"].as_array().unwrap().iter().any(|f| f["name"] == name.as_str() && f["required"] == true), "{gate_bad}");
+    let delivered=gate_ok;
     assert_eq!(delivered["design"]["measuredOn"], "the delivered build, before export scaling", "{}", delivered["design"]);
     assert_eq!(delivered["design"]["proportions"][0]["actual"].as_f64().unwrap(), (ratio * 1e6).round() / 1e6);
-    eprintln!("evidence: a missing generated image with a check marked required is unevaluated and advisory, so the comparison passes; a required text proportion {name} = {ratio:.4} passes check --references when it holds and fails it at target {:.4}",
+    eprintln!("evidence: a missing generated image with a check marked required is unevaluated and advisory, so the comparison passes; a required text proportion {name} = {ratio:.4} matches the declared target on delivery, not at target {:.4}",
         ratio + 0.5);
 }
 
@@ -667,12 +673,12 @@ fn an_export_in_metres_is_compared_in_recipe_units_and_unknown_units_are_not_sco
     assert_eq!(lock["units"]["space"], "recipe");
     let p = r.dir.join("big.json");
     write_json(&p, &big);
-    let chk = common::check_saved(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", &s(&p), "--out", &s(&tmp.join("check_big")), "--no-anim", "--references", &s(&r.lock)]).unwrap();
-    let gate = chk["gates"].as_array().unwrap().iter().find(|g| g["gate"] == "reference").cloned().unwrap();
-    assert_eq!(gate["pass"], true, "{gate}");
-    let glb = PathBuf::from(chk["glb"].as_str().unwrap());
+    let built=cli(&["build",&s(&p),"--out",&s(&tmp.join("build_big")),"--no-anim"]).unwrap();
+    assert_eq!(built["validation"]["errors"],0);
+    let glb=PathBuf::from(built["glb"].as_str().unwrap());
     let cmp = cli(&["reference", "compare", "--glb", &s(&glb), "--lock", &s(&r.lock), "--out", &s(&tmp.join("cmp_big"))]).unwrap();
     assert_eq!(cmp["units"]["metersPerUnit"], 2.0, "{}", cmp["units"]);
+    assert_eq!(cmp["checks"]["pass"],true,"{}",cmp["checks"]);
     for id in ["side", "front", "top"] {
         let v = source(&cmp, id);
         assert!(v["metrics"]["iou"].as_f64().unwrap() > 0.97, "{id}: the export at 2 m per unit projects like the recipe: {}", v["metrics"]);
@@ -690,8 +696,9 @@ fn an_export_in_metres_is_compared_in_recipe_units_and_unknown_units_are_not_sco
 
     // Kept, the checked file passes the same way.
     let kept = keep(&tmp.join("live.json"), &big, &["--references", &s(&r.manifest)]);
-    assert_eq!((&kept["finished"], &kept["reference"]["pass"]), (&json!(true), &json!(true)), "{kept}");
+    assert_eq!(kept["finished"],true,"{kept}");
     let report = read_json(Path::new(kept["files"]["comparison"].as_str().unwrap()));
+    assert_eq!(report["checks"]["pass"],true,"{}",report["checks"]);
     assert_eq!(report["units"]["metersPerUnit"], 2.0);
     assert!(side_iou.as_f64().unwrap() > 0.97);
     // The clay's own size comes back in recipe units too, whatever the scale: half of it is how far

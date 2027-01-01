@@ -1,20 +1,49 @@
-//! A naturally dark implicated part must still receive its diagnostic color.
-#[path = "common/bodies.rs"]
+//! A naturally dark implicated part cannot suppress the raw depth palette.
+//! Compare actual lower-detail geometry and corresponding shaded diagnostic
+//! pixels after changing only material tone, not the retired part-color art.
+mod common;
+#[path="common/bodies.rs"]
 mod bodies;
-use gb_core::Recipe;
+use common::{cli,scratch,write_json};
 use gb_render::Image;
-use serde_json::{json, Value};
+use serde_json::{json,Value};
+use std::path::Path;
 
+fn review(d:&Path,b:&Value,tag:&str,pair:&str,lod:usize)->Option<Value>{
+    let out=d.join(format!("{tag}-{lod}-{}",pair.replace(',',"-")));let level=lod.to_string();
+    match cli(&["render","--glb",b["glb"].as_str().unwrap(),"--show","overlap","--clip","act",
+        "--time","0.5","--between",pair,"--lod",&level,"--size","320x240","--out",out.to_str().unwrap()]) {
+        Ok(v)=>Some(v),Err(e) if e.to_string().contains("unknown overlap surface")=>None,
+        Err(e)=>panic!("actual LOD{lod} review failed: {e}")
+    }
+}
+fn depth(v:&Value)->f64{v["show"]["measurement"]["peakDepth"].as_f64().unwrap_or(0.)}
+fn pixels(v:&Value)->Vec<u8>{
+    let file=v["files"][1].as_str().expect("measured close-up");
+    let (w,h,p)=Image::load_png(&std::fs::read(file).unwrap()).unwrap();
+    let rings:Vec<_>=p.chunks_exact(4).enumerate().filter(|(_,c)|c[..3]==[255,241,95]).map(|(i,_)|(i%w,i/w)).collect();
+    assert!(!rings.is_empty(),"actual chosen witness ring absent");
+    let x0=rings.iter().map(|p|p.0).min().unwrap().saturating_sub(15);
+    let y0=rings.iter().map(|p|p.1).min().unwrap().saturating_sub(15);
+    let x1=(rings.iter().map(|p|p.0).max().unwrap()+15).min(w-1);
+    let y1=(rings.iter().map(|p|p.1).max().unwrap()+15).min(h-1);
+    let mut red=0;
+    for y in y0..=y1{for x in x0..=x1{
+        let c=&p[4*(y*w+x)..];let (r,g,b)=(c[0] as u16,c[1] as u16,c[2] as u16);
+        red+=usize::from(r>55&&2*r>3*g&&2*r>3*b);
+    }}
+    assert!(red>40,"the actual lower-LOD witness patch must remain colored, not just the marker: {red}");
+    p
+}
 #[test]
-fn dark_head_collision_colors_both_parts() {
-    let mut compared: Option<(Value,Vec<u8>)>=None;
+fn dark_head_contact_matches_real_lower_lod_depth_and_pixels() {
+    let d=scratch("visual-dark-head");
+    let mut compared:Vec<(usize,String,Value,Vec<u8>)>=vec![];
     for dark in [false,true] {
         let mut body=bodies::walker("head collision picture");
         if dark {
             for part in body["parts"].as_array_mut().unwrap() {
-                if matches!(part["uid"].as_str(),Some("head"|"snout")) {
-                    part["params"]["tone"]=json!(0.12);
-                }
+                if matches!(part["uid"].as_str(),Some("head"|"snout")){part["params"]["tone"]=json!(0.12);}
             }
         }
         body["rig"]["constraints"]["head"]["translation"]=json!([[0,0.25],[-0.12,0],[-0.35,0]]);
@@ -23,49 +52,30 @@ fn dark_head_collision_colors_both_parts() {
             "tracks":{"bone:head.translation":[[0,0,0,0],[0.5,0.25,-0.12,-0.35],[1,0.25,-0.12,-0.35]]}
         }}});
         body["expectations"]["clips"]=json!(["act"]);
-        let recipe=Recipe::from_value(body).unwrap();
-        let dir=std::env::temp_dir().join(format!("gb-dark-head-picture-{dark}-{}",std::process::id()));
-        gb_tools::inspect::inspect(&recipe,&dir,None,12).unwrap();
-        let report:Value=serde_json::from_slice(&std::fs::read(dir.join("inspect.json")).unwrap()).unwrap();
-        let event=report["events"].as_array().unwrap().iter().find(|e|
-            e["metric"]=="exported touch maximum" &&
-            e["group"]==json!(["body","head"]))
-            .expect("stock walker must really have the exported head/body collision");
-        assert!(event["lod"].as_u64().unwrap()>0,"this stock fixture must draw an actual lower-tier representative");
-        let row=event["row"].as_u64().unwrap() as usize;
-        let (w,_,pixels)=Image::load_png(&std::fs::read(dir.join("inspect.png")).unwrap()).unwrap();
-        let start=(28+(row-1)*360)*w*4;
-        let colors=&pixels[start..start+360*w*4];
-        let is_orange=|p: &[u8]|p[0]>60 && p[0]>p[2].saturating_add(40) && p[1]>p[2].saturating_add(15);
-        let is_blue=|p: &[u8]|p[2]>60 && p[2]>p[0].saturating_add(35) && p[1]>p[0].saturating_add(15);
-        let orange=colors.chunks_exact(4).filter(|p|is_orange(p)).count();
-        let blue=colors.chunks_exact(4).filter(|p|is_blue(p)).count();
-        assert!(orange>1000 && blue>500,
-            "both actual parts must be colored, not just a marker (dark={dark}, orange={orange}, blue={blue})");
-
-        // Changing only the head/snout tones must not change overlap, pose,
-        // level or camera. Match corresponding pixels across the two
-        // pictures. The broad head patch turns a deeper blue; the already
-        // dark eye/nose landmarks stay deep blue, not grey or recolored to
-        // the bright skull tone. This is relative evidence, not a golden
-        // pixel position tied to one camera.
-        if let Some((flags, normal))=compared.take() {
-            assert_eq!(report["overlapFindings"],flags);
-            let mut deeper=0;
-            let mut stable_dark=0;
-            for (a,b) in normal.chunks_exact(4).zip(colors.chunks_exact(4)) {
-                if is_blue(a) && is_blue(b) {
-                    if a[2]>b[2].saturating_add(15) { deeper+=1; }
-                    if a[2]<160 && a[..3].iter().zip(&b[..3]).all(|(x,y)|x.abs_diff(*y)<=3) {
-                        stable_dark+=1;
-                    }
-                }
+        let tag=if dark{"dark"}else{"light"};let p=d.join(format!("{tag}.json"));write_json(&p,&body);
+        let out=d.join(format!("{tag}-built"));
+        let b=cli(&["build",p.to_str().unwrap(),"--lods","6000,2500,1200","--texture","128","--ao-rays","4",
+            "--out",out.to_str().unwrap()]).unwrap();
+        if !dark {
+            for lod in [1usize,2] {
+                // Resolve the actual measured pair within head/snout instead
+                // of the old group label that could name a different region.
+                let a=review(&d,&b,tag,"body,head",lod);
+                let b_view=review(&d,&b,tag,"body,snout",lod);
+                let candidates=[("body,head",a),("body,snout",b_view)];
+                let Some((pair,r))=candidates.into_iter().filter_map(|(pair,r)|r.map(|r|(pair,r)))
+                    .filter(|(_,r)|depth(r)>0.).max_by(|(_,a),(_,b)|depth(a).total_cmp(&depth(b))) else{continue};
+                assert_eq!(r["show"]["lod"],lod);
+                let img=pixels(&r);compared.push((lod,pair.into(),r["show"].clone(),img));
             }
-            assert!(deeper>300,"dark skin on the implicated head must get a darker diagnostic blue, not disappear: {deeper}");
-            assert!(stable_dark>10,"already-dark eye/nose landmarks must retain their deeper blue: {stable_dark}");
-        } else {
-            compared=Some((report["overlapFindings"].clone(),colors.to_vec()));
+            assert!(!compared.is_empty(),"the head/body collision must have an actual lower-LOD witness");
+        }else{
+            for (lod,pair,old,img) in &compared {
+                let r=review(&d,&b,tag,pair,*lod).expect("same actual lower-level pair after tone edit");
+                assert_eq!(r["show"],*old,"material color cannot alter measured geometry, pose, or camera");
+                assert_eq!(pixels(&r),*img,"diagnostic hue and form shading are independent of authored tone");
+            }
         }
-        std::fs::remove_dir_all(dir).unwrap();
     }
+    std::fs::remove_dir_all(d).unwrap();
 }

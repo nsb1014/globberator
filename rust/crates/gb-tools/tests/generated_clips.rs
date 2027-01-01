@@ -122,15 +122,16 @@ fn on_long_feet(motion: Value) -> Value {
     r
 }
 
-/// The build report, and what the gate on planted feet found for each foot in
-/// the exported file.
-fn stance(r: Value) -> (Value, Value) {
+/// The build report, exported support marker measurements and fixture bound.
+fn stance(r: Value) -> (Value, Value, f64) {
     let opts = gb_tools::BuildOptions { texture: 256, ao_rays: 4, ..Default::default() };
     let r = Recipe::from_value(r).unwrap();
     let b = gb_tools::build_asset(&r, &opts).unwrap();
-    let gates = gb_tools::gates::check(&b.glb, &r, &b.report["validation"], None).unwrap();
-    let feet = gates["gates"].as_array().unwrap().iter().find(|g| g["gate"].as_str().unwrap().starts_with("planted feet")).unwrap();
-    (b.report["clips"][0].clone(), feet["detail"]["clips"].as_object().unwrap().values().next().unwrap().clone())
+    let glb=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+    let feet=gb_tools::support_measurements::measure(&glb,Some(&r),None).unwrap();
+    let (lo,hi)=glb.scene(0,None,0.,false).unwrap().bounds();
+    let limit=0.01*(hi[1]-lo[1]).max(0.5*(hi[0]-lo[0]).max(hi[2]-lo[2])).max(1e-6);
+    (b.report["clips"][0].clone(),feet["clips"].as_object().unwrap().values().next().unwrap().clone(),limit)
 }
 
 #[test]
@@ -153,8 +154,8 @@ fn feet_stay_planted_for_explicit_timing_on_unlike_support_rigs() {
                 assert!(gb_core::json::v3(&hold["point"]).is_some(),"{name} {foot}: {hold}");
             }
             r["motion"]=json!({"include":["walk"],"clips":{"walk":clip}});
-            let (c,feet)=stance(r);
-            assert!(feet.as_object().is_some_and(|f| !f.is_empty() && f.values().all(|f| f["pass"] == true)), "{name}: {feet}");
+            let (c,feet,limit)=stance(r);
+            assert!(feet.as_object().is_some_and(|f|!f.is_empty() && f.values().all(|f|f["sink"].as_f64().is_some_and(|n|n<=limit) && f["slide"].as_f64().is_some_and(|n|n<=limit))),"{name}: {feet}");
             assert!((c["duration"].as_f64().unwrap()-1./hz).abs()<1e-6,"{name}: {c}");
         }
     }
@@ -172,10 +173,10 @@ fn a_dip_one_key_long_is_seen() {
         // joint along Y for one key, not an unintended rigid-span error.
         common::intent(&mut r,"leg0_1_L",json!({"translation":[[0,0],[-0.1,0],[0,0]]}));
         r["expectations"] = json!({"clips": ["act"]});
-        stance(r).1
+        let (_,feet,limit)=stance(r);(feet,limit)
     };
-    let (dip, still) = (go(0.1), go(0.0));
-    assert!(still.as_object().unwrap().values().all(|f| f["pass"] == true) && dip["leg0_L"]["pass"] == false, "{dip}\n{still}");
+    let ((dip,dip_limit),(still,still_limit))=(go(0.1),go(0.0));
+    assert!(still.as_object().unwrap().values().all(|f| f["sink"].as_f64().is_some_and(|n|n<=still_limit) && f["slide"].as_f64().is_some_and(|n|n<=still_limit)) && dip["leg0_L"]["sink"].as_f64().is_some_and(|n|n>dip_limit),"{dip}\n{still}");
     let at = dip.as_object().unwrap().values().map(|f| (f["sink"].as_f64().unwrap(), f["sinkTime"].as_f64().unwrap())).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
     assert!((at.1 - 0.5 - 1.0 / 240.0).abs() < 1e-3 && at.0 > 0.05, "{at:?}");
 }

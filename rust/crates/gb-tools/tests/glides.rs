@@ -556,11 +556,11 @@ fn a_limb_beside_it_is_left_alone() {
         }
         assert!(still < 2e-3 && went > 0.04, "lod {lod}: {still} {went}");
     }
-    let check = |r: &Value| { let b = gb_tools::build_asset(&Recipe::from_value(r.clone()).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap(); gb_tools::gates::glide_flags(&b.report["glides"], &b.report["clips"]) };
+    let check = |r: &Value| { let b = gb_tools::build_asset(&Recipe::from_value(r.clone()).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap(); crowding(&b) };
     assert!(check(&r).is_empty(), "{:?}", check(&r));
     let flags = check(&with(0.16, 0.09));
     assert_eq!(flags.len(), 2, "{flags:?}");
-    assert!(flags[0]["look"].as_str().unwrap().contains("near_0_L") && flags[0]["issue"] == "crowded", "{flags:?}");
+    assert!(flags.iter().any(|(a,b,needs,_)|(a.contains("near_0_L")||b.contains("near_0_L"))&&*needs>0.), "{flags:?}");
 }
 
 /// Corrections come after the clip is recorded. A foot that stays is still where the clip
@@ -827,6 +827,20 @@ fn a_longer_glide_strains_more_of_the_skin() {
     }
 }
 
+
+// Selected factual glide observations, not quality flags.
+fn crowding(b:&gb_tools::BuildResult)->Vec<(String,String,f64,Option<f64>)> {
+    let mut rows=vec![];
+    for (bone,g) in b.report["glides"].as_object().into_iter().flatten() {
+        if let Some(needs)=g["needs"].as_f64() {rows.push((bone.clone(),g["stopsAt"].as_str().unwrap_or("").into(),needs,None));}
+    }
+    for c in b.report["clips"].as_array().into_iter().flatten() {
+        for (bone,g) in c["glides"].as_object().into_iter().flatten() {
+            if let Some(needs)=g["tooClose"]["needs"].as_f64(){rows.push((bone.clone(),g["tooClose"]["to"].as_str().unwrap_or("").into(),needs,g["tooClose"]["time"].as_f64()));}
+        }
+    }
+    rows
+}
 /// Two that glide close together and opposite ways have to share the skin between them.
 #[test]
 fn two_that_glide_too_close_together_are_told_so() {
@@ -840,12 +854,12 @@ fn two_that_glide_too_close_together_are_told_so() {
         r["rig"]["glides"].as_object_mut().unwrap().remove("girdle");
         clip(&mut r, "row", json!({"bone:fin_0_L.glide": sway(0.05, 0.0), "bone:near_0_L.glide": sway(-0.05, 0.0)}));
         let b = gb_tools::build_asset(&Recipe::from_value(r.clone()).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, ..Default::default() }).unwrap();
-        (build(&r).unwrap(), gb_tools::gates::glide_flags(&b.report["glides"], &b.report["clips"]))
+        (build(&r).unwrap(), crowding(&b))
     };
     let ((far, clean), (close, told)) = (with(0.3), with(0.17));
     assert!(clean.is_empty(), "{clean:?}");
     // Once for the side that moves, with when, and not for the side that is still.
-    assert!(told.len() == 1 && told[0]["issue"] == "crowded" && told[0]["time"].is_number() && told[0]["look"].as_str().unwrap().contains("near_0_L"), "{told:?}");
+    assert!(told.len()==1 && told[0].3.is_some_and(f64::is_finite) && (told[0].0.contains("near_0_L")||told[0].1.contains("near_0_L")) && told[0].2>0., "{told:?}");
     // The skin between two that part and meet is worse off for it.
     let between = |apart: f64| move |p: V3| p[0] > 0.0 && p[2] > -0.03 && p[2] < apart + 0.03 && len([p[0], p[1] - 0.6, 0.0]) < 1.15 * ROUND;
     let (a, b) = (strain(&far, 0, &between(0.3)), strain(&close, 0, &between(0.17)));
@@ -903,44 +917,20 @@ fn a_weld_is_found_whether_or_not_the_limb_glides() {
 
 
 #[test]
-fn an_unmeasured_named_bend_is_not_compared_as_a_change() {
+fn selected_bend_and_rest_fusion_measurements_are_not_run_on_an_ordinary_build() {
     let mut r=stalker();
-    // Same welded foreleg geometry as the rest-fusion regression above.
     r["limbs"][0]["segments"]=json!([[-0.02,-0.2,-0.08],[0.0,-0.22,0.056],[0.0,-0.1,0.02],[0.,-0.02,0.06]]);
     r["rig"].as_object_mut().unwrap().remove("glides");
     let recipe=Recipe::from_value(r).unwrap();
-    let scratch=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
-    let build=|with_bend:bool| {
-        let names=if with_bend {vec!["clips","ground","pieces","overlap","stretch","bend"]}
-            else {vec!["clips","ground","pieces","overlap","stretch"]};
-        let opts=gb_tools::BuildOptions { anim:false,triangles:vec![3000],texture:64,ao_rays:4,
-            checks:gb_tools::checks::Plan::of(Some(names.into_iter().map(String::from).collect()),true).unwrap(),
-            ..Default::default() };
-        let out=scratch.path().join(if with_bend {"six"} else {"five"});
-        let v=gb_tools::cmd::write_build(&recipe,&opts,&out,Some("stalker"),true,false).unwrap();
-        let report:Value=serde_json::from_slice(&std::fs::read(v["report"].as_str().unwrap()).unwrap()).unwrap();
-        assert_eq!(report["gates"]["complete"],true,"{report}");
-        (gb_tools::delta::Checked::baseline(&out).unwrap(),report)
-    };
-    let (six,old)=build(true);
-    let (five,new)=build(false);
-    let flags=old["flags"].as_array().unwrap();
-    for source in ["rom","restFusion"] {
-        assert!(flags.iter().any(|f|f["source"]==source),"real measured {source} flag is required");
-        assert!(!new["flags"].as_array().unwrap().iter().any(|f|f["source"]==source));
-    }
-    for (a,b) in [(&six,&five),(&five,&six)] {
-        let delta=gb_tools::delta::compare(a,b).unwrap();
-        assert_eq!(delta["uncomparedChecks"],json!(["bend"]),"{delta}");
-        for kind in ["new","worse"] {
-            assert!(delta["flags"][kind].as_array().unwrap().iter().all(|f|
-                !matches!(f["source"].as_str(),Some("rom"|"restFusion"))),"{delta}");
-        }
-        for f in flags.iter().filter(|f|matches!(f["source"].as_str(),Some("rom"|"restFusion"))) {
-            assert!(!delta["flags"]["cleared"].as_array().unwrap().contains(&f["look"]),"{delta}");
-        }
-    }
-    let delta=gb_tools::delta::compare(&six,&six).unwrap();
-    assert!(delta.get("uncomparedChecks").is_none() && delta["same"]==true,"{delta}");
-    assert_eq!(delta["flags"]["unchanged"],flags.len(),"{delta}");
+    let opts=gb_tools::BuildOptions {anim:false,triangles:vec![3000],texture:64,ao_rays:4,..Default::default()};
+    let b=gb_tools::build_asset(&recipe,&opts).unwrap();
+    for field in ["rom","restFusion","flags","gates","checks"] {assert!(b.report.get(field).is_none()||b.report[field].is_null(),"field {field} is not a normal build: {}",b.report[field]);}
+    let asset=gb_rig::assemble(&recipe,&Default::default()).unwrap();
+    let appendages=gb_tools::diag::appendages(&recipe,&asset);
+    let fusion=gb_tools::diag::rest_fusion(&asset,&appendages);
+    assert!(fusion["fused"].as_array().unwrap().iter().any(|row|row["joined"]["out"].as_f64().is_some()),"{fusion}");
+    let (_,_,rom)=gb_tools::rom::sweep(&asset,&recipe,&appendages);
+    assert!(!rom["joints"].as_array().unwrap().is_empty(),"{rom}");
+    // The selected diagnostic measurements do not alter the native exported artifact.
+    assert_eq!(b.glb,gb_tools::build_asset(&recipe,&opts).unwrap().glb);
 }

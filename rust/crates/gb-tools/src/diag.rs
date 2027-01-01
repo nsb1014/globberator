@@ -153,61 +153,6 @@ pub fn deformation(asset: &Asset, clips: &[Clip], frames: usize) -> Value {
            "note": "Stretch/pinch: deformed/rest edge length (edges under a quarter of the median ignored). framesPerClip is the regular grid size; each nonlooping clip also samples its end. Interpenetration: vertices that move inside the surface during the clip (embedded-at-rest parts excluded); depth estimated as the nearest exit over six directions, in the asset's units (metres in a build)."})
 }
 
-/// The dense clip diagnostics are sampled measurements, not a proof of
-/// clearance on every exported tier. Keep full sample times in the saved
-/// report; callers can present the short line without another check.
-/// Inspect measures strain on baked keys without the six-moment summary.
-pub(crate) fn review_coverage(asset: &Asset, clips: &[Clip], clipping: &Value,
-                              deformation: &Value, inspect_strain: bool) -> (String, Value) {
-    let mut totals = [0usize; 3];
-    let mut rows = Vec::new();
-    for c in clips {
-        let times = |by: &Value| by["clips"][&c.name]["sampleIntervals"].as_u64()
-            .map(|n| review_moments(c, n as usize).map(|(t, _)| t).collect::<Vec<_>>());
-        let levels = clipping["clips"][&c.name]["exportedReview"]["coverage"].as_array();
-        let overlap = levels.and_then(|l| l.first()).and_then(|l| l["times"].as_array())
-            .map(|a| a.iter().filter_map(Value::as_f64).collect::<Vec<_>>()).or_else(|| times(clipping));
-        let stretch = times(deformation);
-        let keys = (inspect_strain || stretch.is_some()).then(|| c.times.clone());
-        totals[0] += overlap.as_ref().map_or(0, Vec::len);
-        totals[1] += stretch.as_ref().map_or(0, Vec::len);
-        totals[2] += keys.as_ref().map_or(0, Vec::len);
-        let mut row = json!({"clip":c.name,"duration":c.duration,"loop":c.report["loop"],
-            "overlapTimes":overlap,"stretchSummaryTimes":stretch,"strainKeyTimes":keys});
-        if let Some(levels) = levels {
-            row["overlapLevels"] = json!(levels);
-            if inspect_strain {
-                row["denseGroundFoldTimes"]=clipping["clips"][&c.name]["denseObservedTimes"].clone();
-            }
-        }
-        rows.push(row);
-    }
-    let names = clips.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ");
-    let count = |n: usize| if n == 0 { "not sampled".to_string() } else { format!("{n} moments") };
-    let exported = rows.iter().any(|r| r["overlapLevels"].is_array());
-    let line = if clips.is_empty() {
-        "Clip overlap and stretch not measured (no clips built); rest and exported detail-level collisions not measured here.".to_string()
-    } else if exported {
-        format!("Exported overlap ({names}): LOD0 {} (keys), lower levels only LOD0 peaks; dense stretch summary {}, strain {}. Rest intersections and between samples not tested.",
-            count(totals[0]), count(totals[1]), count(totals[2]))
-    } else {
-        format!("Full-detail body before export ({names}): overlap: {}; stretch summary: {}; skin strain: {} (counts may share times). Not measured here: rest or exported detail-level collisions, or between samples.",
-            count(totals[0]), count(totals[1]), count(totals[2]))
-    };
-    let mut detail = json!({"mesh":{"kind":"dense before LOD reduction" ,"vertices":asset.vertex_count(),
-        "triangles":asset.indices.len()/3}, "clips":rows, "notExamined":[
-        "intersections on exported detail levels",
-        "independent intersections already present at rest or already-buried vertices worsening",
-        "joint/fused overlap is counted but not a collision event; ordinary collision needs three confirmed vertices and qualifying median depth",
-        "triangle crossings without qualifying vertices, and motion between sampled times"]});
-    if exported {
-        detail["overlapMesh"] = json!("actual exported GLB; per-tier identity and moments in overlapLevels");
-        detail["notExamined"] = json!(["independent intersections already present at rest (only newly buried points count)",
-            "lower detail levels except at LOD0 overlap peaks", "between sampled times", "seat folds are not ordinary overlap"]);
-    }
-    (line, detail)
-}
-
 /// Orthographic coverage mask of a mesh on two axes, inside `lo..hi`.
 fn mask(pos: &[f32], idx: &[u32], ax: (usize, usize), lo: [f64; 2], hi: [f64; 2], n: usize) -> Vec<bool> {
     let mut m = vec![false; n * n];
@@ -551,7 +496,7 @@ pub fn rest_fusion_scaled(asset: &Asset, appendages: &[String], units_per_recipe
     }).collect();
     // Rounding absolute distances before sorting created scale-dependent ties.
     out.sort_by(|x, y| y["reachOfHeight"].as_f64().unwrap().total_cmp(&x["reachOfHeight"].as_f64().unwrap()));
-    json!({"fused": out, "note": "An appendage (limb, wing, fin, tail, ear, horn, antenna or other boned part) sharing skin with the body or another appendage beyond its root, at rest; `at` is the farthest point of the seam from the appendage root. `joined` says how far out along the limb's first bone the skin is joined there, and how far it is meant to be. Where the animal's limb stands free there, pose it clear (spread from the body and from its neighbours) or slim the shapes that meet. Where the animal's upper limb really lies inside the body that far (a quadruped's upper arm or thigh, a bird's thigh, a flipper to the wrist), declare it: rootReach on the limb, out to where the limb comes free (describe --part chain)."})
+    json!({"fused": out, "note": "An appendage (limb, wing, fin, tail, ear, horn, antenna or other boned part) sharing skin with the body or another appendage beyond its root, at rest; `at` is the farthest point of the seam from the appendage root. `joined` says how far out along the limb's first bone the skin is joined there, and how far it is meant to be. The reported declared distance is the anatomical rootReach represented in the assembled shape. These are geometric distances, not a recommendation to separate skin."})
 }
 
 /// Stricter inside test and depth for clipping. A vertex is inside only if the
@@ -688,12 +633,18 @@ pub(crate) fn clipping_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min
     clipping_impl(asset, clips, rate, min_frames, voxel, rules, visuals, false)
 }
 
-pub(crate) fn clipping_declared_and_ground(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules) -> Value {
-    clipping_declared_and_ground_with_visual(asset, clips, rate, min_frames, voxel, rules, None)
+/// Sample only clips whose author declared a separated-ray fold limit.
+/// No floor, broad overlap, or arbitrary aesthetic threshold is enforced.
+pub(crate) fn clipping_declared(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules) -> Value {
+    clipping_impl(asset,clips,rate,min_frames,voxel,rules,None,true)
 }
 
-pub(crate) fn clipping_declared_and_ground_with_visual(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel:f64, rules:&Rules, visuals:Option<&mut PeakVisuals>) -> Value {
-    clipping_impl(asset,clips,rate,min_frames,voxel,rules,visuals,true)
+/// Exact declaration-associated events, with clip identity.
+pub(crate) fn declared_fold_events(clipping:&Value)->Vec<Value>{
+    clipping["clips"].as_object().into_iter().flatten().flat_map(|(name,row)|
+        gb_core::json::arr(row,"events").iter().filter(|e|e["declaration"].is_object()).map(move |e|{
+            let mut e=e.clone();e["clip"]=json!(name);e
+        })).collect()
 }
 
 fn clipping_impl(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, voxel: f64, rules: &Rules, mut visuals: Option<&mut PeakVisuals>, declared_only: bool) -> Value {
@@ -743,13 +694,14 @@ fn clipping_impl(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, vo
     // Parts that stand on the floor at rest (feet, hooves, a belly) may touch it.
     let tol = 0.01 * height;
     let mut contact = vec![false; nb];
-    for v in 0..asset.vertex_count() { if (asset.positions[3 * v + 1] as f64) < ground + 2.0 * tol { contact[owner[v]] = true; } }
+    if !declared_only { for v in 0..asset.vertex_count() { if (asset.positions[3 * v + 1] as f64) < ground + 2.0 * tol { contact[owner[v]] = true; } } }
     let rest_inside = if !declared_only || clips.iter().any(|c| rules.has_fold(&c.name)) {
         inside_set(&Bvh::new(&asset.positions, &asset.indices), &asset.positions, &asset.normals, height)
     } else { vec![] };
 
     let mut out = BTreeMap::new();
     for c in clips {
+        if declared_only && !rules.has_fold(&c.name) { continue; }
         let frames = min_frames.max((c.duration * rate).ceil() as usize);
         // kind -> (max vertices in one frame, time of it, deepest)
         let mut summary: BTreeMap<&str, (usize, f64, f64)> = BTreeMap::new();
@@ -759,7 +711,6 @@ fn clipping_impl(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, vo
         let mut pairs: BTreeMap<(usize,usize,Option<(usize,usize)>), (ClipEvent,usize,usize)> = BTreeMap::new();
         let mut observed=vec![];
         for (t, represents_interval) in review_moments(c, frames) {
-            if declared_only && !rules.has_fold(&c.name) && !gb_core::json::on_ground(&c.report, t) { continue; }
             if capture && declared_only { observed.push(t); }
             let (pos, nrm) = posed_skin(asset, Some(c), t);
             let depths: Vec<(usize, Option<(f64, usize)>)> = if !declared_only || rules.has_fold(&c.name) {
@@ -779,7 +730,7 @@ fn clipping_impl(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, vo
                 frame.entry((kind(owner[*v], into, *v), owner[*v], into)).or_default().push((*d, *v));
             }
             // Swimming and flying have no floor.
-            let grounded = gb_core::json::on_ground(&c.report, t);
+            let grounded = !declared_only && gb_core::json::on_ground(&c.report, t);
             for v in (0..pos.len() / 3).filter(|_| grounded) {
                 let below = ground - pos[3 * v + 1] as f64;
                 if below > tol && !contact[owner[v]] { frame.entry(("ground", owner[v], owner[v])).or_default().push((below, v)); }
@@ -906,15 +857,14 @@ fn clipping_impl(asset: &Asset, clips: &[Clip], rate: f64, min_frames: usize, vo
             if let Some((x,y)) = bones { e["betweenBones"] = json!([name(x),name(y)]); }
             ev.push(e);
         }
-        ev.sort_by(|x,y| crate::gates::ordinary_clip_warning(y).cmp(&crate::gates::ordinary_clip_warning(x))
-            .then_with(|| y["depthOfHeight"].as_f64().unwrap().total_cmp(&x["depthOfHeight"].as_f64().unwrap())));
+        ev.sort_by(|x,y| y["depthOfHeight"].as_f64().unwrap().total_cmp(&x["depthOfHeight"].as_f64().unwrap()));
         entry.insert("events".into(), json!(ev));
         entry.insert("frames".into(), json!(review_moments(c, frames).count()));
         entry.insert("sampleIntervals".into(), json!(frames));
         if capture && declared_only {entry.insert("denseObservedTimes".into(),json!(observed));}
         out.insert(c.name.clone(), Value::Object(entry));
     }
-    json!({"clips": out, "note": "joint: folding into a part near the joint they share (expected at a bend). fused: folding into a farther part it shares skin with at rest (the rest pose fuses them: give clearance, or, for an upper limb enclosed in the body, rig its skin: describe --part chain). collision: entering a part it did not touch at rest (fix the motion). ground: a non-contact part below the rest floor. Collision events group by source-region pair (declared folds stay separate), with 3+ vertices and a median depth of at least the smaller of one voxel or 1% of height; ground retains its voxel threshold. Peak time and vertex count refer to the deepest qualifying median; affectedSurfaceShare is the largest fraction of either region's rest area at qualifying depth, broadSampleSeconds estimates time with at least 10% affected area; separatedSampleSeconds estimates time with at least 0.5% affected area on a distinct region pair with no mesh edge joining them at rest. Same-region collisions group by bone pair, and depth uses the deepest qualifying bone group when one exists."})
+    json!({"clips": out, "note": "joint: folding into a part near a common joint. fused: folding into a farther part sharing skin at rest. collision: entering a part it did not share at rest; separated-ray declarations are distinguished. ground: a non-contact part below the rest floor. Collision events group by source-region pair (declared folds stay separate), with 3+ vertices and a median depth of at least the smaller of one voxel or 1% of height; ground retains its voxel threshold. Peak time and vertex count refer to the deepest qualifying median; affectedSurfaceShare is the largest fraction of either region's rest area at qualifying depth, broadSampleSeconds estimates time with at least 10% affected area; separatedSampleSeconds estimates time with at least 0.5% affected area on a distinct region pair with no mesh edge joining them at rest. Same-region collisions group by bone pair, and depth uses the deepest qualifying bone group when one exists."})
 }
 
 #[cfg(test)]

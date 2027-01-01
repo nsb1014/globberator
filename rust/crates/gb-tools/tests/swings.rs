@@ -224,9 +224,14 @@ fn both_sides_swing_at_every_detail_level_and_the_ground_is_told() {
         all.push(far[0]);
     }
     assert!(all.iter().all(|f| len(sub(*f, all[0])) < 0.1 * len(all[0])), "{all:?}");
-    let low = (0..=60).map(|k| skin(&a, 0, Some("hang"), k as f64 / 30.0).iter().map(|p| p[1]).fold(f64::MAX, f64::min)).fold(f64::MAX, f64::min);
-    let said = v["contact"]["belowGround"]["byM"].as_f64().unwrap_or(0.0);
-    assert!((low.min(0.0) + said).abs() < 0.006, "{low} {}", v["contact"]);
+    let (time, low)=(0..=60).map(|k| {let t=k as f64/30.;(t,skin(&a,0,Some("hang"),t).iter().map(|p|p[1]).fold(f64::MAX,f64::min))}).min_by(|a,b|a.1.total_cmp(&b.1)).unwrap();
+    assert_eq!(v["contact"]["status"],"notMeasured");
+    let src=gb_tools::render::Source::Glb{glb:a,lod:0,textures:false,scenes:Default::default()};
+    let args=gb_tools::render::RenderArgs{clip:Some("hang".into()),views:vec![],width:240,height:160,..Default::default()};
+    let show=gb_tools::show::ShowArgs{mode:"floor".into(),time:Some(time),between:None};
+    let picture=gb_tools::show::render_views(&src,&dir.join("floor"),&args,"",&show).unwrap();
+    let depth=picture["show"]["measurement"]["deepest"].as_f64().unwrap();
+    assert!((low.min(0.)+depth).abs()<0.006,"{low} {picture}");
 }
 
 /// A trunk with a rod on a joint that may lean 20 degrees and twist 10, held 12 degrees off its middle and shaken round and round.
@@ -403,18 +408,27 @@ fn it_says_when_it_looked_at_the_ground() {
     let mut r = bodies::walker("swing-ground");
     // It is thrown down at once, and hangs on.
     let tip = json!({"bone:pelvis.rotation": [[0, 0, 0, 0], [0.4, -25, 0, 0], [3, -25, 0, 0]]});
-    let mut run = |ground: Value| {
-        r["motion"] = json!({"include": ["hang"], "clips": {"hang": {"length": 3, "loop": false, "ground": ground, "tracks": tip}}});
-        swing(&scratch("swing-ground"), &r, &["--clip", "hang", "--part", "fore", "--limp", "--damping", "0.6"]).unwrap()["contact"].take()
+    let mut run = |ground:Value, hits:bool| {
+        r["motion"]=json!({"include":["hang"],"clips":{"hang":{"length":3,"loop":false,"ground":ground,"tracks":tip}}});
+        let mut args=vec!["--clip","hang","--part","fore","--limp","--damping","0.6"];
+        if hits {args.extend(["--hits","ground"]);}
+        swing(&scratch("swing-ground"),&r,&args)
     };
-    let whole = run(json!(true));
-    let when = whole["belowGround"]["time"].as_f64().unwrap_or_else(|| panic!("{whole}"));
-    let some = run(json!([[2, 3]]));
-    assert_eq!(some["ground"]["lookedAt"], json!([[2.0, 3.0]]), "{some}");
-    assert!(when < 2.0 && some["belowGround"].get("time").is_none_or(|t| t.as_f64().unwrap() >= 2.0), "{whole} {some}");
-    let free = run(json!(false));
-    assert!(free.get("belowGround").is_none() && free["ground"].as_str().unwrap().contains("not looked at"), "{free}");
-    assert!(free["how"].as_str().unwrap().contains("not a measurement") && free["how"].as_str().unwrap().contains("motion touch"), "{free}");
+    let whole=run(json!(true),true).unwrap();
+    assert_eq!(whole["contact"]["status"],"selectedHits");
+    let coverage=&whole["hits"]["groundCoverage"];
+    assert!(coverage["sampleCount"].as_u64().unwrap()>0 && coverage["from"].as_f64().unwrap()<2.0,"{whole}");
+    let some=run(json!([[2,3]]),true).unwrap();
+    let coverage=&some["hits"]["groundCoverage"];
+    assert_eq!(coverage["declaredGroundTimes"],json!([[2.0,3.0]]),"{some}");
+    assert!(coverage["sampleCount"].as_u64().unwrap()>0 && coverage["from"].as_f64().unwrap()>=2.0 && coverage["to"].as_f64().unwrap()<=3.0,"{some}");
+    for row in some["hits"]["skin"].as_array().into_iter().flatten().filter(|r|r["between"][1]=="ground") {
+        assert!(row.get("time").is_none_or(|t|t.as_f64().unwrap()>=2.0),"{row}");
+    }
+    let free=run(json!(false),false).unwrap();
+    assert_eq!(free["contact"]["status"],"notMeasured");
+    assert!(free["hits"]["groundCoverage"].is_null());
+    assert!(run(json!(false),true).is_err(),"explicit ground review requires selected grounded samples");
 }
 
 /// Round a bend, a limp tail hangs out from the turn as far as a plumb line would, to one side as to the other.
@@ -487,7 +501,7 @@ fn it_says_what_moves_on_a_piece_it_took_as_fixed() {
     let v = ask(&r, "ball");
     let row = &v["pieces"][0]["takenAsFixed"];
     assert_eq!(row["bones"], json!(["ball_end"]), "{v}");
-    assert!((row["time"].as_f64().unwrap() - 0.5).abs() < 0.05 && v["next"].as_str().unwrap().contains("fixed to a swinging piece: ball_end."), "{v}");
+    assert!((row["time"].as_f64().unwrap() - 0.5).abs() < 0.05 && v["fixedToSwingingPieces"].as_array().unwrap().contains(&json!("ball_end")), "{v}");
     let v = ask(&r, "ball,ball_end");
     assert!(v["pieces"].as_array().unwrap().len() == 2 && v["pieces"].as_array().unwrap().iter().all(|p| p.get("takenAsFixed").is_none()), "{v}");
 }
@@ -677,5 +691,5 @@ fn a_swing_with_no_declared_range_reports_why_it_does_not_move() {
     let v=swing(&scratch("swing-undeclared"),&r,&["--clip","jerk","--part","rod","--limp"]).unwrap();
     assert_eq!(v["changed"], false,"{v}");
     assert_eq!(v["pieces"][0]["rotationIntent"],"undeclared","{v}");
-    assert!(v["next"].as_str().unwrap().contains("effective allowed range is zero"),"{v}");
+    assert!(v["rotationRangeMissing"].as_array().unwrap().contains(&json!("rod")) && v["rotationRangeMissingReason"].as_str().unwrap().contains("effective allowed range is zero"),"{v}");
 }

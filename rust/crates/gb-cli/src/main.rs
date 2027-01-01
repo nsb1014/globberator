@@ -70,15 +70,10 @@ fn main() {
         if let Err(e) = gb_core::file_access::initialize_mcp(&argv[1..]).map_err(anyhow::Error::from).and_then(|_| mcp::serve()) { eprintln!("{}", serde_json::json!({"error": e.to_string()})); std::process::exit(1); }
         return;
     }
-    if argv[0] == "keep" && argv.len()==3 && argv[1]=="--check" {
-        if let Err(e) = gb_core::file_access::initialize_worker() { eprintln!("{}", serde_json::json!({"error": e.to_string()})); std::process::exit(1); }
-    }
     match gb_tools::cmd::dispatch(&argv) {
         Ok(v) => {
             let invalid = argv[0] == "validate" && validation_failed(&v);
-            if argv[0]=="check" && v["report"].is_string() && v["findings"].is_null() {
-                stdout_line(gb_tools::jsfmt::normalize(v).to_string());
-            } else { stdout_line(gb_tools::jsfmt::pretty(&v)); }
+            stdout_line(gb_tools::jsfmt::pretty(&v));
             if invalid { std::process::exit(1); }
         },
         Err(e) => {

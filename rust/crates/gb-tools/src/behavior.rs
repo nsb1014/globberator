@@ -25,7 +25,6 @@ fn measure(
     let n = frames.len() - 1;
     let dt = d / n as f64;
     let mut peaks = vec![];
-    let mut findings = vec![];
     for (i, name) in names.iter().enumerate() {
         let p = |k: usize| frames[k][i];
         let vel = |k: usize| scale(sub(p(k + 1), p(k)), 1. / dt);
@@ -40,15 +39,10 @@ fn measure(
             .unwrap();
         let normal = (1..n).map(|k| len(sub(vel(k), vel(k - 1)))).sum::<f64>() / (n - 1) as f64;
         let seam_of_length = seam * d / length;
-        if looping && seam > 4. * normal.max(1e-5) && seam_of_length > 0.04 {
-            findings.push(json!({"code":"motion.velocitySeam","class":"physical","blocking":false,"bone":name,"frame":n,"phase":1.0,"time":d,"value":seam,"units":"m/s",
-                "velocityGapLengthsPerCycle":seam_of_length,"normalizationLengthM":length,
-                "reference":null,"interiorMean":normal,"view":"side"}));
-        }
         peaks.push(json!({"bone":name,"excursionM":travel,"frame":at,"time":dt*at as f64,
             "peakAccelerationMps2":accel,"peakAccelerationLengthsPerCycle2":accel*d*d/length,"accelerationFrame":frame,
             "velocityGapMps":looping.then_some(seam),"velocityGapLengthsPerCycle":looping.then_some(seam_of_length),
-            "closureM":looping.then(||len(sub(p(0),p(n))))}));
+            "velocityInteriorMeanMps":normal,"closureM":looping.then(||len(sub(p(0),p(n))))}));
     }
     let trunk: Vec<_> = spine
         .iter()
@@ -69,7 +63,7 @@ fn measure(
             "lateralRangeOfLength":sway/length,"verticalRangeOfLength":bob/length,"spanChangeOfLength":flex/length,
             "from":names[a],"to":names[b]});
     }
-    json!({"samples":n+1,"intervalSeconds":dt,"torso":torso,"joints":peaks,"findings":findings})
+    json!({"samples":n+1,"intervalSeconds":dt,"torso":torso,"joints":peaks,"findings":[]})
 }
 
 fn axis_angle(a: [V3; 3], b: [V3; 3]) -> f64 {
@@ -101,7 +95,6 @@ fn motion_axes(
     spine: &[&str],
     duration: f64,
     looping: bool,
-    flexible: bool,
     report: &mut Value,
 ) {
     let last = frames.len() - 1;
@@ -114,7 +107,6 @@ fn motion_axes(
             axes.map(|axis| carrier.map(|v| dot(v, axis)))
         })
     };
-    let mut seam_findings = Vec::new();
     for (i, v) in report["joints"]
         .as_array_mut()
         .unwrap()
@@ -146,22 +138,10 @@ fn motion_axes(
                 .map(|v| len(sub(v[0], v[1])).to_degrees())
                 .sum::<f64>()
                 / (last - 1) as f64;
-            let screen = (4. * interior).max(12. / duration);
             v["angularVelocityGapDegps"] = json!(seam);
-            v["angularVelocityScreenDegps"] = json!(screen);
-            if seam > screen {
-                seam_findings.push(json!({"code":"motion.angularVelocitySeam",
-                    "class":"physical","blocking":false,"bone":names[i],
-                    "frame":last,"phase":1.0,"time":duration,"value":seam,"units":"deg/s",
-                    "screenDegps":screen,"interiorMeanDegps":interior,"reference":null,
-                    "view":"three_quarter"}));
-            }
+            v["angularVelocityInteriorMeanDegps"] = json!(interior);
         }
     }
-    report["findings"]
-        .as_array_mut()
-        .unwrap()
-        .extend(seam_findings);
     let pelvis = names.iter().position(|s| s == "pelvis").or_else(|| {
         spine
             .first()
@@ -226,11 +206,6 @@ fn motion_axes(
     report["torso"]["pelvisLocalSpine"] = json!({"from":names[pelvis],"to":names[chest],"spanM":length,
         "excursionM":flex,"excursionOfSpan":flex/length,"frame":pos_frame,"time":pos_frame as f64 * duration / last as f64,
         "maxAngularExcursionDegrees":twist,"angularFrame":rot_frame});
-    if flexible && flex < 1e-5 * length && twist < 0.001 {
-        report["findings"].as_array_mut().unwrap().push(json!({"code":"motion.frozenTrunk","class":"plausibility","blocking":false,
-            "bone":names[pelvis],"into":names[chest],"frames":[0,last],"timeRange":[0.0,duration],"value":flex,"units":"m",
-            "angularExcursionDegrees":twist,"reference":null,"view":"three_quarter"}));
-    }
 }
 
 struct Chain {
@@ -238,7 +213,6 @@ struct Chain {
     indices: Vec<usize>,
     length: f64,
     leg: bool,
-    tail: bool,
 }
 
 fn chains(recipe: &Recipe, names: &[String], rest: &[V3]) -> Vec<Chain> {
@@ -276,7 +250,6 @@ fn chains(recipe: &Recipe, names: &[String], rest: &[V3]) -> Vec<Chain> {
                     indices,
                     length,
                     leg: role.to_ascii_lowercase().contains("leg"),
-                    tail: role == "tail",
                 });
             }
         }
@@ -296,7 +269,6 @@ fn chain_motion(
         key,
         indices,
         length,
-        tail,
         ..
     } in resolved
     {
@@ -333,16 +305,10 @@ fn chain_motion(
             })
             .collect();
         chains.push(
-                json!({"chain":key,"lengthM":length,"peakFrame":k,
+                json!({"chain":key,"tip":names[tip],"lengthM":length,"peakFrame":k,
             "distalTravelM":dist,"travelOfLength":dist/length,"carrierTravelM":carrier,"carrierTravelOfLength":carrier/length,
             "amplification":(carrier>1e-6).then(||dist/carrier),"bends":angles}),
             );
-        if *tail && dist > length && dist > 4. * carrier {
-            report["findings"].as_array_mut().unwrap().push(json!({"code":"motion.tailExcursion",
-                "class":"plausibility","blocking":false,"chain":key,"bone":names[tip],"frame":k,"time":k as f64*dt,
-                "phase":k as f64/(frames.len()-1) as f64,
-                "value":dist/length,"units":"chain lengths","view":"side","reference":null}));
-        }
     }
     report["chains"] = json!(chains);
 }
@@ -378,6 +344,11 @@ pub(crate) fn rest_mass_center(
             "uniform-density LOD0 rest centroid carried by a trunk joint",
         )
     }))
+}
+
+/// Frozen explicitly authored joint ranges, measured on selected reimported local channels.
+pub fn declared_joint_motion(glb:&GlbAsset,recipe:Option<&Recipe>,only:Option<&[String]>)->Value {
+    limits::measure(glb,recipe,only)
 }
 
 pub fn report(glb: &GlbAsset, recipe: &Recipe) -> Result<Value> {
@@ -496,8 +467,6 @@ pub(crate) fn report_selected(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Value, 
                 joints.iter().map(|x| sub(x.position, base)).collect()
             })
             .collect();
-        let flexible =
-            has_measured_support_timing(anim) && recipe.get("motion")["trunkFlexibility"].as_str() == Some("flexible");
         let meta = &anim["extras"]["globberator"];
         let looping = meta["loop"] != false;
         let mut report = if motion { measure(&names, &frames, d, &spine, looping, length) } else { json!({"findings":[]}) };
@@ -508,7 +477,6 @@ pub(crate) fn report_selected(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Value, 
             &spine,
             d,
             looping,
-            flexible,
             &mut report,
         );
         let limits = gb_core::json::arr(&joint_limits["clips"][name],"rows");
@@ -552,20 +520,12 @@ pub(crate) fn report_selected(glb:&GlbAsset,recipe:&Recipe,joint_limits:&Value, 
                 "peakHorizontalSlip":null,"peakGroundPenetration":null,"minSwingClearance":null,"peakSwingClearance":null,
                 "note":"required support markers are missing; support motion unmeasured"})));
         }
-        if let Some(findings) = ground.get_mut("findings").and_then(Value::as_array_mut) {
-            report["findings"].as_array_mut().unwrap().append(findings);
-            ground.as_object_mut().unwrap().remove("findings");
-        }
         report["ground"] = ground;
-        } else { report["ground"] = json!({"status":"not run","reason":"run ground"}); }
+        } else { report["ground"] = json!({"status":"not measured"}); }
         report["sampling"] = json!({"samples": n + 1, "keys": keys.len(), "keysBetweenSamples": missed});
         for finding in report["findings"].as_array_mut().unwrap() {
             finding["clip"] = json!(name);
-            finding["severity"] = if finding["blocking"] == true {
-                json!("error")
-            } else {
-                json!("warning")
-            };
+            // These are explicit joint declarations only, never artistic warnings.
         }
         clips.insert(name.into(), report);
     }
@@ -587,7 +547,7 @@ mod tests {
     }
 
     #[test]
-    fn excessive_tail_swing_identifies_the_terminal() {
+    fn chain_excursion_identifies_the_terminal() {
         let r = Recipe(json!({"limbs":[{"uid":"whip","role":"tail","segments":[[0,0,-1]]}]}));
         let mut report = json!({"findings":[]});
         let names = &["whip_0".into(), "whip_end".into()];
@@ -599,8 +559,10 @@ mod tests {
             0.1,
             &mut report,
         );
-        assert_eq!(report["findings"][0]["bone"], "whip_end");
-        assert_eq!(report["findings"][0]["frame"], 1);
+        assert_eq!(report["chains"][0]["tip"], "whip_end");
+        assert_eq!(report["chains"][0]["peakFrame"], 1);
+        assert_eq!(report["chains"][0]["travelOfLength"], 2.0);
+        assert_eq!(report["findings"],json!([]));
     }
     #[test]
     fn seeded_velocity_seam_and_rigid_control() {
@@ -611,7 +573,7 @@ mod tests {
                 vec![[0.; 3], [0., 0., 1.], [0., t * (1. - t), -1.]]
             })
             .collect();
-        for flex in [true, false] {
+        {
             let mut m = measure(&names, &f, 1., &["pelvis", "chest"], true, 1.0);
             let poses: Vec<_> = f
                 .iter()
@@ -633,18 +595,13 @@ mod tests {
                 &["pelvis", "chest"],
                 1.0,
                 true,
-                flex,
                 &mut m,
             );
-            let flags = m["findings"].as_array().unwrap();
-            assert_eq!(
-                flags.iter().any(|a| a["code"] == "motion.frozenTrunk"),
-                flex
-            );
-            assert!(flags.iter().any(|a| a["code"] == "motion.velocitySeam"
-                && a["bone"] == "tail"
-                && a["frame"] == 60));
-            assert!(flags.iter().all(|a| a["blocking"] == false));
+            let joint=m["joints"].as_array().unwrap().iter().find(|a|a["bone"]=="tail").unwrap();
+            assert!(joint["velocityGapMps"].as_f64().unwrap()>1.9);
+            assert_eq!(m["torso"]["pelvisLocalSpine"]["excursionM"],0.0);
+            assert_eq!(m["torso"]["pelvisLocalSpine"]["maxAngularExcursionDegrees"],0.0);
+            assert_eq!(m["findings"],json!([]));
         }
     }
 }

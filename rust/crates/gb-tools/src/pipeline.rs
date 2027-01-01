@@ -24,12 +24,13 @@ pub struct BuildOptions {
     pub scale: Option<Value>,
     /// How the recipe's sculpt stack runs: bounded (default), dense reference, or off.
     pub sculpt: gb_rig::SculptMode,
-    /// Whether to bend every joint alone, and where that result may be known from.
-    pub checks: crate::checks::Plan,
+    /// Developer-only deterministic rebuild: bypass persistent LOD/bake reuse.
+    /// Not a CLI or MCP action and never a quality measurement.
+    pub uncached: bool,
 }
 impl Default for BuildOptions {
     fn default() -> Self {
-        BuildOptions { voxel: None, smoothing: None, anim: true, clips: None, dense: false, triangles: vec![20000, 8000, 3000], texture: 1024, texture_padding: None, ao_rays: 32, scale: None, sculpt: gb_rig::SculptMode::Bounded, checks: crate::checks::Plan::all() }
+        BuildOptions { voxel: None, smoothing: None, anim: true, clips: None, dense: false, triangles: vec![20000, 8000, 3000], texture: 1024, texture_padding: None, ao_rays: 32, scale: None, sculpt: gb_rig::SculptMode::Bounded, uncached: false }
     }
 }
 
@@ -75,22 +76,16 @@ pub fn validate_texture_padding(opts: &BuildOptions) -> Result<()> {
 }
 
 pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> {
-    build_asset_impl(recipe, opts, false, None)
+    build_asset_impl(recipe, opts, false)
 }
 
 /// Internal clay-coloured GLB for inspection, using exactly the delivered LOD
 /// geometry, rig, and clips. No texture bake or unrelated delivery reports.
 pub(crate) fn build_review_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> {
-    build_asset_impl(recipe, opts, true, None)
+    build_asset_impl(recipe, opts, true)
 }
 
-/// Reconstruct the dense inputs of diagnostics without tessellating, baking,
-/// exporting, or writing another file. File measurements still read the original GLB.
-pub(crate) fn saved_check_inputs(recipe: &Recipe, opts: &BuildOptions, glb: Vec<u8>, report: Value) -> Result<BuildResult> {
-    build_asset_impl(recipe, opts, false, Some((glb, report)))
-}
-
-fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool, saved: Option<(Vec<u8>, Value)>) -> Result<BuildResult> {
+fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool) -> Result<BuildResult> {
     validate_texture_padding(opts)?;
     let t0 = std::time::Instant::now();
     let rows = crate::touches::rows(recipe);
@@ -117,28 +112,18 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
         }
     }
     let t_repair = std::time::Instant::now();
-    if !review_geometry && saved.is_none() {
+    // A protection is a declared operation boundary. A general before/after
+    // topology/shape review is not automatic on every sculpt build.
+    if !review_geometry && !j::arr(recipe.get("sculpt"),"protect").is_empty() {
         if let Some(repair) = crate::sculpt::repair(recipe, &asset, opts.voxel, opts.smoothing)? {
             asset.report["sculpt"]["repair"] = repair;
         }
     }
     let sculpt_repair_ms = t_repair.elapsed().as_millis() as u64;
-    if !review_geometry && saved.is_none() && recipe.0.get("anatomy").is_some() {
+    if !review_geometry && recipe.0.get("anatomy").is_some() {
         let anatomy = crate::anatomy::validate(recipe, &asset)?;
         asset.report["anatomy"] = anatomy;
     }
-    // Range of motion first: every joint bent, side-bent and twisted on the
-    // skin as built, before any clip is made from it.
-    let t_rom = std::time::Instant::now();
-    let rom = if review_geometry || !opts.checks.wants("bend") { None } else {
-        let still = crate::checks::still(recipe);
-        opts.checks.result("bend", &crate::checks::shape_key(&asset, recipe), || {
-            let (_, _, mut rom) = crate::rom::sweep(&asset, &still, &crate::diag::appendages(&still, &asset));
-            rom["seconds"] = json!(r(t_rom.elapsed().as_secs_f64(), 2));
-            Ok(rom)
-        })?
-    };
-    let rom_ms = t_rom.elapsed().as_millis() as u64;
     // Planning and export must agree on metres even with a build-time scale override.
     let mut motion_recipe;
     let plan_recipe = if let Some(scale) = &opts.scale {
@@ -156,17 +141,17 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
     // Membranes on the unscaled skin, at rest and through every clip,
     // reported in metres.
     let voxel = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008));
-    let membranes = if review_geometry || saved.is_some() { Value::Null } else { crate::membranes::report(&asset, &clips, voxel, s) };
+    let membranes = if review_geometry { Value::Null } else { crate::membranes::report(&asset, &clips, voxel, s) };
     let ground_units = asset.ground;
     // Design proportions on the delivered build itself, before export scaling.
-    let rest_proportions = if review_geometry || saved.is_some() { Value::Null } else { crate::diag::proportions(&asset) };
+    let rest_proportions = if review_geometry { Value::Null } else { crate::diag::proportions(&asset) };
     let joint_contract=if review_geometry { Value::Null } else { crate::behavior::limits::export_contract(&asset,&joint_table,recipe,s)? };
     gb_game::scale_asset(&mut asset, &mut clips, s);
     let skinned_bones = asset.bones.len();
     let socket_meta = gb_game::add_sockets(&mut asset, recipe, s, ground_units)?;
-    crate::deformations::Rules::read(recipe, &asset, &clips, !opts.anim || opts.clips.is_some(), s, 1.)?;
+    let rules = crate::deformations::Rules::read(recipe, &asset, &clips, !opts.anim || opts.clips.is_some(), s, 1.)?;
     let sockets = socket_meta.sockets;
-    let collision = if review_geometry || saved.is_some() { Value::Null } else { gb_game::collision_shapes(&asset, recipe) };
+    let collision = if review_geometry { Value::Null } else { gb_game::collision_shapes(&asset, recipe) };
 
     let mut clip_meta = Map::new();
     let mut out_clips = vec![];
@@ -200,28 +185,6 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
         out_clips.push(out);
     }
 
-    if let Some((glb, mut report)) = saved {
-        if let Some(rom) = rom { report["rom"] = rom; }
-        if opts.checks.measures("pieces") && (report["connections"]["coverage"]["implied"]["status"] == "not run" || report["buriedCoverage"] == "not run") {
-            let t = std::time::Instant::now();
-            let lods = if opts.dense { vec![] } else { geometry_lods(&asset, recipe, &clips, opts, &mut Value::Null)?.0 };
-            let views = connection_views(&asset, &lods, opts.dense);
-            anyhow::ensure!(report["pieceInputsSha256"].as_str().is_some_and(|h| h == crate::connections::inputs_key(&asset, recipe, &views, &clips)),
-                "pieces check unavailable: cannot reproduce the exact kept geometry and motion inputs; run check RECIPE --only pieces on a fresh export. Saved files are unchanged");
-            let reconstruct_ms = t.elapsed().as_millis() as u64;
-            let seat = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008)) * s;
-            let t = std::time::Instant::now();
-            let mut connections = crate::connections::report(&asset, recipe, &views, &clips, &report["membranes"], seat);
-            if let Some(repair) = report["sculpt"].get("repair") { crate::sculpt::annotate_connections(&mut connections, repair); }
-            let connections_ms = t.elapsed().as_millis() as u64;
-            let (buried, coverage, buried_ms) = buried_review(&asset, &views, &clips, true);
-            report["connections"] = connections;
-            report["buried"] = buried;
-            report["buriedCoverage"] = json!(coverage);
-            report["pieceCheckTimings"] = json!({"reconstructInputs": reconstruct_ms, "connections": connections_ms, "buried": buried_ms});
-        }
-        return Ok(BuildResult { glb, report, sidecar: Value::Null, textures: BTreeMap::new(), asset, clips: out_clips, lods: vec![] });
-    }
     let name = asset.name.clone();
     let mut textures = BTreeMap::new();
     let mut texture_files = BTreeMap::new();
@@ -256,7 +219,7 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
             let tb = std::time::Instant::now();
             let surface = bake::surfaces(&asset);
             let mut coat = gb_game::material::Coat::new(&asset, &surface, skinned_bones, s, ground_units)?;
-            let maps = crate::build_cache::maps(&bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], opts.texture, opts.ao_rays, 0.85, coat.as_mut(), opts.checks.wants("rebuild"), &mut bake_cache);
+            let maps = crate::build_cache::maps(&bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], opts.texture, opts.ao_rays, 0.85, coat.as_mut(), opts.uncached, &mut bake_cache);
             let t_bake = tb.elapsed().as_millis() as u64;
             let tex = |kind: &str| format!("{name}_{kind}");
             let (bc, nm, orm) = (bake::encode_png(maps.size, &maps.color), bake::encode_png(maps.size, &maps.normal), bake::encode_png(maps.size, &maps.orm));
@@ -293,17 +256,19 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
     };
 
     let seat = opts.voxel.unwrap_or_else(|| j::f(recipe.get("clay"), "voxel", 0.008)) * s;
-    let (mut layers_ms, mut connections_ms, mut buried_ms, mut connection_inputs_ms) = (0, 0, 0, 0);
-    let (layers, connections, buried, buried_coverage, piece_inputs) = if review_geometry {
-        (Value::Null, Value::Null, Value::Null, "not run", None)
+    let (mut layers_ms, mut connections_ms) = (0, 0);
+    let (layers, connections) = if review_geometry {
+        (Value::Null, Value::Null)
     } else {
         let views = connection_views(&asset, &lods_out, opts.dense);
-        let measure = opts.checks.measures("pieces");
         let t = std::time::Instant::now();
+        // Only the explicitly authored layer arrangements and connections are
+        // measured during publication. Implied pieces and buried skin are
+        // selected visual observations, not automatic checks.
         let layers = crate::connections::layers(&asset, &views, &clips, seat);
         layers_ms = t.elapsed().as_millis() as u64;
         let t = std::time::Instant::now();
-        let mut connections = crate::connections::report_scope(&asset, recipe, &views, &clips, &membranes, seat, measure);
+        let mut connections = crate::connections::report_scope(&asset, recipe, &views, &clips, &membranes, seat, false);
         if let Some(repair) = asset.report["sculpt"].get("repair") { crate::sculpt::annotate_connections(&mut connections, repair); }
         connections_ms = t.elapsed().as_millis() as u64;
         if let Some(v) = views.first() {
@@ -312,22 +277,14 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
                 for (i, g) in gaps.into_iter().enumerate() { if let Some(g) = g { c.report["holds"][i]["surfaceGapM"] = json!(r(g, 4)); } }
             }
         }
-        let (buried, coverage, ms) = buried_review(&asset, &views, &clips, measure);
-        buried_ms = ms;
-        let piece_inputs = if connections["coverage"]["implied"]["status"] == "not run" || coverage == "not run" {
-            let t = std::time::Instant::now();
-            let key = crate::connections::inputs_key(&asset, recipe, &views, &clips);
-            connection_inputs_ms = t.elapsed().as_millis() as u64;
-            Some(key)
-        } else { None };
-        (layers, connections, buried, coverage, piece_inputs)
+        (layers, connections)
     };
     let bone_names: Vec<String> = asset.bones.iter().map(|b| b.name.clone()).collect();
     let material_info = if opts.dense || review_geometry { json!({"vertexColors": true}) } else {
         json!({"baseColor": texture_files["basecolor"], "normal": texture_files["normal"], "orm": texture_files["orm"],
                "textureSize": opts.texture, "normalConvention": "glTF / OpenGL (+Y green)", "ormChannels": "R occlusion, G roughness, B metalness"})
     };
-    // `clayVoxelM` lets `check --glb` judge gaps between pieces as `check` does.
+    // Store the real source voxel in metres for later measurements.
     let mut sidecar = json!({
         "clayVoxelM": seat,
         "format": "globberator.asset", "version": 1, "name": recipe.name(),
@@ -381,13 +338,9 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
     let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
     let names: Vec<String> = clips.iter().map(|c| c.name.clone()).collect();
     let mut report = asset.report.clone();
-    if let Some(rom) = rom { report["rom"] = rom; }
     if membranes.as_array().is_some_and(|a| !a.is_empty()) { report["membranes"] = membranes; }
     if connections.is_object() { report["connections"] = connections; }
     if !objects.is_null() { report["objects"] = objects; }
-    report["buried"] = buried;
-    report["buriedCoverage"] = json!(buried_coverage);
-    if let Some(key) = piece_inputs { report["pieceInputsSha256"] = json!(key); }
     if layers.is_object() { report["layers"] = layers; }
     report["metersPerUnit"] = json!(s);
     // The soft solver works in recipe coordinates. Convert its prescribed-pressure
@@ -421,18 +374,21 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
         .filter(|(i, n)| *i < skinned_bones || !n.starts_with("contact_"))
         .map(|(_, n)| n.clone()).collect();
     report["namingIssues"] = json!(gb_game::check_bone_names(&checked_names));
+    let contract_start = std::time::Instant::now();
+    let authored = authored_contracts(recipe, opts, &asset, &out_clips, &rules, &report, voxel * s, &expected, &names);
+    // Retain export clip facts with the actual requested scope, not an
+    // implied expectation that omitted clips were evaluated.
     report["exportChecks"] = json!({
-        "missingClips": if opts.anim { expected.iter().filter(|n| !names.contains(n)).cloned().collect::<Vec<_>>() } else { vec![] },
+        "missingClips": authored["requiredClips"]["missing"].as_array().cloned().unwrap_or_default(),
         "unexpectedClips": if expected.is_empty() { vec![] } else { names.iter().filter(|n| !expected.contains(n)).cloned().collect::<Vec<_>>() },
     });
+    if authored.as_object().is_some_and(|a| a.len() > 1) { report["authoredContracts"] = authored; }
+    report["timings"]["contracts"] = json!(contract_start.elapsed().as_millis() as u64);
     report["bytes"] = json!(glb.len());
     report["timings"]["assemble"] = json!(assemble_ms);
     report["timings"]["layers"] = json!(layers_ms);
     report["timings"]["connections"] = json!(connections_ms);
-    report["timings"]["buried"] = json!(buried_ms);
-    report["timings"]["connectionInputs"] = json!(connection_inputs_ms);
     report["timings"]["sculptRepair"] = json!(sculpt_repair_ms);
-    report["timings"]["rom"] = json!(rom_ms);
     report["timings"]["motion"] = json!(t_motion);
     if let Some(gt) = report["game"]["timings"].as_object().cloned() {
         for (k, v) in gt {
@@ -444,10 +400,138 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
     report["timings"]["build"] = json!(build_ms);
     // Assembly's field/mesh/skin and LOD's unwrap are nested timings; do
     // not count them twice. The residual accounts for all other build work.
-    let explained: u64 = ["assemble", "sculptRepair", "rom", "motion", "lod", "bake", "layers", "connections", "buried", "connectionInputs", "export"]
+    let explained: u64 = ["assemble", "sculptRepair", "motion", "lod", "bake", "layers", "connections", "contracts", "export"]
         .iter().map(|k| report["timings"][*k].as_u64().unwrap_or(0)).sum();
     report["timings"]["other"] = json!(build_ms.saturating_sub(explained));
     Ok(BuildResult { glb, sidecar, report, textures, asset, clips: out_clips, lods: lods_out })
+}
+
+/// Exact author-defined requirements only. General geometry, grounding,
+/// deformation and playback quality belong to the selected review views.
+fn authored_contracts(recipe: &Recipe, opts: &BuildOptions, asset: &Asset, clips: &[Clip],
+    rules: &crate::deformations::Rules, report: &Value, voxel_m: f64,
+    expected: &[String], names: &[String]) -> Value
+{
+    let mut out = json!({});
+    let mut violations = Vec::new();
+    let mut violation = |code: &str, path: String, detail: Value| {
+        violations.push(json!({"code":code,"path":path,"detail":detail}));
+    };
+    if !expected.is_empty() {
+        let in_scope = |n: &str| opts.anim && opts.clips.as_ref().map_or_else(
+            || recipe.get("motion")["include"].as_array().is_none_or(|a| a.iter().any(|v|v.as_str()==Some(n))),
+            |selected| selected.iter().any(|s|s==n));
+        let omitted: Vec<_> = expected.iter().filter(|n| !in_scope(n)).cloned().collect();
+        let required: Vec<_> = expected.iter().filter(|n| in_scope(n)).cloned().collect();
+        let missing: Vec<_> = required.iter().filter(|n| !names.contains(n)).cloned().collect();
+        for name in &missing { violation("clip.required", "/expectations/clips".into(), json!({"missing":name})); }
+        out["requiredClips"]=json!({"required":required,"omitted":omitted,"missing":missing});
+    }
+    if let Some(joints)=report["validation"].get("declaredJointMotion") {
+        if joints["blocking"]==true {
+            violation("joint.motionContract","/rig/constraints".into(),joints.clone());
+        }
+        out["jointMotion"]=joints.clone();
+    }
+
+    let holds=crate::cmd::held(report);
+    if !holds.is_empty() {
+        for h in &holds {
+            if h["reached"]==false {
+                let clip = gb_core::diagnostic::pointer(h["clip"].as_str().unwrap_or(""));
+                violation("hold.unreached",format!("/motion/clips/{clip}/ops"),h.clone());
+            }
+        }
+        out["holds"]=json!(holds);
+    }
+    let connections: Vec<_> = j::arr(&report["connections"],"connections").iter()
+        .filter(|c| c["declared"]==true && c["membrane"]!=true).cloned().collect();
+    if !connections.is_empty() {
+        for c in &connections {
+            if c["pass"]==false {
+                violation("connection.declared",c["path"].as_str().unwrap_or("/parts").to_string(),c.clone());
+            }
+        }
+        out["connections"]=json!(connections);
+    }
+    let membranes=j::arr(report,"membranes");
+    if !membranes.is_empty() {
+        let mut measured=vec![];
+        for m in membranes {
+            let path=m["path"].as_str().unwrap_or("/parts");
+            // A root/rail is an authored attachment. Folding policy is
+            // binding only when the author explicitly supplied it; a default
+            // cannot make an aesthetic bend an invalid asset.
+            let forbid_folds=recipe.0.pointer(path)
+                .is_some_and(|p|p["params"]["folds"]==false);
+            let mut faults:Vec<Value>=j::arr(&m["rest"],"faults").iter().filter(|f|
+                f["code"]=="membrane.rootGap" || forbid_folds).cloned().collect();
+            for (clip,row) in m["clips"].as_object().into_iter().flatten() {
+                for f in j::arr(row,"faults").iter().filter(|f|f["code"]=="membrane.rootGap" || forbid_folds) {
+                    let mut f=f.clone();
+                    f["clip"]=json!(clip);
+                    faults.push(f);
+                }
+            }
+            if !faults.is_empty() {
+                violation("membrane.declared",path.to_string(),json!({"name":m["name"],"faults":faults}));
+            }
+            measured.push(json!({"name":m["name"],"path":path,"maxRootGap":m["maxRootGap"],
+                "rootGapTolerance":m["rootGapTolerance"],"explicitNoFolds":forbid_folds,"faults":faults}));
+        }
+        out["membranes"]=json!(measured);
+    }
+    if let Some(repair)=report["sculpt"].get("repair").filter(|r|r.is_object()) {
+        let faults:Vec<_>=j::arr(repair,"faults").iter()
+            .filter(|f|f["code"]=="sculpt.protectedMoved").collect();
+        for f in &faults {
+            violation("sculpt.protection",f["path"].as_str().unwrap_or("/sculpt/protect").to_string(),(*f).clone());
+        }
+        out["sculpt"]=json!({"faults":faults,"tolerance":repair["tolerance"]});
+    }
+    let required:Vec<_>=j::arr(&report["anatomy"],"checks").iter().enumerate()
+        .filter(|(_,r)|r["required"]==true).collect();
+    if !required.is_empty() {
+        for &(i,row) in &required {
+            if row["pass"]==false {
+                violation("anatomy.required",format!("/anatomy/checks/{i}"),row.clone());
+            }
+        }
+        out["anatomy"]=json!(required.into_iter().map(|(_,v)|v).collect::<Vec<_>>());
+    }
+    if !rules.is_empty() {
+        let folds:Vec<_>=clips.iter().filter(|c|rules.has_fold(&c.name)).cloned().collect();
+        let folded=if folds.is_empty(){Value::Null}else{
+            crate::diag::clipping_declared(asset,&folds,15.0,6,voxel_m,rules)
+        };
+        let mut events=crate::diag::declared_fold_events(&folded);
+        events.extend(crate::strain::find_declared(asset,clips,rules).into_iter().map(|f|f.flag));
+        let measured=rules.reviewed(events.iter(),clips,|clip,kind|{
+            if kind=="overlap" && rules.has_fold(&clip.name) {
+                folded["clips"][&clip.name]["frames"].as_u64().map(|n|n as usize)
+            } else if kind=="stretch" && rules.has_strain(&clip.name) {
+                Some(clip.times.len())
+            } else { None }
+        });
+        for row in j::arr(&measured,"rules") {
+            if row["pass"]==false {
+                let event=row["evidenceEvent"].as_u64().and_then(|i|j::arr(&measured,"events").get(i as usize));
+                violation("deformation.declared",format!("/expectations/deformations/{}",row["index"]),
+                    json!({"rule":row,"event":event}));
+            }
+        }
+        out["deformations"]=measured;
+    }
+    out["violations"]=json!(violations);
+    out
+}
+
+/// Publication refuses measured violations of exact authored contracts.
+/// Unknown or deliberately omitted measurements are not success verdicts.
+pub fn ensure_authored_contracts(report: &Value) -> Result<()> {
+    let failures=j::arr(&report["authoredContracts"],"violations");
+    anyhow::ensure!(failures.is_empty(),"authored contract violation: {}",json!(failures));
+    Ok(())
 }
 
 /// The most mixes of shapes that detail levels are made for.
@@ -508,10 +592,11 @@ fn geometry_lods(asset: &Asset, recipe: &Recipe, clips: &[Clip], opts: &BuildOpt
     let mixed = mixes(asset, clips);
     let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
         locked: locked.as_deref(), shapes: asset.shapes.iter().map(|s| s.moves.as_slice()).chain(mixed.iter().map(Vec::as_slice)).collect(), rings: &asset.rings };
-    crate::build_cache::lods(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding, opts.checks.wants("rebuild"), cache)
+    crate::build_cache::lods(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding, opts.uncached, cache)
 }
 
-fn connection_views<'a>(asset: &'a Asset, lods: &'a [lod::Lod], dense: bool) -> Vec<crate::connections::View<'a>> {
+/// The exact built source views, for explicit measurements and regression tests.
+pub fn connection_views<'a>(asset: &'a Asset, lods: &'a [lod::Lod], dense: bool) -> Vec<crate::connections::View<'a>> {
     if dense {
         regions_of(asset, None).map(|region| crate::connections::View { name: asset.name.clone(), positions: &asset.positions, indices: &asset.indices,
             skin_index: &asset.skin_index, skin_weight: &asset.skin_weight, region, source: None }).into_iter().collect()
@@ -522,16 +607,6 @@ fn connection_views<'a>(asset: &'a Asset, lods: &'a [lod::Lod], dense: bool) -> 
     }
 }
 
-fn buried_review(asset: &Asset, views: &[crate::connections::View<'_>], clips: &[Clip], measure: bool) -> (Value, &'static str, u64) {
-    if asset.layout.mesh_region.is_empty() { return (Value::Null, "not applicable", 0); }
-    let Some(v) = views.first() else { return (Value::Null, "unavailable", 0); };
-    if !measure { return (Value::Null, "not run", 0); }
-    let t = std::time::Instant::now();
-    (json!(crate::connections::buried(asset, v, clips)), "measured", t.elapsed().as_millis() as u64)
-}
-
-/// Dense vertices every LOD keeps: each membrane's rail anchors, on both
-/// faces of the slab, so its roots stay seated however far it simplifies.
 fn locked_vertices(asset: &gb_rig::Asset) -> Option<Vec<bool>> {
     let lay = &asset.layout;
     if lay.membranes.is_empty() || asset.mesh_start.len() != lay.meshes.len() { return None; }
@@ -547,11 +622,9 @@ fn locked_vertices(asset: &gb_rig::Asset) -> Option<Vec<bool>> {
 // BEGIN RESULT FACTS
 pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
     match command {
-        "build" | "check" => &[
+        "build" => &[
             ("assemble", "Milliseconds for assembly, including nested field/mesh/skin timings; do not add those to assemble again."),
-            ("connectionInputs", "Milliseconds to seal geometry/motion inputs for deferred pieces review."),
-            ("connectionCoverage", "Console summary of authored/implied connection coverage; report stores connections.coverage. A not-run or null measurement is not clearance."),
-            ("buriedCoverage", "Coverage of pieces completely enclosed in other skin; measured by pieces review, not ordinary build."),
+            ("connectionCoverage", "Report stores declared connection coverage; implied geometry is not inspected during ordinary builds."),
             ("clayJoinFloors", "When override map is present, effective distal join fillet (floor capped by rootBlend), rootBlend and rootReach in recipe units per resolved join bone, plus explicit override marker."),
             ("finerClay", "Actual detail patch voxel and bounding box in recipe units, cell grid and sample count; requested size is rounded down by halving the base cell."),
             ("denseVertices", "Candidate contact vertices before LOD simplification using the same >50% dominant-weight rule as vertices after simplification."),

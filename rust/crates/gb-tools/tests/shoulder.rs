@@ -88,13 +88,14 @@ fn a_seated_shoulder_swells_from_the_ribs_and_swings_whole() {
             assert!(seen.iter().all(|n| *n > 5) && moved > 0.06, "{seen:?}, moved {moved}");
         }
     }
-    // Bent every way it can go, neither shoulder loses or folds enough to be warned about.
-    let opts = gb_tools::BuildOptions { anim: false, texture: 256, ao_rays: 4,
-        checks: gb_tools::checks::Plan::of(Some(vec!["bend".into()]), false).unwrap(), ..Default::default() };
-    let built = gb_tools::build_asset(&gb_core::Recipe::from_value(seated()).unwrap(), &opts).unwrap();
+    // Deliberate isolated range probes of this shoulder geometry, not an
+    // automatic build score. Keep the original measured numerical bounds.
+    let r=gb_core::Recipe::from_value(seated()).unwrap();
+    let asset=gb_rig::assemble(&r,&Default::default()).unwrap();
+    let (_,_,measured)=gb_tools::rom::sweep(&asset,&r,&gb_tools::diag::appendages(&r,&asset));
     for bone in ["fore_0_L", "fore_0_R"] {
-        let row = built.report["rom"]["joints"].as_array().unwrap().iter().find(|j| j["bone"] == bone).unwrap().clone();
-        assert!(row["worst"]["loss"].as_f64().unwrap().abs() < gb_tools::gates::ROM_WARN_VOLUME, "{row}");
-        assert!(row["worstFold"]["share"].as_f64().unwrap() < gb_tools::gates::ROM_WARN_FOLD, "{row}");
+        let row=measured["joints"].as_array().unwrap().iter().find(|j|j["bone"]==bone).unwrap();
+        assert!(row["worst"]["loss"].as_f64().unwrap().abs()<0.35,"{row}");
+        assert!(row["worstFold"]["share"].as_f64().unwrap()<0.08,"{row}");
     }
 }

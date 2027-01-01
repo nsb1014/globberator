@@ -8,14 +8,14 @@ baked animations as GLB. To bring a model the other way, into a recipe, use
 ## Set up the local engine
 
 Use the [compiled CLI](../rust/README.md#run-the-cli) for ordinary modeling,
-animation, previews and standalone exports/checks. The Blender handoff calls
+animation, previews and standalone exports. The Blender handoff calls
 that same executable directly: put `globberator` on PATH, or give
 `--engine /path/to/globberator` to `python3 blender_tools.py handoff`. It never invokes Cargo or
 builds engine source. A failed dense export stops the handoff. Baking additive
 controls only needs Blender, not the Rust executable.
 
 For the optional Khronos validator, install Node and run
-`npm ci --prefix rust/tools`. The build, check and handoff JSON summaries
+`npm ci --prefix rust/tools`. The build, validate and handoff JSON summaries
 identify the validator under `validation.validator`. Without Node or the
 package, the engine reports structural checks only. The handoff also
 compares the Blender round trip independently.
@@ -74,8 +74,8 @@ python3 blender_tools.py handoff RECIPE.json --check-rig out/game/creature.glb -
 Game exports can contain multiple skinned detail levels and baked maps.
 The optional rig check compares skeleton and motion against that file before
 importing the single dense mesh. It does not regenerate detail levels from
-Blender edits. Use `globberator check` separately for the engine's delivery
-gates and inspect the JSON `pass` field. Passing the round trip alone says
+Blender edits. Use `globberator validate --glb FILE` for file integrity and playback compatibility,
+and selected visual overlays for the actual asset. Passing the round trip alone says
 nothing about how lifelike the movement looks.
 
 For an optional UV-mapped, single-tier mesh rather than the dense clay handoff,
@@ -102,7 +102,7 @@ A temporary visual bake also checks each integer frame of every track
 against its neutral-control pose and deformed landmarks. The handoff
 reports the maximum difference per track and discards the temporary
 actions before saving the editable copy.
-Keep Blender-specific edits in this copy. Re-export and check the edited
+Keep Blender-specific edits in this copy. Re-export and validate the edited
 motion separately. The Rust game GLB retains the original baked animation.
 
 Dense exports and game recipes with `rig.exportMetadata`
@@ -127,7 +127,7 @@ blender -b --python-exit-code 1 -P blender_tools.py -- ship baked.blend --exact 
 # Use comparison_profile.compare_flags from handoff/edit/import.json.
 # For Blender 4.2–4.5 compressed corner normals:
 python3 blender_tools.py glb compare handoff/dense/creature.glb export/baked.glb --compressed-normals
-globberator check --glb export/baked.glb
+globberator validate --glb export/baked.glb
 ```
 
 The bake compares evaluated deform matrices and sampled mesh landmarks

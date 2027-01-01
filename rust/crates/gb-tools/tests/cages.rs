@@ -97,8 +97,48 @@ fn feet_stay_on_the_ground_when_a_cage_changes_the_legs() {
     let b = gb_tools::build_asset(&Recipe::from_value(r).unwrap(), &gb_tools::BuildOptions { texture: 256, ao_rays: 4, ..Default::default() }).unwrap();
     assert_eq!(b.report["validation"]["errors"], 0);
     let names = ["idle", "walk"].map(String::from);
-    let gates = gb_tools::gates::export_clip_gates(&gb_render::scene::GlbAsset::load(&b.glb).unwrap(), &names).unwrap();
-    for n in &names { assert_eq!(gates["clips"][n]["pass"], true, "{gates}"); }
+    let glb=gb_render::GlbAsset::load(&b.glb).unwrap();
+    let joint=gb_tools::behavior::declared_joint_motion(&glb,None,Some(&names));
+    assert_eq!(joint["blocking"],false,"{joint}");
+    let (lo,hi)=glb.scene(0,None,0.,false).unwrap().bounds();
+    let h=(hi[1]-lo[1]).max(0.5*(hi[0]-lo[0]).max(hi[2]-lo[2])).max(1e-6);
+    let doc=&glb.glb.json;
+    let nodes=doc["nodes"].as_array().unwrap();
+    let mut carried=std::collections::HashSet::new();
+    let mut todo:Vec<usize>=nodes.iter().position(|n|n["name"]=="root").into_iter().collect();
+    while let Some(i)=todo.pop() {
+        if carried.insert(i) {todo.extend(nodes[i]["children"].as_array().into_iter().flatten().filter_map(|c|c.as_u64()).map(|x|x as usize));}
+    }
+    for n in &names {
+        let anim=doc["animations"].as_array().unwrap().iter().find(|a|a["name"].as_str()==Some(n.as_str())).unwrap();
+        glb.glb.playback_clip(anim).unwrap();
+        let floor=gb_tools::floor_measurements::measure(&glb,Some(n)).unwrap();
+        for row in floor["clips"].as_array().unwrap().iter().filter(|r|r["grounded"]==true) {
+            assert!(row["thirdDepthM"].as_f64().unwrap()<=0.003,"{row}");
+        }
+        let supports=gb_tools::support_measurements::measure(&glb,None,Some(n)).unwrap();
+        for row in supports["clips"][n.as_str()].as_object().into_iter().flat_map(|r|r.values()) {
+            for k in ["slide","sink"] { if let Some(v)=row[k].as_f64() {assert!(v<=0.01*h,"{row}");} }
+        }
+        // These authored loop endpoints are deliberately compared as native
+        // local/world pose facts, removing only the root's carried travel.
+        if glb.animation_loops(n)==Some(false){continue;}
+        let d=glb.animation_duration(n).unwrap();
+        let a=glb.joint_transforms(Some(n),0.).unwrap();
+        let z=glb.joint_transforms(Some(n),d).unwrap();
+        let root=|v:&[gb_render::scene::JointTransform]|v.iter().find(|p|p.name=="root").unwrap().position;
+        let travel=sub(root(&z),root(&a));
+        for (i,(before,after)) in a.iter().zip(&z).enumerate() {
+            if nodes[i].get("mesh").is_some()&&nodes[i].get("skin").is_some(){continue;}
+            let gap=len(sub(sub(after.position,before.position),if carried.contains(&i){travel}else{[0.;3]}));
+            assert!(gap<=h*1e-3,"{} gap {gap}",before.name);
+            for (u,v) in before.basis.into_iter().zip(after.basis) {
+                assert!((len(u)-len(v)).abs()<=1e-3);
+                if len(u)>1e-8&&len(v)>1e-8 {assert!(dot(norm(u),norm(v)).clamp(-1.,1.).acos().to_degrees()<=0.1);}
+            }
+        }
+        if let Some((gap,_,_))=glb.shape_gap(n,0.,d).unwrap(){assert!(gap<=h*1e-3);}
+    }
 }
 
 /// Everything else in the recipe is read as if there were no cage.

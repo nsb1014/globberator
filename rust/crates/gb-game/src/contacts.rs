@@ -107,14 +107,9 @@ pub fn measure(asset: &Asset, lods: &[Lod], clips: &[Clip]) -> Vec<Value> {
 }
 
 fn missing_support(key: &str, level: usize, source: &str, dense_count: usize, lod_count: usize) -> Value {
-    let (reason, fix) = if dense_count < 3 {
-        ("insufficientDenseSupport", "Inspect the support weights or tip exposure; use a finer clay voxel if appropriate.")
-    } else {
-        ("insufficientLodSupport", "Raise the triangle budget or inspect support weights retained after LOD simplification.")
-    };
+    let reason = if dense_count < 3 { "insufficientDenseSupport" } else { "insufficientLodSupport" };
     json!({"limb":key,"lod":level,"state":"unavailable","vertices":lod_count,"denseVertices":dense_count,
-        "source":source,"reason":reason,"code":"game.missingSupport","severity":"warning","class":"physical","blocking":false,
-        "fix":fix})
+        "source":source,"reason":reason,"code":"game.missingSupport","class":"physical","blocking":false})
 }
 
 #[cfg(test)]
@@ -124,10 +119,11 @@ mod tests {
     fn missing_support_names_the_stage_that_lost_coverage() {
         let dense = missing_support("foot", 0, "terminalHostProxy", 2, 1);
         assert_eq!(dense["reason"], "insufficientDenseSupport");
-        assert!(!dense["fix"].as_str().unwrap().contains("triangle budget"));
+        assert_eq!(dense["denseVertices"], 2);
         let lod = missing_support("foot", 2, "terminalHostProxy", 10, 2);
         assert_eq!(lod["reason"], "insufficientLodSupport");
-        assert!(lod["fix"].as_str().unwrap().contains("triangle budget"));
+        assert_eq!(lod["denseVertices"], 10);
+        assert_eq!(lod["vertices"], 2);
         assert_eq!(lod["blocking"], false);
     }
 }

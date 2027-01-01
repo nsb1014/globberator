@@ -9,7 +9,7 @@ use super::clear::{ranges_from_table, Range};
 use gb_rig::joint_limits::{JointTable,Limit,RotationIntent,hinge_angle,project};
 use super::*;
 use gb_motion::correct::{self, Curve};
-use gb_motion::dynamics::{still_inside, Chain, DynParams};
+use gb_motion::dynamics::Chain;
 use gb_motion::{Clip, Poser};
 use gb_physics::{Buoyancy, Drive, Link, Room};
 use anyhow::anyhow;
@@ -387,7 +387,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         // Where a body hangs is what was worked out, and what it is turned from is all that it takes from the clip.
         let far = body.iter().flatten().zip(to.iter().flatten()).fold((0f64, 0f64), |m, (a, b)| (m.0.max(off(a.0, b.0)), if hangs { 0.0 } else { m.1.max(len(sub(a.1, b.1))) }));
         if far.0 < 0.2 && far.1 < 0.002 * size(&asset) * s { break (swung, curves, went, next, clip, far,projection); }
-        ensure!(passes < PASSES, "what carries {parts} moves with it, and after {PASSES} tries it is still {} m and {} degrees from where it was taken to be. Name what carries it as well, or swing less with a lower --most", round_sig(far.1, 3), r(far.0, 2));
+        ensure!(passes < PASSES, "what carries {parts} moves with it, and after {PASSES} tries it is still {} m and {} degrees from where it was taken to be. the selected solver did not converge", round_sig(far.1, 3), r(far.0, 2));
         body = to;
     };
     given = next_recipe;
@@ -420,7 +420,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             if boundary.iter().copied().chain([correction]).any(|x|x> -0.3){limit_at[i]+=1;}
         }
     }
-    ensure!(over.0 <= 0.05, "{} would go {} degrees past its limit at {} s. Raise --damping or --freq", name(over.1), r(over.0, 1), r(over.2, 3));
+    ensure!(over.0 <= 0.05, "{} would go {} degrees past its limit at {} s. the candidate exceeds the authored rotation range", name(over.1), r(over.0, 1), r(over.2, 3));
     let whole: Vec<(Vec<Quat>, Vec<V3>)> = after.iter().map(|p| p.world_all()).collect();
     let mut fixed: Vec<&str> = vec![];
     report["pieces"] = json!(heavy.iter().enumerate().map(|(i, b)| {
@@ -502,7 +502,6 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     }
     if let Some((_, had)) = &bare { report["insteadOf"] = json!(had); }
     report["body"] = json!({"goes": if travels { "along the clip's own path" } else if looped && speed > 0.0 { "straight on at one speed" } else { "nowhere" }, "withinM": round_sig(off_way.1, 2), "withinDeg": r(off_way.0, 2)});
-    let mut next: Vec<String> = vec![];
     if hangs {
         // In the saved clip, at each frame and halfway to the next.
         let within = a.within.unwrap_or(STRAYS * size(&asset) * s);
@@ -525,7 +524,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             let [far, turned, skin] = [0, 1, 2].map(|a| (0..looks.len()).map(|k| (seen[k][h][a], looks[k])).fold((0.0, 0.0), |m, x| if x.0 > m.0 { x } else { m }));
             // The file blends from one frame to the next, which cuts the corners of a quick clip.
             let at_frames = (0..looks.len()).step_by(2).all(|k| seen[k][h][0] <= within && seen[k][h][1] <= TWISTS);
-            ensure!(far.0 <= within && turned.0 <= TWISTS, "{} would be {} m from where the clip has it at {} s, and turned {} degrees at {} s. It may be {} m and {TWISTS} degrees. {}{}", name(b), round_sig(far.0, 3), r(far.1, 3), round_sig(turned.0, 3), r(turned.1, 3), round_sig(within, 3), if at_frames { "At the frames it is, but not between them: raise motion.fps" } else { "The joints don't reach, or two hands pull apart: raise --most, hold fewer, mend the clip" }, if a.within.is_some() { ", or allow more with --within" } else { "" });
+            ensure!(far.0 <= within && turned.0 <= TWISTS, "{} would be {} m from where the clip has it at {} s, and turned {} degrees at {} s. It may be {} m and {TWISTS} degrees. {}{}", name(b), round_sig(far.0, 3), r(far.1, 3), round_sig(turned.0, 3), r(turned.1, 3), round_sig(within, 3), if at_frames {"At saved frames but not interpolated times"} else {"At sampled poses"}, if a.within.is_some() {"; explicit --within limit"} else {""});
             Ok(json!({"bone": name(b), "straysM": round_sig(far.0, 2), "time": r(far.1, 4), "straysDeg": r(turned.0, 2), "turnTime": r(turned.1, 4), "skinMovesM": round_sig(skin.0, 2), "skinTime": r(skin.1, 4)}))
         }).collect::<Result<_>>()?;
         report["heldWithin"] = json!({"m": round_sig(within, 3), "deg": TWISTS});
@@ -535,7 +534,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             report["bodyMoves"] = json!({"bone": name(*b), "mostM": round_sig(far, 3), "time": r(t, 4)});
         }
     }
-    if !fixed.is_empty() { next.push(format!("The clip moves bones that were weighed as if fixed to a swinging piece: {}. Name them in --part as well, so that they swing too.", fixed.join(", "))); }
+    if !fixed.is_empty() {report["fixedToSwingingPieces"]=json!(fixed);}
     if looped {
         report["roundsToRepeat"] = json!(swung.rounds);
         if hits.is_some() || hangs || fluid.is_some() {
@@ -549,8 +548,8 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             if !swung.settled { report["loop"]["note"] = json!("It never quite repeats, as contact throws it a little otherwise each round. The end was turned to meet the start, so its pushes are those of one round and not of a steady loop."); }
         }
     } else {
-        if !swung.still { next.push("It was still swinging when the clip began. Raise --damping.".into()); }
-        if swung.left > 0.2 { report["stillMovingDegPerS"] = json!(r(swung.left.to_degrees(), 1)); next.push("The clip ends before it comes to rest. Make the clip longer, or raise --damping.".into()); }
+        report["startedWhileMoving"]=json!(!swung.still);
+        report["stillMovingDegPerS"]=json!(r(swung.left.to_degrees(),1));
     }
     report["changed"] = json!(!curves.is_empty());
     let saved = json!({"withinDeg": r(wrong, 2), "pastLimitDeg": r(over.0.max(0.0), 2), "looks": looks, "solverPutBackDeg": r(swung.over.to_degrees(), 3)});
@@ -558,33 +557,28 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let tell = |h: &Hits| h.report(&On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s }, &After { before: &before, clip: &clip, times: &times, moved: !curves.is_empty(), spans: &spans }, &swung.hits, a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION), out);
     let no_range: Vec<_> = heavy.iter().filter(|&&b| matches!(&joint_table.rows[b].intent.rotation, RotationIntent::Undeclared | RotationIntent::Unresolved { .. })).map(|&b| name(b)).collect();
     if !no_range.is_empty() {
-        next.push(format!("No resolved rotation range is declared for {}, so the effective allowed range is zero. Per-bone rotation ranges are declared in rig.constraints.BONE; see globberator describe --field rig.constraints.", no_range.join(", ")));
+        report["rotationRangeMissing"]=json!(no_range);
+        report["rotationRangeMissingReason"]=json!("no resolved rotation declaration; effective allowed range is zero (rig.constraints.BONE)");
     }
     if curves.is_empty() {
-        if no_range.is_empty() { next.push("The clip doesn't throw it, so there is nothing to change.".into()); }
+        if no_range.is_empty() {report["reason"]=json!("no correction generated by the selected swing solver");}
         if had { report["removed"] = json!(id); }
         if fluid.is_some() { report["saved"] = saved.clone(); }
         if let Some(h) = &hits {
             report["saved"] = saved;
-            let (told, more) = tell(h)?;
-            report["hits"] = told;
-            if let Some(m) = more { next.push(m); }
+            report["hits"]=tell(h)?;
         }
         if had { if let Some(dir) = out { super::clear::save(dir, &given, &mut report)?; } }
     } else {
         report["keys"] = json!(curves.iter().map(|c| c.1.keys.len()).sum::<usize>());
         report["saved"] = saved;
         if let Some(h) = &hits {
-            let (told, more) = tell(h)?;
-            report["hits"] = told;
-            if let Some(m) = more { next.push(m); }
+            report["hits"]=tell(h)?;
         }
-        let (contact, more) = glance(&asset, &Seen { heavy: &heavy, links: &links, before: &before, clip: &clip, after, times: &times, s, up: &|b| up(b).collect(), hits: hits.as_ref(), hangs });
-        report["contact"] = contact;
-        if let Some(m) = more { next.push(m); }
-        if let Some(dir) = out { super::clear::save(dir, &given, &mut report)?; } else { next.push("Add --out DIR to save the changed recipe.".into()); }
+        if let Some(dir) = out { super::clear::save(dir, &given, &mut report)?; } else {report["candidateSaved"]=json!(false);}
     }
-    if !next.is_empty() { report["next"] = json!(next.join(" ")); }
+    report["contact"]=json!({"status":if hits.is_some() {"selectedHits"} else {"notMeasured"},
+        "coverage":"only actual selected --hits are measured; no broad contact scan"});
     report["note"] = json!(if hangs { "What is held stays where the clip has it, however hard that pulls or pushes. motion balance on the saved recipe says how hard for each. Weights are estimates, and freq is a choice, not a measurement." } else { "The rest of the creature moves as the clip says, however hard that would be. Weights are estimates, and freq is a choice, not a measurement." });
     report["seconds"] = json!(r(began.elapsed().as_secs_f64(), 2));
     if let Some(dir) = out { gb_core::file_access::create_dir_all(dir)?; gb_core::file_access::write(dir.join("report.json"), serde_json::to_string_pretty(&report)?)?; }
@@ -610,42 +604,6 @@ fn on_ground(spans: &[(f64, f64)], times: &[f64]) -> Vec<f64> {
     out.sort_by(f64::total_cmp);
     out.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
     out
-}
-
-struct Seen<'a> { heavy: &'a [usize], links: &'a [Link], before: &'a Clip, clip: &'a Clip, after: Vec<Poser>, times: &'a [f64], s: f64, up: &'a (dyn Fn(usize) -> Vec<usize> + Sync), hits: Option<&'a Hits>, hangs: bool }
-
-/// Nothing pushes back unless it is named, so a quick look at where it goes into the body or the ground. It is no measurement, and says so.
-fn glance(asset: &Asset, x: &Seen) -> (Value, Option<String>) {
-    let name = |b: usize| asset.bones[b].name.as_str();
-    // What was named is measured for itself.
-    if x.hits.is_some_and(|h| h.ground) { return (json!({"how": "only what --hits names was measured, under hits. Measure the rest with motion touch"}), None); }
-    let mut out = json!({"how": "a quick look at the full mesh at each frame, and not a measurement: small touches and the smaller detail levels can be missed. Measure the candidate with motion touch, and the ground with motion audit"});
-    let trans: Vec<Vec<V3>> = x.after.iter().map(|p| p.t.clone()).collect();
-    let quats: Vec<Vec<Quat>> = x.after.iter().map(|p| p.q.clone()).collect();
-    let was: Vec<Vec<Quat>> = x.times.iter().map(|t| pose(asset, x.before, *t).0.q).collect();
-    let mut inside = vec![];
-    if x.hits.is_some() { out["body"] = json!("only what --hits names was measured, under hits. Measure the rest with motion touch"); }
-    for top in (0..x.links.len()).filter(|i| x.links[*i].on.is_none() && x.hits.is_none() && !x.hangs) {
-        let tree: Vec<usize> = (0..x.links.len()).filter(|i| std::iter::successors(Some(*i), |i| x.links[*i].on).any(|x| x == top)).map(|i| x.heavy[i]).collect();
-        let c = Chain { name: name(x.heavy[top]).into(), bones: tree, ends: vec![], params: DynParams::appendage(), contacts: vec![] }.asked_for(asset);
-        if let Some((far, f)) = still_inside(&c, &Poser::new(asset), &trans, &was, &quats) { inside.push(json!({"from": c.name, "byM": round_sig(far * x.s, 3), "time": round_dp(x.times[f], 4)})); }
-    }
-    if x.hangs { out["body"] = json!("not looked at, as all of it moves. Measure it with motion touch"); }
-    let mut next = vec![];
-    if !inside.is_empty() { out["goesInside"] = json!(inside); next.push("It seems to go into the body, which only pushes back where --hits names it."); }
-    // Only while the clip says that it is on the ground.
-    let spans: Vec<(f64, f64)> = j::rows(&x.clip.report["groundTimes"]).into_iter().filter(|s| s.len() == 2).map(|s| (s[0], s[1])).collect();
-    if x.clip.report["grounded"] == json!(false) { out["ground"] = json!("not looked at, as this clip is off the ground"); } else {
-        let times = on_ground(&spans, x.times);
-        out["ground"] = if spans.is_empty() { json!("looked at for the whole clip") } else { json!({"lookedAt": spans}) };
-        // All skin that any of them moves, near their roots too.
-        let led: Vec<usize> = (0..asset.vertex_count()).filter(|&v| (0..4).any(|k| asset.skin_weight[4 * v + k] > 0.0 && { let b = asset.skin_index[4 * v + k] as usize; std::iter::once(b).chain((x.up)(b)).any(|b| x.heavy.contains(&b)) })).collect();
-        let low = |c: &Clip| times.par_iter().map(|t| { let p = gb_motion::posed_skin(asset, Some(c), *t).0; (led.iter().map(|v| p[3 * v + 1] as f64).fold(f64::INFINITY, f64::min), *t) }).reduce(|| (f64::INFINITY, 0.0), |a, b| if b.0 < a.0 { b } else { a });
-        let (was, now) = (low(x.before), low(x.clip));
-        if now.0 < was.0.min(0.0) - 1e-3 * size(asset) { out["belowGround"] = json!({"byM": round_sig(-now.0 * x.s, 3), "time": round_dp(now.1, 4)}); next.push("It goes below the ground, which only pushes back with --hits ground."); }
-    }
-    let next = (!next.is_empty()).then(|| if x.hangs { "It goes below the ground, which doesn't push back on a body that is held. Hold it higher, or raise --freq.".into() } else { format!("{} Name what it goes into with --hits, raise --freq, or measure it with motion touch and then use motion clear with an --id of its own.", next.join(" ")) });
-    (out, next)
 }
 
 // BEGIN RESULT FACTS

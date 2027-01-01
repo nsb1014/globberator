@@ -151,7 +151,7 @@ impl Hits {
     }
 
     /// What pushed, how hard and when, and then what the skin of the saved clip does there, beside what it did before.
-    pub fn report(&self, x: &On_, seen: &After, hits: &[Hit], gap: f64, friction: f64, out: Option<&Path>) -> Result<(Value, Option<String>)> {
+    pub fn report(&self, x: &On_, seen: &After, hits: &[Hit], gap: f64, friction: f64, out: Option<&Path>) -> Result<Value> {
         let (l, times, bone) = (&self.level, seen.times, |i: usize| x.asset.bones[x.heavy[i]].name.as_str());
         let enough = 1e-3 * l.mesh.height();
         // Several shapes of one bone, or on one bone, are one push.
@@ -179,7 +179,7 @@ impl Hits {
         let was_name = was.name.clone();
         let shown = shown(x, vec![was, seen.clip.clone()])?;
         let looks: Vec<f64> = (0..2 * times.len() - 1).map(|k| if k % 2 == 0 { times[k / 2] } else { 0.5 * (times[k / 2] + times[k / 2 + 1]) }).collect();
-        let (mut skin, mut next, mut deepest): (Vec<Value>, Vec<String>, f64) = (vec![], vec![], 0.0);
+        let (mut skin, mut residual_rows, mut deepest): (Vec<Value>, usize, f64) = (vec![], 0, 0.0);
         // Skin that swings, what it is measured against, and which pieces it is.
         struct Two { own: Vec<usize>, other: Option<Vec<usize>>, side: usize, pair: Pair }
         let mut two: Vec<Two> = vec![];
@@ -226,8 +226,8 @@ impl Hits {
             let gaps: Vec<f64> = gaps.into_iter().flatten().collect();
             if let Some(g) = gaps.iter().copied().max_by(f64::total_cmp) { row["apartWhilePushedM"] = json!([r(gaps.iter().copied().fold(g, f64::min)), r(g)]); }
             if now.0 > enough + (-gap).max(0.0) {
-                if now.0 > was.0.max(deepest) && pushed.iter().any(|p| p.3.is_some()) { deepest = now.0; }
-                next.push(format!("The skin of {} still goes {} m into {} at {} s.", names.0, round_sig(now.0, 2), names.1, round_dp(now.1, 3)));
+                deepest=deepest.max(now.0);
+                residual_rows+=1;
             }
             skin.push(row);
         }
@@ -247,14 +247,19 @@ impl Hits {
                 if let Some(g) = gaps.iter().copied().max_by(f64::total_cmp) { row["apartWhilePushedM"] = json!([r(gaps.iter().copied().fold(g, f64::min)), r(g)]); }
                 if -now.0 > enough + (-gap).max(0.0) {
                     deepest = deepest.max(-now.0);
-                    next.push(format!("The skin of {} still goes {} m into the ground at {} s.", bone(self.tops[*t].0), round_sig(-now.0, 2), round_dp(now.1, 3)));
+                    residual_rows+=1;
                 }
                 skin.push(row);
             }
         }
-        if !next.is_empty() { next.push(if !seen.moved { "It was held where it is, so nothing could push it out. Give it room with a higher --most, a lower --freq or wider joint limits.".into() } else if deepest > 0.0 { format!("The shapes are simpler than the skin. Run it again with --gap {}, or clear the rest with motion clear and an --id of its own.", round_sig(1.2 * deepest + gap, 2)) } else { "It is beside where they join, or where the shapes can't push. Clear it with motion clear and an --id of its own.".into() }); }
         let count = |pieces: bool| self.shapes.iter().filter(|x| x.piece.is_some() == pieces).count();
-        let mut report = json!({"how": "The shapes push, so pushes are estimates: the mean over a frame, without friction, so a knock is harder for a moment. Skin is measured on the full clay at each frame and halfway, and the ground also through each time it is there. Check the built file's detail levels with motion touch GLB --lod all", "friction": friction, "gapM": r(gap), "shapes": {"swing": count(true), "stand": count(false)}, "pushes": pushed.iter().take(12).map(|p| p.4.clone()).collect::<Vec<_>>(), "skin": skin});
+        let mut report = json!({"how": "The shapes push, so pushes are estimates: the mean over a frame, without friction, so a knock is harder for a moment. Skin is measured on the full clay at each frame and halfway, and the ground also through each time it is there. Exported detail levels were not sampled", "friction": friction, "gapM": r(gap), "shapes": {"swing": count(true), "stand": count(false)}, "pushes": pushed.iter().take(12).map(|p| p.4.clone()).collect::<Vec<_>>(), "skin": skin});
+        report["residualSkin"]=json!({"rowsBeyondSolverTolerance":residual_rows,"largestDepthM":r(deepest),"correctionMoved":seen.moved});
+        if self.ground {
+            let times=super::on_ground(seen.spans,&looks);
+            report["groundCoverage"]=json!({"declaredGroundTimes":seen.spans,"sampleCount":times.len(),
+                "from":times.first(),"to":times.last()});
+        }
         if pushed.len() > 12 { report["morePushes"] = json!(pushed.len() - 12); }
         if pushed.is_empty() { report["pushes"] = json!([]); report["met"] = json!(false); }
         if !self.joined.is_empty() { report["passThroughAsJoined"] = json!(self.joined); }
@@ -266,7 +271,7 @@ impl Hits {
             self.draw(x, seen, &shown, [&after, &was_name], &pushed.iter().take(3).map(|p| (p.1, p.2, p.3)).collect::<Vec<_>>())?.save(&to)?;
             report["sheet"] = json!(to);
         }
-        Ok((report, (!next.is_empty()).then(|| next.join(" "))))
+        Ok(report)
     }
 
     /// The hardest pushes: the shapes that were solved, the skin then, and the skin of the clip as it was.

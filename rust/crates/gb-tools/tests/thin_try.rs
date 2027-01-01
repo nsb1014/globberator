@@ -27,7 +27,7 @@ fn default_try_retries_once_but_build_and_explicit_sizes_do_not() {
     let recipe = Recipe::from_value(r.clone()).unwrap();
     let e = typed(assemble(&recipe, &AssembleOptions { voxel:Some(0.04), ..Default::default() }));
     assert_eq!((e.name.as_str(), e.voxel, e.finest_voxel), ("thin",0.04,0.01));
-    let built = build_asset(&recipe, &BuildOptions { dense:true, anim:false, checks:gb_tools::checks::Plan::none(), ..Default::default() }).unwrap();
+    let built = build_asset(&recipe, &BuildOptions { dense:true, anim:false, ..Default::default() }).unwrap();
     let surfaces = built.asset.report["independentSurfaces"].as_array().unwrap();
     let thin = surfaces.iter().find(|s| s["name"] == "thin").unwrap();
     assert!(thin["triangles"].as_u64().unwrap() > 0);

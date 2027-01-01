@@ -324,7 +324,10 @@ fn vtx(p: &[f32], v: usize) -> V3 { [p[3 * v] as f64, p[3 * v + 1] as f64, p[3 *
 /// Volume kept around each joint in each pose. `loss` is the share of the rest
 /// volume lost (negative: the skin bulges). Sorted by the worst pose.
 pub fn sweep(asset: &Asset, recipe: &gb_core::Recipe, appendages: &[String]) -> (Vec<Joint>, Clip, Value) {
-    let js = joints(asset, recipe, appendages);
+    sweep_joints(asset,joints(asset,recipe,appendages))
+}
+
+fn sweep_joints(asset:&Asset,js:Vec<Joint>)->(Vec<Joint>,Clip,Value) {
     let c = clip(asset, &js);
     let rest = mesh_volume(&asset.positions, &asset.indices);
     let open = open_edges(&asset.indices);
@@ -351,7 +354,7 @@ pub fn sweep(asset: &Asset, recipe: &gb_core::Recipe, appendages: &[String]) -> 
             if loss.abs() > worst.0.abs() || worst.1.is_empty() { worst = (loss, pose); }
         }
         met.sort_by(|x, y| y["depth"].as_f64().unwrap().total_cmp(&x["depth"].as_f64().unwrap()));
-        // Preserve every contact until grading. Deep test poses can precede a limited bend.
+        // Preserve every measured contact at its hypothetical pose.
         (worst.0, json!({"contacts": met, "bone": asset.bones[j.bone].name, "parent": asset.bones[j.parent].name,
             "range": j.range, "degrees": POSES.iter().zip(j.poses.iter()).map(|(p, x)| (p.to_string(), json!(round_dp(x.1.to_degrees(), 1)))).collect::<serde_json::Map<_, _>>(), "partVolume": round_dp(j.part / rest, 4), "pivotOffset": round_dp(len(j.pivot_offset) / j.zone_radius.max(1e-12), 3), "blendVolume": round_dp(j.blend / rest, 4), "loss": losses, "folded": folds, "worstFold": {"pose": fold_worst.1, "share": round_dp(fold_worst.0, 3)},
             "worst": {"pose": worst.1, "loss": round_dp(worst.0, 3), "time": pose_time(k, POSES.iter().position(|p| *p == worst.1).unwrap_or(0))}}))
@@ -359,26 +362,32 @@ pub fn sweep(asset: &Asset, recipe: &gb_core::Recipe, appendages: &[String]) -> 
     let mut rows = rows;
     rows.sort_by(|a, b| b.0.abs().total_cmp(&a.0.abs()));
     let report = json!({"openEdges": open, "joints": rows.into_iter().map(|r| r.1).collect::<Vec<_>>(),
-        "note": "Each joint bent (bend+/-), side-bent (side+/-) and twisted (twist+/-) alone from rest; loss is the clay volume the whole mesh loses in that pose, as a share of the part the joint moves (partVolume, the smaller side of the joint, as a share of the whole; blendVolume is the clay its weights blend): rigid parts keep their volume, so the change is the skin's at that joint. Negative: it bulges. pivotOffset is the distance from the joint to the pivot that would keep its volume to first order, in radii of its blend zone (large: no pivot can; the skin it bends is lopsided). folded is the share of the joint's blended surface whose triangles flip against the turn: a torn seam or skin folding over itself. contacts lists what the moved skin runs into away from the joint's own crease: collision, a part it did not touch at rest (its range reaches a neighbour; not skin collapse, and not counted in loss), or fused, a part it shares skin with at rest. Some loss inside a deep bend is skin folding; a collapse that shows in `globberator rom` strips is a skinning or shape problem at that joint."});
+        "note": "Each joint bent (bend+/-), side-bent (side+/-) and twisted (twist+/-) alone from rest; loss is the clay volume the whole mesh loses in that pose, as a share of the part the joint moves (partVolume, the smaller side of the joint, as a share of the whole; blendVolume is the clay its weights blend): rigid parts keep their volume, so the change is the skin's at that joint. Negative: it bulges. pivotOffset is the distance from the joint to the pivot that would keep its volume to first order, in radii of its blend zone (large: no pivot can; the skin it bends is lopsided). folded is the share of the joint's blended surface whose triangles flip against the turn: a torn seam or skin folding over itself. contacts lists what the moved skin runs into away from the joint's own crease: collision, a part it did not touch at rest (its range reaches a neighbour; not skin collapse, and not counted in loss), or fused, a part it shares skin with at rest. These are hypothetical pose measurements, not findings about any authored animation or an artistic quality verdict."});
     (js, c, report)
 }
 
-/// `globberator rom`: the sweep's report plus, for the named joints (or the
-/// `top` worst), a strip of rest and the six poses from the joint's close-up.
+/// `globberator rom`: exact selected hypothetical poses, one strip per
+/// selected joint. Without names, select the first `top` resolved joints.
 pub fn render(src: crate::render::Source, recipe: &gb_core::Recipe, out: &std::path::Path, named: Option<Vec<String>>, top: usize) -> anyhow::Result<Value> {
     let crate::render::Source::Asset { asset, .. } = src else { anyhow::bail!("rom needs a recipe") };
-    let (js, c, report) = sweep(&asset, recipe, &crate::diag::appendages(recipe, &asset));
-    let names: Vec<String> = match named {
-        Some(n) => {
-            for b in &n { if !js.iter().any(|j| &asset.bones[j.bone].name == b) { anyhow::bail!("no swept joint {b}; joints: {:?}", js.iter().map(|j| asset.bones[j.bone].name.clone()).collect::<Vec<_>>()); } }
+    let mut chosen=joints(&asset,recipe,&crate::diag::appendages(recipe,&asset));
+    let names:Vec<String>=match named {
+        Some(n)=>{
+            for b in &n { if !chosen.iter().any(|j| &asset.bones[j.bone].name==b) { anyhow::bail!("no swept joint {b}; joints: {:?}",chosen.iter().map(|j|asset.bones[j.bone].name.clone()).collect::<Vec<_>>()); }}
+            chosen.retain(|j|n.contains(&asset.bones[j.bone].name));
             n
         }
-        None => report["joints"].as_array().unwrap().iter().take(top).map(|j| j["bone"].as_str().unwrap().to_string()).collect(),
+        None=>{
+            chosen.truncate(top);
+            chosen.iter().map(|j|asset.bones[j.bone].name.clone()).collect()
+        }
     };
+    anyhow::ensure!(!chosen.is_empty(),"rom needs at least one selected joint");
+    let (js,c,report)=sweep_joints(&asset,chosen);
     gb_core::file_access::create_dir_all(out)?;
     let strips = strips(asset, &js, c, &report, &names, out)?;
     gb_core::file_access::write(out.join("rom.json"), crate::jsfmt::pretty(&report) + "\n")?;
-    Ok(json!({"strips": strips, "report": out.join("rom.json").display().to_string(), "flags": crate::gates::rom_flags(&report), "joints": report["joints"]}))
+    Ok(json!({"strips": strips, "report": out.join("rom.json").display().to_string(), "joints": report["joints"]}))
 }
 
 /// One strip per named joint: rest, then its six poses, labelled with the

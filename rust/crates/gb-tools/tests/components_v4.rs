@@ -2,8 +2,8 @@
 //! slice swimmer's fin tree, with its web and claws, derived as a component
 //! preset; applied to a different trunk through its declared dependencies
 //! and a remap; copied a second time under a new root with renamed joint
-//! IDs; its numeric inputs sampled for a tested range that apply warns
-//! outside of; and found again by search.
+//! IDs; its numeric inputs sampled as actual built points, with declared range warnings;
+//! and found again by search.
 mod common;
 use common::*;
 use gb_core::math::*;
@@ -45,8 +45,21 @@ fn refused(args: &[&str]) -> (String, String) {
 }
 
 fn build(recipe: &Path, out: &Path) -> Value {
-    let r = cli(&["build", p(recipe), "--out", p(out), "--lods", LODS]).unwrap();
-    read_json(&PathBuf::from(r["report"].as_str().unwrap()))
+    let r=gb_core::Recipe::from_value(read_json(recipe)).unwrap();
+    let opts=gb_tools::BuildOptions{triangles:vec![4000,1600,700],..Default::default()};
+    let b=gb_tools::build_asset(&r,&opts).unwrap();
+    gb_tools::validate::ensure_valid(&b.report["validation"]).unwrap();
+    gb_tools::pipeline::ensure_authored_contracts(&b.report).unwrap();
+    std::fs::create_dir_all(out).unwrap();
+    std::fs::write(out.join(format!("{}.glb",gb_tools::cmd::base_name(&r))),&b.glb).unwrap();
+    // These tests deliberately inspect actual implied attachment geometry;
+    // the normal build no longer scans implied connections.
+    let views=gb_tools::pipeline::connection_views(&b.asset,&b.lods,opts.dense);
+    let voxel=r.get("clay")["voxel"].as_f64().unwrap_or(0.008)*b.report["metersPerUnit"].as_f64().unwrap();
+    let measurements=gb_tools::connections::report(&b.asset,&r,&views,&b.clips,&b.report["membranes"],voxel);
+    let mut report=b.report;
+    report["connections"]=measurements;
+    report
 }
 
 /// The fin component with two inputs: the root's offset along the trunk and
@@ -142,14 +155,14 @@ fn a_fin_component_moves_to_another_trunk_and_copies_under_a_new_root() {
     // Outside the declared range before sampling: a warning, and the value.
     let wide = tmp.join("wide.json");
     let res = cli(&["preset", "apply", p(&dest), p(&preset), "--inputs", r#"{"spread": 0.1}"#, "--out", p(&wide)]).unwrap();
-    assert_eq!(res["warnings"][0]["code"], "preset.outsideTested");
+    assert_eq!(res["warnings"][0]["code"], "preset.outsideRange");
     assert_eq!(res["warnings"][0]["path"], "/inputs/spread");
-    assert!(res["warnings"][0]["message"].as_str().unwrap().contains("supported range"));
+    assert!(res["warnings"][0]["message"].as_str().unwrap().contains("declared range"));
     assert_eq!(read_json(&wide)["skeleton"]["joints"][2]["at"][2], 0.1);
 }
 
 #[test]
-fn sampling_records_a_tested_range_that_apply_and_search_use() {
+fn sampling_records_actual_built_points_and_search_uses_declared_ranges() {
     let tmp = scratch("v4-components-sample");
     let (_, c) = component(&tmp);
     // Sample the second copy on a destination that already has the fin,
@@ -173,27 +186,50 @@ fn sampling_records_a_tested_range_that_apply_and_search_use() {
             format!("{}={}", row["input"].as_str().unwrap(), row["value"].as_f64().unwrap()));
         assert_eq!(sheet.file_name().unwrap().to_str().unwrap(), "contact_sheet.png");
     }
-    let forward = &res["inputs"]["forward"]["tested"];
-    let samples: Vec<(f64, bool)> = forward["samples"].as_array().unwrap().iter().map(|s| (s["value"].as_f64().unwrap(), s["pass"] == true)).collect();
-    assert_eq!(samples.iter().map(|s| s.0).collect::<Vec<_>>(), [0.0, 0.1, 0.2]);
-    assert_eq!(samples.iter().map(|s| s.1).collect::<Vec<_>>(), [false, true, true], "{res}");
-    assert_eq!(forward["range"], json!([0.1, 0.2]), "the failing low end bounds the tested range");
-    let failed = res["samples"].as_array().unwrap().iter().find(|s| s["input"] == "forward" && s["pass"] == false).unwrap();
-    assert!(failed["failed"].as_array().unwrap().iter().any(|f| f.as_str().unwrap().starts_with("pec_")), "{failed}");
-    assert_eq!(failed["connections"], false, "sampling still measures implied connections: {failed}");
-    for row in res["samples"].as_array().unwrap().iter().filter(|s| s["input"] == "forward" && s["pass"] == true) {
-        assert_eq!((&row["connections"], &row["membranes"]), (&json!(true), &json!(true)), "{row}");
+    let forward=&res["inputs"]["forward"]["sampled"];
+    let points=|input:&Value|input["points"].as_array().unwrap().iter()
+        .map(|s|(s["value"].as_f64().unwrap(),s["built"].as_bool().unwrap())).collect::<Vec<_>>();
+    assert_eq!(points(forward),[(0.0,false),(0.1,true),(0.2,true)],"{res}");
+    assert_eq!(points(&res["inputs"]["spread"]["sampled"]),[(0.03,true),(0.055,true),(0.08,true)],"{res}");
+    assert!(forward.get("range").is_none(),"samples must not imply that unmeasured in-between values were tested");
+    for row in res["samples"].as_array().unwrap() {
+        if row["input"]=="forward" && row["value"]==0.0 {
+            assert_eq!(row["built"],false,"{row}");
+            let why=row["error"].as_str().unwrap();
+            assert!(why.contains("connection.declared") && why.contains("pec_"),"{row}");
+        } else {
+            assert_eq!(row["built"],true,"{row}");
+            assert!(row["lods"].as_array().is_some_and(|lods|lods.len()==3),"{row}");
+        }
+        assert!(row.get("pass").is_none() && row.get("connections").is_none(),"no creative approval: {row}");
     }
-    assert_eq!(res["inputs"]["spread"]["tested"]["range"], json!([0.03, 0.08]), "{res}");
 
-    // Inside the tested range: no warning. Outside: a warning naming it.
-    let ok = cli(&["preset", "apply", p(&dest), p(&sampled), "--uid", "pec", "--inputs", r#"{"forward": 0.12}"#, "--out", p(&tmp.join("ok.json"))]).unwrap();
-    assert_eq!(ok["warnings"], json!([]));
-    let near = cli(&["preset", "apply", p(&dest), p(&sampled), "--uid", "pec", "--inputs", r#"{"forward": 0.05}"#, "--out", p(&tmp.join("near.json"))]).unwrap();
-    assert_eq!(near["warnings"][0]["code"], "preset.outsideTested");
-    assert!(near["warnings"][0]["message"].as_str().unwrap().contains("tested range [0.1, 0.2]"), "{near}");
+    // The low sample puts the two copies at the same station and breaks
+    // their explicitly declared weld. Preserve the actual geometric control
+    // separately from the build result; it does not define a tested interval.
+    let apply = |name:&str,value:f64| {
+        let out=tmp.join(format!("{name}.json"));
+        let inputs=json!({"forward":value}).to_string();
+        let v=cli(&["preset","apply",p(&dest),p(&sampled),"--uid","pec","--inputs",&inputs,"--out",p(&out)]).unwrap();
+        let recipe=gb_core::Recipe::from_value(read_json(&out)).unwrap();
+        let a=gb_rig::assemble(&recipe,&Default::default()).unwrap();
+        let root_distance=len(sub(a.bones[a.bone_index["pec_L"]].rest,a.bones[a.bone_index["fin_L"]].rest));
+        (v,root_distance)
+    };
+    let (low,low_dist)=apply("low",0.);
+    let (high,high_dist)=apply("high",0.2);
+    assert!(low_dist<1e-5 && high_dist>0.15,"{low_dist} {high_dist}");
+    assert_eq!(low["warnings"],json!([]));
+    assert_eq!(high["warnings"],json!([]));
+    let ok=apply("ok",0.12).0;
+    assert_eq!(ok["warnings"],json!([]));
+    let near=apply("near",0.05).0;
+    assert_eq!(near["warnings"],json!([]),"within the declared range is not an unsampled warning");
+    let outside=apply("outside",0.25).0;
+    assert_eq!(outside["warnings"][0]["code"],"preset.outsideRange");
+    assert_eq!(outside["warnings"][0]["path"],"/inputs/forward");
 
-    // Search by term, provided socket and tested range.
+    // Search by term, provided socket and declared range.
     let search = |args: &[&str]| -> Vec<String> {
         let mut argv = vec!["preset", "search"];
         argv.extend_from_slice(args);
@@ -204,5 +240,6 @@ fn sampling_records_a_tested_range_that_apply_and_search_use() {
     assert_eq!(search(&["grasp", "--socket", "claw"]), ["fin"]);
     assert!(search(&["fin", "--socket", "hook"]).is_empty());
     assert_eq!(search(&["fin", "--fits", "forward=0.15"]), ["fin"]);
-    assert!(search(&["fin", "--fits", "forward=0.05"]).is_empty());
+    assert_eq!(search(&["fin", "--fits", "forward=0.05"]), ["fin"]);
+    assert!(search(&["fin", "--fits", "forward=0.25"]).is_empty());
 }

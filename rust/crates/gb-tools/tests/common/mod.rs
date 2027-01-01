@@ -587,12 +587,3 @@ pub fn sitter() -> Value {
     clip(&mut r, serde_json::json!({"bone:hind_0_L.rotation": press(-75.0, 20.0, 0.0), "bone:hind_1_L.rotation": press(60.0, 0.0, 0.0)}));
     r
 }
-
-
-// Measurement tests explicitly read the preserved report of an opted-in check.
-mod check_evidence;
-#[allow(dead_code)]
-pub fn check_saved(args: &[&str]) -> anyhow::Result<serde_json::Value> {
-    let reply = cli(args)?;
-    Ok(check_evidence::read_check(std::path::Path::new("."), &reply))
-}

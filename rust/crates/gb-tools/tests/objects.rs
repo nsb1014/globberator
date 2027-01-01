@@ -32,14 +32,21 @@ fn build(r: &Value) -> anyhow::Result<gb_tools::pipeline::BuildResult> {
     gb_tools::build_asset(&Recipe::from_value(r.clone())?, &gb_tools::BuildOptions { texture: 256, ao_rays: 4, ..Default::default() })
 }
 
-fn pieces(r: &Value, name: &str) -> Value {
-    let dir = std::env::temp_dir().join(format!("gb-objects-{name}-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let file = dir.join("r.json");
-    std::fs::write(&file, r.to_string()).unwrap();
-    let v = common::check_saved(&["check", file.to_str().unwrap(), "--only", "pieces", "--out", dir.to_str().unwrap()]).unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
-    v["checks"]["pieces"]["result"].clone()
+fn pieces(r: &Value, name: &str) -> Vec<u64> {
+    let dir = common::scratch(&format!("objects-{name}"));
+    let b=build(r).unwrap();
+    assert_eq!(b.report["validation"]["errors"],0);
+    let args=gb_tools::render::RenderArgs {views:vec![],width:240,height:160,..Default::default()};
+    let show=gb_tools::show::ShowArgs {mode:"pieces".into(),time:None,between:None};
+    let counts=(0..b.lods.len()).map(|lod|{
+        let src=gb_tools::render::Source::from_bytes(&b.glb,lod).unwrap();
+        let out=gb_tools::show::render_views(&src,&dir,&args,&format!("lod{lod}_"),&show).unwrap();
+        assert!(std::path::Path::new(out["contactSheet"].as_str().unwrap()).is_file());
+        assert_eq!(out["show"]["lod"],json!(lod));
+        out["show"]["measurement"]["components"].as_u64().unwrap()
+    }).collect();
+    std::fs::remove_dir_all(dir).unwrap();
+    counts
 }
 
 #[test]
@@ -162,22 +169,24 @@ fn an_object_stays_apart_where_it_touches_or_shares_weights() {
     r["skin"] = json!({"paint": [{"op": "transfer", "bone": "shell", "to": "chest", "value": 0.3}]});
     let o = objects(&build(&r).unwrap());
     assert!(o[0]["alsoMovedBy"]["bones"] == json!(["chest"]) && (o[0]["alsoMovedBy"]["share"].as_f64().unwrap() - 0.3).abs() < 0.02, "{o}");
-    let flag = &gb_tools::gates::object_flags(&o)[0];
-    assert!(flag["severity"] == "warning" && flag["look"].as_str().unwrap().contains("chest"), "{flag}");
+    // The actual named bone and its measured share above replace the former warning.
 }
 
 #[test]
 fn the_creature_and_its_objects_must_each_hold_together() {
-    assert_eq!(pieces(&worm(), "whole"), "passed");
+    let baseline=pieces(&worm(),"whole");
+    assert!(baseline.iter().all(|&n|n>=2),"{baseline:?}");
     // A bit of shell that sits on the worm, far from the shell.
     let mut r = worm();
     r["parts"][0]["params"]["shapes"].as_array_mut().unwrap().push(json!({"type": "ellipsoid", "center": [0, 0.05, 0.8], "radii": [0.08, 0.08, 0.08]}));
-    assert_eq!(pieces(&r, "seated"), "failed");
+    let seated=pieces(&r,"seated");
+    assert!(seated.iter().zip(&baseline).any(|(a,b)|a>b), "seated {seated:?}, base {baseline:?}");
     // A bit of worm that only the shell joins to the rest.
     let mut r = worm();
     r["parts"].as_array_mut().unwrap().push(json!({"uid": "bit", "part": "prims", "surface": "independent", "mount": {"bind": ["tail", "mid", 0], "theta": 90, "depth": 0},
         "params": {"joint": true, "shapes": [{"type": "ellipsoid", "center": [0, -0.27, 0], "radii": [0.05, 0.06, 0.05]}]}}));
-    assert_eq!(pieces(&r, "bridged"), "failed");
+    let bridged=pieces(&r,"bridged");
+    assert!(bridged.iter().zip(&baseline).any(|(a,b)|a>b),"bridged {bridged:?}, base {baseline:?}");
 }
 
 fn rewritten(glb: &[u8], change: impl Fn(&mut Value)) -> Vec<u8> {

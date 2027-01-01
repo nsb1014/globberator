@@ -22,9 +22,21 @@ fn built(dir: &Path, name: &str, r: &Value) -> (PathBuf, Value) {
     let path = dir.join(format!("{name}.json"));
     write_json(&path, r);
     let out = dir.join(name);
-    let check = cli(&["check", "--only", "clips,ground,pieces,overlap,stretch,bend", path.to_str().unwrap(), "--out", out.to_str().unwrap(), "--lods", LODS]).unwrap();
-    assert_eq!(check["pass"], true, "{name}: {}", check["gates"]);
-    (out.join("swimmer.glb"), read_json(&out.join("swimmer.report.json")))
+    let recipe=gb_core::Recipe::load(&path).unwrap();
+    let opts=gb_tools::BuildOptions { triangles:LODS.split(',').map(|n|n.parse().unwrap()).collect(), ..Default::default() };
+    let built=gb_tools::build_asset(&recipe,&opts).unwrap();
+    gb_tools::pipeline::ensure_authored_contracts(&built.report).unwrap();
+    assert_eq!(built.report["validation"]["errors"],0);
+    let mut report=built.report.clone();
+    // Explicitly measure implied as well as authored connections for this
+    // comparison without enabling a scan on normal export.
+    let views=gb_tools::pipeline::connection_views(&built.asset,&built.lods,opts.dense);
+    let seat=report["voxel"].as_f64().unwrap()*report["metersPerUnit"].as_f64().unwrap();
+    report["connections"]=gb_tools::connections::report(&built.asset,&recipe,&views,&built.clips,&report["membranes"],seat);
+    std::fs::create_dir_all(&out).unwrap();
+    let file=out.join("swimmer.glb");
+    std::fs::write(&file,&built.glb).unwrap();
+    (file,report)
 }
 
 /// Vertices of `region` on one LOD.

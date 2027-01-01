@@ -1,5 +1,5 @@
 //! Real procedural anatomical feet, not synthetic sockets. Surface coverage
-//! is a diagnostic independent of the existing marker and whole-skin gates.
+//! is independent of the marker and whole-skin measurements.
 #[path = "common/bodies.rs"]
 mod bodies;
 use gb_core::{math::*, Recipe};
@@ -36,7 +36,7 @@ fn fixture(tall: bool, owned: bool) -> Value {
 }
 
 fn opts() -> gb_tools::BuildOptions {
-    gb_tools::BuildOptions { texture:128, ao_rays:2, triangles:vec![7000,3000], checks:gb_tools::checks::Plan::none(), ..Default::default() }
+    gb_tools::BuildOptions { texture:128, ao_rays:2, triangles:vec![7000,3000], ..Default::default() }
 }
 
 fn rows(b: &gb_tools::BuildResult) -> &[Value] {
@@ -109,18 +109,19 @@ fn anatomical_host_proxy_measures_two_real_foot_shapes_without_replacing_markers
             }
             if let Some(prior) = &previous_counts { assert_eq!(&counts,prior); }
             previous_counts = Some(counts);
-            let gates = gb_tools::gates::check_some(&b.glb,&r,&b.report["validation"],None,&["ground"]).unwrap();
-            let ground = &gates["gates"][1];
-            assert_eq!(ground["pass"],false);
-            assert_eq!(ground["detail"]["clips"]["idle"][&key]["pass"],true);
-            assert_eq!(ground["detail"]["clips"]["sink"][&key]["pass"],false);
-            for row in ground["detail"]["wholeMeshGround"]["clips"].as_array().unwrap() {
+            let glb=gb_render::scene::GlbAsset::load(&b.glb).unwrap();
+            let ground=gb_tools::support_measurements::measure(&glb,Some(&r),None).unwrap();
+            let (lo,hi)=glb.scene(0,None,0.,false).unwrap().bounds();
+            let limit=0.01*(hi[1]-lo[1]).max(0.5*(hi[0]-lo[0]).max(hi[2]-lo[2])).max(1e-6);
+            let idle=&ground["clips"]["idle"][&key];
+            let sink=&ground["clips"]["sink"][&key];
+            assert!(idle["slide"].as_f64().unwrap()<=limit && idle["sink"].as_f64().unwrap()<=limit,"{idle}");
+            assert!(sink["slide"].as_f64().is_some_and(|v|v>limit) || sink["sink"].as_f64().is_some_and(|v|v>limit),"{sink}");
+            let floor=gb_tools::floor_measurements::measure(&glb,None).unwrap();
+            for row in floor["clips"].as_array().unwrap() {
                 match row["clip"].as_str().unwrap() {
-                    "idle" => assert_eq!(row["pass"],true),
-                    "sink" => {
-                        assert_eq!(row["pass"],false);
-                        assert!(row["thirdDepthM"].as_f64().unwrap()>0.04);
-                    }
+                    "idle" => assert!(row["thirdDepthM"].as_f64().unwrap()<=0.003,"{row}"),
+                    "sink" => assert!(row["thirdDepthM"].as_f64().unwrap()>0.04,"{row}"),
                     _ => {}
                 }
             }

@@ -2,7 +2,7 @@
 mod common;
 #[path = "common/bodies.rs"]
 mod bodies;
-use common::{cli, scratch, write_json};
+use common::{scratch, write_json};
 use serde_json::{json, Value};
 
 #[test]

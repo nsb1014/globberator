@@ -202,7 +202,7 @@ pub fn handle(msg: &Value) -> Option<Value> {
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "globberator", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "Neutral-clay creature builder for game assets. Call find with what you want or what looks wrong to get the tool for it, help for what an action takes, and guide with topic start for the loop. In short: new -> try (look at the sheet, edit, repeat until nothing you can improve matters to the brief) -> keep (saves the exact export without checks) -> deliver the file keep exported. Choose check --only NAME or keep --check NAME,... if a diagnosis would help; deliver reports what was and was not tested. Checks find broken files; they do not show that the creature fits the brief or looks good.",
+            "instructions": "Globberator tools for modeling, rigging and animation. Use find for discovering a tool, help for command arguments, and describe with field for exact recipe facts. The skills tool lists optional guidance by name and description; read only a relevant skill if useful. Guide pages remain available. Keep saves the exact export without checks; deliver reports what was and was not tested. Optional checks are explicit, not a substitute for reviewing the actual asset against the brief.",
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),

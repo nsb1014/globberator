@@ -6,10 +6,12 @@ directory to PATH. From the extracted directory you can also substitute
 
 ## Build a creature
 
-Start with `globberator guide start`. When you need a tool, say what you want or
-what looks wrong: `globberator find "feet slide"`. `globberator help COMMAND` says
-what one command takes, and `globberator guide` lists a page for each task. Work
-in a writable project directory.
+Use `globberator find "feet slide"` to discover a tool, `globberator help COMMAND`
+for command arguments, and `globberator describe --field PATH` for exact recipe
+facts. `globberator skills` lists five optional skills by name and description;
+`globberator skills NAME` reads one. Skill hosts can register the same folders in
+`plugins/globberator/skills`. Guide pages remain available with `globberator guide`.
+Work in a writable project directory.
 
 ```sh
 globberator new --template blank --out base.json
@@ -70,7 +72,7 @@ the launch arguments. Repeat `--read-root` for more read-only folders, or set
 Without an explicit project, the server uses its startup folder. Codex and
 VS Code can set that working folder in their MCP configurations. If startup
 is in a home folder or one of its ancestors, including a filesystem/drive
-root, file tools require an explicit project. Guide and find still work.
+root, file tools require an explicit project. Help, skills, guide and find still work.
 An invalid explicitly configured folder stops the server with an explanation.
 
 The server checks paths in files as well as tool arguments. This helps prevent

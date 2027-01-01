@@ -15,6 +15,19 @@ cd "$WORK/a project"
 
 app guide start > guide.json
 grep -q "Build a creature" guide.json
+app skills > skills.json
+app skills globberator-animate > skill.json
+python3 - "$PKG" <<'SKILL'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1]).resolve() / "plugins/globberator/skills"
+entries = json.load(open("skills.json"))["skills"]
+assert {s["name"] for s in entries} == {"globberator-shape", "globberator-rig", "globberator-animate", "globberator-match-reference", "globberator-review-fix"}
+for s in entries:
+    assert "content" not in s and s["description"]
+    assert pathlib.Path(s["path"]).resolve() == root / s["name"] / "SKILL.md"
+one = json.load(open("skill.json"))["skill"]
+assert one["content"] == (root / "globberator-animate/SKILL.md").read_text()
+SKILL
 app new --template blank --name Control --out base.json > /dev/null
 cat > ops.json <<'J'
 [

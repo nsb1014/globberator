@@ -1378,6 +1378,11 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let (w, h) = a.size((960, 540))?;
             render_video(&src, Path::new(out), &clips, a.get("view").unwrap_or("side"), a.num("seconds")?.unwrap_or(3.0), a.num("fps")?.unwrap_or(30.0), w, h, !a.flag("no-label"))
         }
+        "skills" => match a.pos.as_slice() {
+            [] => crate::skills::lookup(None),
+            [name] => crate::skills::lookup(Some(name.as_str())),
+            _ => bail!("skills takes no name or exactly one listed name"),
+        },
         "guide" => Ok(json!({"guide": crate::guide::guide(Some(&rest.join(" ")))?})),
         "help" => Ok(json!({"help": crate::actions::help(&a.pos.iter().flat_map(|p| p.split_whitespace()).collect::<Vec<_>>())?})),
         "find" => crate::actions::find(&a.pos.join(" "), a.num("most")?.map_or(5, |n| n as usize), a.get("kind"), a.get("reads")),

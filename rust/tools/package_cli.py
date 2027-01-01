@@ -94,6 +94,19 @@ def main() -> None:
             copy_regular(rust_root / src_rel, root / dst_rel, rust_root)
             expected_members.add(dst_rel)
 
+        # Portable skills and optional plugin metadata are the same canonical
+        # files as in the source tree, never a recursive directory copy.
+        plugin = Path("plugins/globberator")
+        skill_members = [plugin / ".claude-plugin/plugin.json"] + [
+            plugin / "skills" / skill / "SKILL.md" for skill in (
+                "globberator-shape", "globberator-rig", "globberator-animate",
+                "globberator-match-reference", "globberator-review-fix",
+            )
+        ]
+        for rel in skill_members:
+            copy_regular(rust_root.parent / rel, root / rel, rust_root.parent)
+            expected_members.add(rel.as_posix())
+
         for package in packages:
             if package["source"]:
                 pkg_dir = Path(package["manifest_path"]).parent

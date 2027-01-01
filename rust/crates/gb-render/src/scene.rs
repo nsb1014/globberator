@@ -479,7 +479,39 @@ impl GlbAsset {
         Ok(Scene { meshes, joints })
     }
 
-    fn native_render(&self) -> bool {
+    /// Identity of each primitive in exactly the order `render_scene` produces.
+    /// Native detail levels are gathered first; foreign files use only the
+    /// selected scene. Multiple primitives may share a node; unnamed or
+    /// duplicate node names are identified by their unambiguous node index.
+    pub fn review_mesh_parts(&self, lod: usize) -> Result<Vec<(usize, usize, String)>> {
+        let nodes = if self.native_render() {
+            vec![self.mesh_nodes().get(lod).map(|n| n.0).with_context(|| format!("no LOD {lod}"))?]
+        } else {
+            anyhow::ensure!(lod == 0, "external GLB review draws the selected scene, not separate LODs; use --lod 0");
+            self.foreign_render_nodes()?.0
+        };
+        let j = &self.glb.json;
+        let mut names = BTreeMap::new();
+        for &node in &nodes {
+            if let Some(name) = j["nodes"][node]["name"].as_str().filter(|n| !n.is_empty()) {
+                *names.entry(name).or_insert(0usize) += 1;
+            }
+        }
+        let mut parts = Vec::new();
+        for node in nodes {
+            let label = j["nodes"][node]["name"].as_str().filter(|n| !n.is_empty() && !n.starts_with("node:") && names.get(n) == Some(&1usize))
+                .map(str::to_owned).unwrap_or_else(|| format!("node:{node}"));
+            // The node evaluator has exactly one RenderMesh per primitive,
+            // even when it splits corners for missing flat normals.
+            let mesh = j["nodes"][node]["mesh"].as_u64().context("review mesh index")? as usize;
+            let prims = j["meshes"][mesh]["primitives"].as_array().context("review mesh primitives")?;
+            parts.extend((0..prims.len()).map(|primitive| (node, primitive, label.clone())));
+        }
+        Ok(parts)
+    }
+
+    /// Native exports select one detail level; an external file selects a scene.
+    pub fn native_render(&self) -> bool {
         let j = &self.glb.json;
         j["asset"]["generator"] == "globberator" ||
             j["scenes"].as_array().into_iter().flatten().any(|s| s["extras"]["globberator"].is_object()) ||
@@ -887,6 +919,12 @@ mod geometry_tests {
             animations:vec![Animation{name:"act".into(),tracks:vec![Track{joint:0,times:vec![0.,1.],channel:Channel::Translation(vec![[0.;3],[0.2,0.3,0.4]])}],
                 extras:None,weights:Some((vec![0.,1.],vec![0.,1.]))}],scene_extras:None}.to_glb().unwrap();
         let g=GlbAsset::load(&bytes).unwrap();
+        let identities=g.review_mesh_parts(0).unwrap();
+        assert!(g.native_render());
+        assert_eq!(identities.len(),g.render_scene(0,None,0.,false).unwrap().meshes.len());
+        assert_eq!(identities[0].0,g.mesh_nodes()[0].0);
+        assert_eq!(identities[0].1,0);
+        assert!(g.review_mesh_parts(1).is_err());
         for (clip,t) in [(None,0.),(Some("act"),0.),(Some("act"),0.375),(Some("act"),1.)] {
             let normal=g.scene(0,clip,t,false).unwrap();
             let geometry=g.geometry_scene(0,clip,t).unwrap();

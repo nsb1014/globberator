@@ -30,6 +30,34 @@ fn cargo_artifact_and_installed_copy_use_their_own_validator_configuration() {
     }
     assert_eq!(original["errors"], 0, "{original}");
 
+    // The standalone diagnostic returns a structured report on success and
+    // on invalid files or missing explicitly required clips; its process
+    // status distinguishes those outcomes, not artistic quality.
+    let glb = fs::read_dir(project.join("original")).unwrap()
+        .filter_map(Result::ok).map(|e|e.path())
+        .find(|p|p.extension().and_then(|e|e.to_str())==Some("glb")).unwrap();
+    let inspect = |file: &Path, clip: Option<&str>| {
+        let mut cmd = Command::new(exe);
+        cmd.current_dir(project).env_remove("GLOBBERATOR_TOOLS").arg("validate").arg("--glb").arg(file);
+        if let Some(clip) = clip { cmd.args(["--clips", clip]); }
+        let r = cmd.output().unwrap();
+        let report: Value = serde_json::from_slice(&r.stdout).unwrap_or_else(|e|
+            panic!("{e}: stdout={}; stderr={}", String::from_utf8_lossy(&r.stdout), String::from_utf8_lossy(&r.stderr)));
+        (r.status.success(), report, String::from_utf8_lossy(&r.stderr).into_owned())
+    };
+    let (ok, v, err) = inspect(&glb, None);
+    assert!(ok && v["valid"]==true && v["requiredClipsReadable"]==true, "{v} {err}");
+    let (ok, v, err) = inspect(&glb, Some("__missing_named_clip__"));
+    assert!(!ok && v["valid"]==true && v["requiredClipsReadable"]==false, "{v} {err}");
+    assert_eq!(v["missingRequiredClips"], serde_json::json!(["__missing_named_clip__"]));
+    let malformed = project.join("malformed.glb");
+    fs::write(&malformed, b"not a GLB").unwrap();
+    let (ok, v, err) = inspect(&malformed, None);
+    assert!(!ok && v["valid"]==false, "{v} {err}");
+    assert!(v["validation"]["messages"].as_array().unwrap().iter()
+        .any(|m|m.as_str().is_some_and(|m|m.contains("not a GLB file"))), "{v}");
+    assert!(!err.contains("Node.js") && !v.to_string().contains("Node.js"), "{v} {err}");
+
     let installed = project.join("installed").join(exe.file_name().unwrap());
     fs::create_dir(installed.parent().unwrap()).unwrap();
     fs::copy(exe, &installed).unwrap();

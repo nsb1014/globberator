@@ -25,7 +25,7 @@ const NEEDS_RECIPE: [(&str, &str); 7] = [
 
 /// Refuse what the reader would get wrong, and any reference to something the
 /// file does not hold, before anything is measured.
-fn readable(g: &Glb) -> Result<()> {
+pub(crate) fn readable(g: &Glb) -> Result<()> {
     let doc = &g.json;
     if let Some(x) = list(doc, "extensionsRequired").iter().filter_map(Value::as_str).find(|x| !harmless(x)) {
         bail!("the file needs {x}, which the checks cannot read; export it without compression or extensions");
@@ -55,7 +55,7 @@ fn readable(g: &Glb) -> Result<()> {
 }
 
 /// Why a clip cannot be played by the checks, if it cannot.
-fn unplayable(doc: &Value, clip: &Value) -> Option<String> {
+pub(crate) fn unplayable(doc: &Value, clip: &Value) -> Option<String> {
     let (accessors, samplers) = (list(doc, "accessors"), list(clip, "samplers"));
     if list(clip, "channels").is_empty() { return Some("it moves nothing".into()); }
     for c in list(clip, "channels") {

@@ -290,9 +290,8 @@ fn export(dir: &Path) -> Result<Value> {
     let built=write_build(&recipe,&opts,&dir.join("export"),None,false,false)?;
     let glb=Path::new(built["glb"].as_str().context("build names no GLB")?);
     let report=read(Path::new(built["report"].as_str().unwrap()))?;
-    let data=gb_core::asset_io::read(glb,gb_core::asset_io::GLB_BYTES)?;
-    let validity=crate::gates::check_some(&data,&recipe,&report["validation"],None,&[])?;
-    ensure!(validity["pass"]==true,"invalid exported GLB: {}",validity["gates"]);
+    // write_build already validated the native export before writing it.
+    crate::validate::ensure_valid(&report["validation"])?;
     let src=Source::from_glb(glb,0)?;
     let ra=RenderArgs{width:800,height:533,..Default::default()};
     let tiles=["side","front","three_quarter","top"].iter().map(|v|Ok((v.to_string(),render_one(&src,v,None,0.,&ra)?))).collect::<Result<Vec<_>>>()?;

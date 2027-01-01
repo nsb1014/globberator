@@ -92,13 +92,7 @@ struct Hit {
 fn hits(rest: &[Rest], pos: &[f32], idx: &[u32], compression: f64, stretch: f64) -> [Vec<Hit>; 2] {
     let mut found = [vec![], vec![]];
     for r in rest {
-        let [a, b, c] = triangle(idx, r.face).map(|v| point(pos, v));
-        let (u, v) = (sub(b, a), sub(c, a));
-        // Eigenvalues of G_rest^-1 G_posed are squared principal stretches.
-        // Their product equals the squared posed/rest area ratio.
-        let n = cross(u, v);
-        let det = dot(n, n) * r.det_inv;
-        let trace = r.inv[0] * dot(u, u) + r.inv[1] * dot(u, v) + r.inv[2] * dot(v, v);
+        let (det, trace) = posed_gram(r, pos, idx);
         let hit = |ratio| Hit {
             face: r.face,
             area: r.area,
@@ -115,6 +109,153 @@ fn hits(rest: &[Rest], pos: &[f32], idx: &[u32], compression: f64, stretch: f64)
         }
     }
     found
+}
+
+
+/// Determinant and trace of G_rest^-1 G_posed. Its eigenvalues are
+/// the squared principal length ratios; the determinant is the square
+/// of the posed/rest area ratio. Shared by the legacy patch detector
+/// and the per-face picture.
+fn posed_gram(r: &Rest, pos: &[f32], idx: &[u32]) -> (f64, f64) {
+    let [a, b, c] = triangle(idx, r.face).map(|v| point(pos, v));
+    let (u, v) = (sub(b, a), sub(c, a));
+    let n = cross(u, v);
+    let det = dot(n, n) * r.det_inv;
+    let trace = r.inv[0] * dot(u, u) + r.inv[1] * dot(u, v) + r.inv[2] * dot(v, v);
+    (det, trace)
+}
+
+/// Smallest and largest *directional* length ratios, not just area.
+/// Use the determinant for the smaller eigenvalue rather than subtract
+/// two almost equal values. Rank loss (including a collapsed triangle)
+/// is a measured zero, distinct from a degenerate rest face.
+fn principal_ratios(r: &Rest, pos: &[f32], idx: &[u32]) -> Option<(f64, f64)> {
+    let (det, trace) = posed_gram(r, pos, idx);
+    if !det.is_finite() || !trace.is_finite() || det < 0. || trace < 0. {
+        return None;
+    }
+    if trace == 0. {
+        return (det == 0.).then_some((0., 0.));
+    }
+    // Scale first to avoid squaring an unnecessarily large trace.
+    let largest = 0.5 * trace * (1. + (1. - 4. * (det / trace / trace)).max(0.).sqrt());
+    if !largest.is_finite() || largest <= 0. {
+        return None;
+    }
+    let smallest = (det / largest).min(largest);
+    let (lo, hi) = (smallest.sqrt(), largest.sqrt());
+    (lo.is_finite() && hi.is_finite()).then_some((lo, hi))
+}
+
+/// A prepared rest scene is reused for every sampled moment. Faces remain in
+/// the selected render scene's own index order, including GLB LOD primitives.
+pub(crate) struct ShowRest {
+    faces: Vec<Vec<Rest>>,
+}
+
+const DISPLAY_RATIO_FLOOR: f64 = 1.0 / 4_294_967_296.0;
+
+fn check_mesh(mesh: &gb_render::RenderMesh) -> anyhow::Result<()> {
+    anyhow::ensure!(mesh.positions.len() % 3 == 0 && mesh.indices.len() % 3 == 0,
+        "stretch picture needs indexed triangle meshes");
+    anyhow::ensure!(mesh.indices.iter().all(|&i| (i as usize) < mesh.positions.len() / 3),
+        "stretch picture mesh index outside positions");
+    Ok(())
+}
+
+impl ShowRest {
+    pub(crate) fn new(rest: &gb_render::Scene) -> anyhow::Result<Self> {
+        let mut faces = Vec::with_capacity(rest.meshes.len());
+        for mesh in &rest.meshes {
+            check_mesh(mesh)?;
+            // The legacy rest sliver exclusion is retained; non-finite
+            // Gram data is unmeasured as well, not a neutral strain value.
+            let mut f = rest_faces(&mesh.positions, &mesh.indices);
+            f.retain(|r| r.area.is_finite() && r.area > 0.
+                && r.det_inv.is_finite() && r.inv.iter().all(|v| v.is_finite()));
+            faces.push(f);
+        }
+        Ok(Self { faces })
+    }
+
+    pub(crate) fn measure(&self, rest: &gb_render::Scene, posed: &gb_render::Scene)
+        -> anyhow::Result<crate::show::Measurement>
+    {
+        anyhow::ensure!(self.faces.len() == rest.meshes.len(), "stretch rest scene changed");
+        // Index order is stable for two renders of the same Source+LOD.
+        // A mesh count mismatch makes all correspondence ambiguous.
+        let same_count = rest.meshes.len() == posed.meshes.len();
+        let mut values = Vec::with_capacity(posed.meshes.len());
+        let (mut measured, mut total, mut skipped_rest, mut skipped_pose) = (0usize, 0usize, 0usize, 0usize);
+        let (mut floor_faces, mut zero_faces, mut clamped_faces) = (0usize, 0usize, 0usize);
+        let mut lo_all: Option<f64> = None;
+        let mut hi_all: Option<f64> = None;
+        let mut peak: Option<(usize, usize)> = None;
+        let mut peak_ratios = None;
+        let mut priority = 0_f64;
+        let mut mismatched = vec![];
+        for (mi, mesh) in posed.meshes.iter().enumerate() {
+            check_mesh(mesh)?;
+            let n = mesh.indices.len() / 3;
+            total += n;
+            let mut row = vec![None; n];
+            if same_count && rest.meshes[mi].indices == mesh.indices
+                && rest.meshes[mi].positions.len() == mesh.positions.len()
+            {
+                let faces = &self.faces[mi];
+                skipped_rest += n - faces.len();
+                for r in faces {
+                    let Some((lo, hi)) = principal_ratios(r, &mesh.positions, &mesh.indices) else {
+                        skipped_pose += 1;
+                        continue;
+                    };
+                    measured += 1;
+                    lo_all = Some(lo_all.map_or(lo, |v| v.min(lo)));
+                    hi_all = Some(hi_all.map_or(hi, |v| v.max(hi)));
+                    zero_faces += (lo == 0.) as usize;
+                    floor_faces += (lo < DISPLAY_RATIO_FLOOR) as usize;
+                    let a = lo.log2();
+                    let b = hi.log2();
+                    // Reciprocal length ratios have equal and opposite
+                    // color values. An area-preserving 2x/0.5x deformation
+                    // therefore remains visible. Keep both raw extrema in
+                    // the reply, even when only one color fits the face.
+                    let actual = if b.abs() >= a.abs() { b } else { a };
+                    // Zero compression has infinite log magnitude. It
+                    // outranks a finite change, but the picture saturates
+                    // below the reported ratio floor and stays finite.
+                    let value = actual.max(DISPLAY_RATIO_FLOOR.log2());
+                    clamped_faces += (actual < value) as usize;
+                    let score = if actual.is_finite() { actual.abs() } else { f64::MAX };
+                    row[r.face] = Some(value);
+                    if score > priority {
+                        priority = score;
+                        peak = Some((mi, r.face));
+                        peak_ratios = Some((lo, hi, value));
+                    }
+                }
+            } else {
+                mismatched.push(mi);
+            }
+            values.push(row);
+        }
+        let summary = json!({
+            "metric":"log2 of the principal length ratio farthest from one",
+            "minimumPrincipalRatio":lo_all,"maximumPrincipalRatio":hi_all,
+            "measuredFaces":measured,"totalFaces":total,"unmeasuredFaces":total-measured,
+            "unmeasuredRestSliverOrGramFaces":skipped_rest,
+            "unmeasuredPosedGramFaces":skipped_pose,
+            "meshCountMismatch":!same_count,"unmatchedMeshIndices":mismatched,
+            "zeroPrincipalRatioFaces":zero_faces,
+            "displayRatioFloor":DISPLAY_RATIO_FLOOR,
+            "facesBelowDisplayRatioFloor":floor_faces,
+            "displayClampedFaces":clamped_faces,
+            "peakRatios":peak_ratios.map(|(lo,hi,value)|json!({
+                "minimumPrincipalRatio":lo,"maximumPrincipalRatio":hi,"log2Ratio":value
+            }))
+        });
+        Ok(crate::show::Measurement { values, priority, peak, summary, units:"log2 ratio".into(), cover:None })
+    }
 }
 
 struct Peak {
@@ -332,6 +473,72 @@ mod tests {
         let [compressed, stretched] = hits(&rest, &posed, &idx, COMPRESSION, STRETCH);
         assert!(compressed.is_empty());
         assert!((stretched[0].ratio - 2.).abs() < 1e-6);
+    }
+
+
+    fn scene(pos: &[f32], idx: &[u32]) -> gb_render::Scene {
+        gb_render::Scene { meshes: vec![gb_render::RenderMesh {
+            positions: pos.to_vec(), indices: idx.to_vec(), ..Default::default()
+        }], joints: vec![] }
+    }
+
+    #[test]
+    fn picture_measures_both_principal_ratios_and_reuses_rest() {
+        let idx = [0, 1, 2];
+        let r = scene(&[0., 0., 0., 1., 0., 0., 1., 1., 0.], &idx);
+        let rest = ShowRest::new(&r).unwrap();
+        let rigid = scene(&[3., 2., 0., 3., 2., 1., 3., 3., 1.], &idx);
+        let measured = rest.measure(&r, &rigid).unwrap();
+        assert!(measured.values[0][0].unwrap().abs() < 1e-9);
+        assert_eq!(measured.summary["measuredFaces"], 1);
+        assert_eq!(measured.summary["unmeasuredFaces"], 0);
+        let stretch = scene(&[0., 0., 0., 2., 0., 0., 2., 0.5, 0.], &idx);
+        let measured = rest.measure(&r, &stretch).unwrap();
+        assert!((measured.values[0][0].unwrap().abs() - 1.).abs() < 1e-9);
+        assert_eq!(measured.peak, Some((0, 0)));
+        assert!((measured.summary["minimumPrincipalRatio"].as_f64().unwrap() - 0.5).abs() < 1e-9);
+        assert!((measured.summary["maximumPrincipalRatio"].as_f64().unwrap() - 2.).abs() < 1e-9);
+        // Uniform compression is not an area ratio (0.25) or an
+        // expansion. The chosen ratio is 0.5 and its log2 is -1.
+        let compression = scene(&[0., 0., 0., 0.5, 0., 0., 0.5, 0.5, 0.], &idx);
+        let measured = rest.measure(&r, &compression).unwrap();
+        assert!((measured.values[0][0].unwrap() + 1.).abs() < 1e-9);
+        assert!((measured.summary["minimumPrincipalRatio"].as_f64().unwrap() - 0.5).abs() < 1e-9);
+        assert!((measured.summary["maximumPrincipalRatio"].as_f64().unwrap() - 0.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn picture_distinguishes_rank_loss_from_unmeasured_faces() {
+        // First rest triangle is usable. Second is collinear; third is
+        // a rest sliver (same exclusion as the legacy detector).
+        let idx = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+        let rest_positions = [
+            0.,0.,0., 1.,0.,0., 0.,1.,0.,
+            2.,0.,0., 3.,0.,0., 4.,0.,0.,
+            5.,0.,0., 6.,0.,0., 6.,0.001,0.
+        ];
+        let r = scene(&rest_positions, &idx);
+        let mut pos = rest_positions;
+        // Rank one posed triangle: precisely collapsed in one direction.
+        pos[6..9].copy_from_slice(&[0.5, 0., 0.]);
+        let p = scene(&pos, &idx);
+        let rest = ShowRest::new(&r).unwrap();
+        let measured = rest.measure(&r, &p).unwrap();
+        assert_eq!(measured.values[0], vec![Some(-32.), None, None]);
+        assert_eq!(measured.summary["measuredFaces"], 1);
+        assert_eq!(measured.summary["unmeasuredRestSliverOrGramFaces"], 2);
+        assert_eq!(measured.summary["minimumPrincipalRatio"], 0.);
+        assert_eq!(measured.summary["zeroPrincipalRatioFaces"], 1);
+        assert_eq!(measured.summary["facesBelowDisplayRatioFloor"], 1);
+        assert_eq!(measured.peak, Some((0, 0)));
+
+        let mismatch = scene(&pos, &[0, 2, 1, 3, 4, 5, 6, 7, 8]);
+        let measured = rest.measure(&r, &mismatch).unwrap();
+        assert_eq!(measured.values[0], vec![None, None, None]);
+        assert_eq!(measured.summary["unmatchedMeshIndices"], json!([0]));
+        assert_eq!(measured.summary["unmeasuredFaces"], 3);
+        assert!(measured.summary["minimumPrincipalRatio"].is_null());
+        assert_eq!(measured.peak, None);
     }
 
     #[test]

@@ -50,6 +50,44 @@ impl Args {
     }
 }
 
+/// Parse the opt-in visual measurement options before opening any source.
+pub(crate) fn show_args(command: &str, a: &Args) -> Result<Option<crate::show::ShowArgs>> {
+    let Some(mode) = a.get("show") else {
+        need(a.get("time").is_none() && a.get("between").is_none(), "--time and --between require --show")?;
+        return Ok(None);
+    };
+    for name in ["show", "time", "between", "clip"] {
+        need(a.kv.get(name).is_none_or(|v| v.len() <= 1), &format!("{command}: --{name} can be specified only once"))?;
+    }
+    need(a.get("clip").is_none_or(|c| !c.is_empty()), "--clip needs a nonempty name")?;
+    need(["stretch", "overlap", "floor", "pieces"].contains(&mode), "--show must be stretch, overlap, floor or pieces")?;
+    let time = a.num("time")?;
+    if let Some(t) = time {
+        need(t.is_finite() && t >= 0.0, "--time must be a finite nonnegative number of seconds")?;
+        need(a.get("clip").is_some_and(|c| !c.is_empty()), "--time requires --clip NAME")?;
+    }
+    let between = a.get("between").map(|s| -> Result<[String;2]> {
+        need(mode == "overlap", "--between is only for --show overlap")?;
+        let mut names = s.split(',').map(str::trim);
+        let x = names.next().unwrap_or("");
+        let y = names.next().unwrap_or("");
+        need(!x.is_empty() && !y.is_empty() && x != y && names.next().is_none(), "--between needs two distinct names, A,B")?;
+        Ok([x.to_owned(), y.to_owned()])
+    }).transpose()?;
+    need(a.get("frames").is_none(), "--show draws one selected time or the worst sampled time, not --frames")?;
+    if command == "try" {
+        need(a.get("paths").is_none() && a.get("hold-still").is_none(), "--show cannot be combined with --paths or --hold-still")?;
+        need(!a.flag("compare") && a.get("against").is_none() && !a.flag("clock"),
+            "--show cannot be combined with --compare, --against or --clock; use the same explicit --time in separate views")?;
+    } else if command == "render" {
+        need(a.get("bone").is_none() && !a.flag("wire"), "--show is a distinct view mode; omit --bone and --wire")?;
+        need(a.get("glb").is_none() || a.pos.is_empty(), "--show takes a recipe or --glb, not both")?;
+        need(a.get("lod").is_none() || a.get("glb").is_some(), "--show --lod requires --glb")?;
+        need(a.get("voxel").is_none() || a.get("glb").is_none(), "--voxel is for a recipe preview, not --glb")?;
+    }
+    Ok(Some(crate::show::ShowArgs { mode: mode.to_owned(), time, between }))
+}
+
 fn need(cond: bool, msg: &str) -> Result<()> { if cond { Ok(()) } else { bail!("{msg}") } }
 fn read_json(p: &str) -> Result<Value> { Ok(serde_json::from_str(&gb_core::file_access::read_to_string(p).with_context(|| p.to_string())?).with_context(|| format!("{p} is not valid JSON"))?) }
 /// An OPS.json: a list, or `{"ops": [...]}`.
@@ -124,6 +162,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
             "Choose a shorter portable --name without path separators, trailing dots/spaces or reserved file names, or omit --name").into());
     }
     let res = crate::build_asset(recipe, opts)?;
+    crate::validate::ensure_valid(&res.report["validation"])?;
     gb_core::file_access::create_dir_all(out)?;
     let glb_path = out.join(format!("{base}.glb"));
     gb_core::file_access::write(&glb_path, &res.glb)?;
@@ -1302,6 +1341,17 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if result.is_ok() { if let Some(scratch) = scratch { scratch.persist(); } }
             result
         }
+        "validate" => {
+            need(a.pos.is_empty(), "validate needs --glb FILE [--clips NAMES]")?;
+            need(a.all("glb").len() == 1 && a.all("clips").len() <= 1, "validate takes one --glb and at most one --clips list")?;
+            let path = Path::new(a.get("glb").context("validate needs --glb FILE")?);
+            let clips = a.get("clips").map(|s| -> Result<Vec<String>> {
+                let clips: Vec<_> = s.split(',').map(str::trim).map(String::from).collect();
+                need(clips.iter().all(|c| !c.is_empty()), "--clips needs nonempty comma-separated names")?;
+                Ok(clips)
+            }).transpose()?.unwrap_or_default();
+            crate::validate::validate_file(path, &clips)
+        }
         "keep" => {
             if a.pos.is_empty() { if let Some(dir) = a.get("check") { crate::keep::check(Path::new(dir))?; return Ok(Value::Null); } }
             need(a.pos.len() == 1, "keep needs RECIPE.json")?;
@@ -1315,8 +1365,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
             need((1..=2).contains(&a.pos.len()), "try needs RECIPE.json [OPS.json]")?;
             let path = Path::new(&a.pos[0]);
             let (width, height) = a.size((600, 400))?;
-            let mut t = crate::try_edit::TryArgs { clip: a.get("clip").map(String::from), width, height, voxel: a.num("voxel")?, ..Default::default() };
+            let mut t = crate::try_edit::TryArgs { clip: a.get("clip").map(String::from), width, height, voxel: a.num("voxel")?, show: show_args("try", &a)?, ..Default::default() };
             if let Some(v) = a.list("views") { need(!v.is_empty(), "--views needs at least one view")?; t.views = v; }
+            else if t.show.is_some() { t.views.clear(); }
             if let Some(f) = a.frame_count()? { t.frames = f; }
             if let Some(p) = a.list("paths") { need(!p.is_empty() && t.clip.is_some(), "--paths needs --clip and at least one limb, part or bone")?; t.paths = p; if a.get("frames").is_none() { t.frames = 6; } }
             t.hold_still = a.get("hold-still").map(String::from);
@@ -1361,13 +1412,20 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let out = a.get("out").ok_or_else(|| anyhow!("render needs --out DIR"))?;
             let (w, h) = a.size((1200, 800))?;
             let mut ra = RenderArgs { width: w, height: h, clip: a.get("clip").map(String::from), heat_bone: a.get("bone").map(String::from), wire: a.flag("wire"), ..Default::default() };
-            if let Some(v) = a.list("views") { ra.views = v; }
+            let show = show_args("render", &a)?;
+            if let Some(v) = a.list("views") {
+                if show.is_some() { need(!v.is_empty(), "--views needs at least one view")?; }
+                ra.views = v;
+            } else if show.is_some() { ra.views.clear(); }
             if let Some(f) = a.frame_count()? { ra.frames = f; }
-            ra.validate_pictures()?;
+            if show.is_none() { ra.validate_pictures()?; }
             let src = source(&a, a.get("clip").is_some())?;
             need(a.get("scene-recipe").is_none()||src.has_scene(a.get("clip")),"--scene-recipe requires --clip naming a scene in that recipe")?;
             let prefix = a.get("lod").map(|l| format!("lod{l}_")).unwrap_or_default();
-            render_views(&src, Path::new(out), &ra, &prefix)
+            match &show {
+                Some(show) => crate::show::render_views(&src, Path::new(out), &ra, &prefix, show),
+                None => render_views(&src, Path::new(out), &ra, &prefix),
+            }
         }
         "sculpt" => {
             need(a.pos.len() == 2 && ["list", "preview"].contains(&a.pos[0].as_str()), "sculpt needs list|preview RECIPE.json")?;

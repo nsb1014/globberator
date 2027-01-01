@@ -312,7 +312,9 @@ fn result_help(command: &str) -> Option<String> {
 fn technical_help(command: &str) -> &'static str {
     match command {
         "try" => "Coarse preview uses twice the base voxel size. Comparison views use a shared camera; one-shot clips include the endpoint, loops omit a duplicate end frame. Paths follow bones, not skin (up to six names; dots every 1/30 s). An ordinary coarse try may retry at normal resolution if independent clay is empty; explicit --fine or --voxel does not retry. --watch reuses geometry on motion-only saves. Image/contact sheet limit: 50,331,648 pixels.",
-        "render" | "video" => "Picture limit: 50,331,648 pixels per image/frame (render contact sheet also bounded).",
+        "render" => "--show measures the selected recipe preview or actual GLB detail level, not all levels. With --clip and no --time it selects a worst sampled moment, not a continuous guarantee. --show is not combined with --frames, --bone or --wire. Picture limit: 50,331,648 pixels per image (contact sheet also bounded).",
+        "video" => "Picture limit: 50,331,648 pixels per image/frame.",
+        "validate" => "Inspects an existing file without writing. Structural validation includes format, decoded accessors, finite values, indices and weights. Native drawing/playback support is separately reported. --clips lists explicitly required clip names; no clip requirement is inferred. An invalid file or an unreadable required clip returns a failure status with the report.",
         "lod review" => "Difference images mark absent silhouette red, excess blue and shared gray. Up to eight levels and eight times, distinct side/front/top views, 128–1200 pixels per axis. No automatic cross-file alignment; named joint transforms provide authored pose alignment.",
         "anatomy validate" => "Measures grounded dense rest geometry in recipe units, before export scale. Legacy ratios use trunk Z span; null or ambiguous evidence is not zero. Limb spans use measured joint heads/lengths without tips or girdles.",
         "rig optimize" => "Volume normalized by smaller side joint volume; folds are reversed-normal area fraction; stretch is area-weighted RMS relative edge length.",
@@ -443,6 +445,7 @@ pub fn accept(argv: &[String]) -> Result<()> {
     known_args(action, &a)?;
     typed_args(action, taken, &a)?;
     field_mode(action, &a)?;
+    if matches!(action.name, "try" | "render") { crate::cmd::show_args(action.name, &a)?; }
     needs(action, taken, &a)
 }
 
@@ -642,6 +645,7 @@ pub fn to_argv(tool: &str, args: &Value) -> Result<Vec<String>> {
     let read = Args::parse(&argv[1..]);
     if read.flags != flags || read.kv.keys().any(|k| a.args().any(|x| x.name == k && !x.cli_only.is_empty()) || !given.contains_key(&under(k))) { bail!("{}: these arguments can't be told apart from options", a.name); }
     field_mode(a, &read)?;
+    if matches!(a.name, "try" | "render") { crate::cmd::show_args(a.name, &read)?; }
     Ok(argv)
 }
 
@@ -763,6 +767,56 @@ mod tests {
                 for s in code.split(by).skip(1) { let o = s.split('"').next().unwrap(); assert!(known.contains(o), "--{o} is read and in no row"); }
             }
         }
+    }
+
+    #[test]
+    fn show_and_validate_arguments_are_precise_in_cli_and_mcp() {
+        for run in ["try r --show stretch", "try r edit.json --show overlap --between A,B",
+            "render --glb g --out d --lod 2 --show pieces", "render r --out d --show floor --clip pose --time 0.25",
+            "validate --glb g", "validate --glb g --clips idle,walk"] {
+            accept(&argv(run)).unwrap_or_else(|e| panic!("{run}: {e}"));
+            let call = as_call(run).unwrap();
+            complete(call["tool"].as_str().unwrap(), &call["arguments"]).unwrap();
+            let actual = to_argv(call["tool"].as_str().unwrap(), &call["arguments"]).unwrap();
+            let (a,b) = (Args::parse(&actual), Args::parse(&argv(run)));
+            assert_eq!((a.pos, a.kv, a.flags), (b.pos, b.kv, b.flags), "{run}");
+        }
+        for (run, error) in [
+            ("try r --show invalid", "--show"),
+            ("try r --time 0.2", "--show"),
+            ("render r --out d --show floor --time 1", "--clip"),
+            ("render r --out d --show stretch --clip pose --time -1", "--time"),
+            ("try r --show overlap --between A", "--between"),
+            ("try r --show overlap --between A,A", "--between"),
+            ("try r --show overlap --between A,,B", "--between"),
+            ("try r --show pieces --between A,B", "--between"),
+            ("try r --show floor --frames 2", "--frames"),
+            ("try r --show floor --clip c --paths root", "--paths"),
+            ("try r --show floor --against b", "--against"),
+            ("render r --out d --show floor --bone root", "--bone"),
+            ("render r --out d --show floor --wire", "--wire"),
+            ("render r --out d --show floor --show pieces", "--show"),
+        ] {
+            assert!(accept(&argv(run)).unwrap_err().to_string().contains(error), "{run}");
+        }
+        for (name, args) in [("try", json!({"recipe":"r","show":"bad"})),
+            ("try", json!({"recipe":"r","time":1})),
+            ("try", json!({"recipe":"r","show":"pieces","compare":true})),
+            ("render", json!({"glb":"g","out":"d","show":"floor","between":"A,B"})),
+            ("render", json!({"glb":"g","out":"d","show":"stretch","clip":"c","time":-1})),
+            ("render", json!({"glb":"g","out":"d","show":"overlap","between":"A,B,C"}))] {
+            assert!(to_argv(name, &args).is_err(), "{args}");
+        }
+        let tools = tools();
+        for name in ["try","render"] {
+            let p = &tools.iter().find(|t|t["name"]==name).unwrap()["inputSchema"]["properties"];
+            assert_eq!(p["show"]["enum"], json!(["stretch","overlap","floor","pieces"]));
+            assert_eq!(p["time"]["type"], "number");
+            assert_eq!(p["between"]["type"], "string");
+            let help = help(&[name]).unwrap();
+            assert!(help.contains("--show") && help.contains("--time") && help.contains("--between"));
+        }
+        assert!(tools.iter().any(|t|t["name"]=="validate" && t["inputSchema"]["required"]==json!(["glb"])));
     }
 
     #[test]

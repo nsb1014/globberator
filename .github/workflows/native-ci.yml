@@ -1,0 +1,329 @@
+name: Native CI
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Exact 40-character commit SHA for a full workspace run
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: native-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  native:
+    # No fork code, secrets, pull_request_target, publishing or merging.
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      RUSTUP_TOOLCHAIN: '1.100.1'
+      CARGO_PROFILE_RELEASE_DEBUG: '0'
+      CARGO_INCREMENTAL: '0'
+      CARGO_TERM_COLOR: never
+      GLOBBERATOR_TOOLS: ${{ github.workspace }}/rust/tools
+      GB_THREE_DIR: ${{ github.workspace }}/rust/tools
+
+    steps:
+      - name: Select exact revision
+        id: revision
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          FULL_COMMIT: ${{ inputs.commit }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RUN_REF: ${{ github.ref }}
+        run: |
+          date +%s > "$RUNNER_TEMP/native-ci-start"
+          if [[ "$EVENT" == pull_request ]]; then
+            commit="$PR_HEAD"
+            base="$PR_BASE"
+            mode=focused
+            [[ "$base" =~ ^[0-9a-f]{40}$ ]] || { echo 'Invalid PR base SHA'; exit 1; }
+          else
+            [[ "$RUN_REF" == "refs/heads/$DEFAULT_BRANCH" ]] || { echo 'Dispatch the workflow from the default branch'; exit 1; }
+            commit="${FULL_COMMIT,,}"
+            base=
+            mode=full
+          fi
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo 'Provide an exact 40-character hexadecimal commit SHA'; exit 1; }
+          printf 'commit=%s\nbase=%s\nmode=%s\n' "$commit" "$base" "$mode" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout selected commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ steps.revision.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify identity
+        shell: bash
+        env:
+          EXPECTED_COMMIT: ${{ steps.revision.outputs.commit }}
+          MODE: ${{ steps.revision.outputs.mode }}
+        run: |
+          commit="$(git rev-parse HEAD)"
+          [[ "$commit" == "$EXPECTED_COMMIT" ]]
+          if [[ "$MODE" == full ]]; then
+            # A manually selected revision must belong to a branch in this repository.
+            [[ -n "$(git branch -r --contains "$commit" --list 'origin/*')" ]]
+          fi
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          printf 'Mode: %s\nCommit: %s\nTree: %s\n' "$MODE" "$commit" "$tree" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install exact Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          rustc --version | tee -a "$GITHUB_STEP_SUMMARY"
+          cargo --version | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ "$(rustc --version)" == 'rustc 1.100.1 '* && "$(cargo --version)" == 'cargo 1.100.1 '* ]]
+
+      - name: Set up Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22.24.0'
+          package-manager-cache: false
+
+      - name: Set up Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13.18'
+
+      - name: Install locked tools and require real validator, browser and video encoder
+        shell: bash
+        working-directory: rust/tools
+        run: |
+          [[ "$(node --version)" == v22.24.0 ]]
+          [[ "$(python3 --version)" == 'Python 3.13.18' ]]
+          node --version | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 --version | tee -a "$GITHUB_STEP_SUMMARY"
+          npm ci --no-audit --no-fund
+          npm ls --depth=0
+          npm run viewer
+          node --input-type=module <<'JS' | tee -a "$GITHUB_STEP_SUMMARY"
+          import validator from 'gltf-validator';
+          import { REVISION } from 'three';
+          import { version, transform } from 'esbuild';
+          const body = Buffer.from(JSON.stringify({asset:{version:"2.0"}}));
+          const json = Buffer.concat([body,Buffer.alloc((4-body.length%4)%4,0x20)]);
+          const header = Buffer.alloc(20);
+          header.writeUInt32LE(0x46546c67,0);
+          header.writeUInt32LE(2,4);
+          header.writeUInt32LE(header.length+json.length,8);
+          header.writeUInt32LE(json.length,12);
+          header.writeUInt32LE(0x4e4f534a,16);
+          const r = await validator.validateBytes(new Uint8Array(Buffer.concat([header,json])));
+          if (!r.validatorVersion || r.issues.numErrors !== 0) throw Error(JSON.stringify(r));
+          await transform('const x=1');
+          console.log('Khronos glTF Validator '+r.validatorVersion+' ran; Three.js '+REVISION+' and esbuild '+version+' loaded');
+          JS
+          browser="$(command -v google-chrome || command -v chromium || command -v chromium-browser || true)"
+          [[ -x "$browser" ]] || { echo 'No Chromium-based browser found on the runner'; exit 1; }
+          printf 'Browser: %s\n' "$browser" | tee -a "$GITHUB_STEP_SUMMARY"
+          "$browser" --version | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'CHROME_BIN=%s\n' "$browser" >> "$GITHUB_ENV"
+          cat > "$RUNNER_TEMP/browser-smoke.html" <<'HTML'
+          <!doctype html><canvas id="c"></canvas><script>
+          document.title = document.getElementById('c').getContext('webgl2') ? 'globberator-webgl2-ok' : 'missing-webgl2';
+          </script>
+          HTML
+          timeout 40 "$browser" --headless=new --no-sandbox --disable-dev-shm-usage --use-gl=angle \
+            --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist \
+            --dump-dom "file://$RUNNER_TEMP/browser-smoke.html" > "$RUNNER_TEMP/browser-smoke.log"
+          grep -F '<title>globberator-webgl2-ok</title>' "$RUNNER_TEMP/browser-smoke.log"
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          ffmpeg -version > "$RUNNER_TEMP/ffmpeg-version"
+          head -n 1 "$RUNNER_TEMP/ffmpeg-version" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'FFMPEG=%s\n' "$(command -v ffmpeg)" >> "$GITHUB_ENV"
+
+      - name: Restore bounded release build cache
+        id: rust_cache
+        continue-on-error: true
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/release
+            rust/target/.rustc_info.json
+          key: native-v1-${{ runner.os }}-${{ runner.arch }}-rust1.100.1-release-debug0-${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/crates/*/Cargo.toml', 'rust/.cargo/config*') }}-${{ steps.revision.outputs.commit }}
+          restore-keys: |
+            native-v1-${{ runner.os }}-${{ runner.arch }}-rust1.100.1-release-debug0-${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/crates/*/Cargo.toml', 'rust/.cargo/config*') }}-
+
+      - name: Compile and run selected native tests serially
+        shell: bash
+        working-directory: rust
+        env:
+          MODE: ${{ steps.revision.outputs.mode }}
+          PR_BASE: ${{ steps.revision.outputs.base }}
+          EXPECTED_COMMIT: ${{ steps.revision.outputs.commit }}
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess, sys, time
+          from collections import defaultdict
+
+          root = pathlib.Path(os.environ["GITHUB_WORKSPACE"])
+          started = time.monotonic()
+          results = []
+          summary_pattern = re.compile(
+              r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored;")
+
+          def command(label, args, tests=False):
+              print(f"\n=== {label}: {args!r} ===", flush=True)
+              t = time.monotonic()
+              totals = [0, 0, 0]
+              suites = 0
+              with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, encoding="utf-8", errors="replace") as p:
+                  for line in p.stdout:
+                      print(line, end="", flush=True)
+                      if tests and (match := summary_pattern.match(line)):
+                          for i, n in enumerate(match.groups()):
+                              totals[i] += int(n)
+                          suites += 1
+                  status = p.wait()
+              elapsed = time.monotonic()-t
+              # A successful test command with no harness results is not a run.
+              if tests and status == 0 and (not suites or totals[2]):
+                  print("Missing harness results or ignored tests", flush=True)
+                  status = 1
+              results.append((label, status, suites, *totals, elapsed))
+              print(f"{label}: exit {status}, {suites} harness summaries, {totals}, {elapsed:.1f}s", flush=True)
+              return status
+
+          def integration_targets():
+              # Match the actual Cargo target metadata rather than trusting a
+              # filename as a package/test argument. A shared helper or fixture
+              # can affect every integration file in its crate.
+              meta = json.loads(subprocess.check_output(
+                  ["cargo","metadata","--locked","--no-deps","--format-version=1"]))
+              by_path, packages, tests = {}, {}, defaultdict(set)
+              for p in meta["packages"]:
+                  name = p["name"]
+                  prefix = pathlib.Path(p["manifest_path"]).parent.relative_to(root).as_posix()+"/tests/"
+                  packages[prefix] = name
+                  for t in p["targets"]:
+                      if "test" not in t["kind"]:
+                          continue
+                      target = (name, t["name"])
+                      source = pathlib.Path(t["src_path"]).relative_to(root).as_posix()
+                      by_path[source] = target
+                      tests[name].add(target)
+              base = subprocess.check_output(
+                  ["git","merge-base",os.environ["PR_BASE"],os.environ["EXPECTED_COMMIT"]],text=True).strip()
+              changes = subprocess.check_output(
+                  ["git","diff","--name-only","-z","--no-renames",base,os.environ["EXPECTED_COMMIT"]])
+              selected = set()
+              for raw in changes.split(b"\0"):
+                  if not raw:
+                      continue
+                  path = os.fsdecode(raw)
+                  if path in by_path:
+                      selected.add(by_path[path])
+                      continue
+                  for prefix, package in packages.items():
+                      if not path.startswith(prefix):
+                          continue
+                      relative = path[len(prefix):]
+                      if "/" not in relative and relative.endswith(".rs"):
+                          if (root/path).is_file():
+                              raise RuntimeError(f"Changed integration test is not a Cargo target: {path}")
+                          print(f"Removed integration file {path!r}: no target at the exact head",flush=True)
+                          break
+                      print(f"Shared or moved test input {path!r}: running all {package} integration targets",flush=True)
+                      selected.update(tests[package])
+                      break
+              return sorted(selected)
+
+          failed = True
+          try:
+              check = command("workspace compile check",["cargo","check","--locked","--release",
+                  "--workspace","--tests","--keep-going"])
+              if check == 0:
+                  if os.environ["MODE"] == "full":
+                      failed = bool(command("full workspace",["cargo","test","--locked","--release",
+                          "--no-fail-fast","--workspace"],True))
+                  else:
+                      targets = integration_targets()
+                      print("Changed integration targets:", targets, flush=True)
+                      failed = bool(command("focused lib/bin",["cargo","test","--locked","--release",
+                          "--no-fail-fast","-p","gb-cli","-p","gb-render","-p","gb-tools","--lib","--bins"],True))
+                      for package, test in targets:
+                          status = command(f"{package}/{test}",["cargo","test","--locked","--release",
+                              "--no-fail-fast","-p",package,"--test",test],True)
+                          failed |= bool(status)
+          finally:
+              with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf-8") as f:
+                  f.write("\n## Native run\n\n| Invocation | Exit | Harness summaries | Passed | Failed | Ignored | Seconds |\n")
+                  f.write("|---|---:|---:|---:|---:|---:|---:|\n")
+                  for label, status, suites, passed, bad, ignored, seconds in results:
+                      f.write(f"| {label} | {status} | {suites} | {passed} | {bad} | {ignored} | {seconds:.1f} |\n")
+                  totals = [sum(row[i] for row in results) for i in range(2,6)]
+                  f.write(f"| Total | — | {totals[0]} | {totals[1]} | {totals[2]} | {totals[3]} | {time.monotonic()-started:.1f} |\n")
+                  if not totals[0]:
+                      f.write("\nNo test harness completed; see compile/setup failure in the run log.\n")
+          sys.exit(int(failed))
+          PY
+
+      - name: Guard cache storage
+        id: cache_budget
+        if: success() && steps.rust_cache.outputs.cache-primary-key != '' && steps.rust_cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          # Bound the input to the compressed cache archive. Require estimated
+          # compression headroom; a cache service/disk failure never masks tests.
+          # Raw input over 8 GiB is not saved to the default 10 GB pool.
+          paths=()
+          for p in "$HOME/.cargo/registry/index" "$HOME/.cargo/registry/cache" "$HOME/.cargo/git/db" \
+                   rust/target/release rust/target/.rustc_info.json; do
+            if [[ -e "$p" ]]; then paths+=("$p"); fi
+          done
+          bytes=$(du -sb --total "${paths[@]}" | tail -n 1 | cut -f 1)
+          free=$(df -B1 --output=avail "$RUNNER_TEMP" | tail -n 1 | tr -d ' ')
+          echo "Cache candidate bytes: $bytes; available disk bytes: $free"
+          if (( bytes <= 8*1024*1024*1024 && free > bytes/2+1024*1024*1024 )); then
+            echo 'save=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Cache skipped: size or archive headroom limit.'
+            echo 'save=false' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Save bounded release cache
+        if: success() && steps.cache_budget.outputs.save == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target/release
+            rust/target/.rustc_info.json
+          key: ${{ steps.rust_cache.outputs.cache-primary-key }}
+
+      - name: Report elapsed time and cache
+        if: always()
+        shell: bash
+        env:
+          CACHE_HIT: ${{ steps.rust_cache.outputs.cache-hit }}
+          CACHE_KEY: ${{ steps.rust_cache.outputs.cache-matched-key }}
+        run: |
+          if [[ -f "$RUNNER_TEMP/native-ci-start" ]]; then
+            elapsed=$(( $(date +%s) - $(cat "$RUNNER_TEMP/native-ci-start") ))
+            printf '\nRunner elapsed (seconds): %s\n' "$elapsed" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          printf 'Exact cache hit: %s\nRestored key: %s\n' "$CACHE_HIT" "$CACHE_KEY" | tee -a "$GITHUB_STEP_SUMMARY"

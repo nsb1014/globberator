@@ -5,13 +5,13 @@ description: Use when authoring or changing walks, flight, swimming, gestures, g
 
 # Animate
 
-Motion belongs to the actual body and brief. Select relevant steps, not a prescribed choreography or order.
+These are optional routes for authoring and viewing motion. The author determines the choreography and order.
 
-1. **Read the rig.** `globberator describe --motion RECIPE` gives joint limits, limb chains and contact locations.
-2. **Author the journey and contacts.** `globberator describe --field motion.clips.rootMotion`, `globberator describe --field motion.clips.ops.hold` and `globberator describe --field motion.clips.ops.plant` explain the exact forms. Travel and footfall times help coordinate body transfer and swing paths. Tracks specify motion; holds steer points within joint authority; plant/release verifies contact, not movement.
-3. **Look and adjust.** `globberator try RECIPE --clip NAME --views side,front,top --paths LIMB` shows the authored paths. Observe hips, chest and limbs moving together, including the seam. Secondary motion should respond to the main movement.
+1. **Read the rig.** `globberator describe --motion RECIPE` gives joint limits, limb chains and contact locations. A symmetric range of ±100° accepts bends in either direction.
+2. **Travel, tracks and contacts.** `globberator describe --field motion.clips.rootMotion`, `globberator describe --field motion.clips.ops.hold` and `globberator describe --field motion.clips.ops.plant` explain the exact forms. Root motion specifies scene travel; tracks specify timed poses. Holds steer points within joint authority; plant/release verifies the baked contact rather than moving the foot.
+3. **Look and adjust.** `globberator try RECIPE --clip NAME --views side,front,top --paths LIMB` shows the authored paths. The views expose relative body and limb motion, support timing and the loop seam.
 4. **Review actual support and travel.** `globberator build RECIPE --clips NAME --out DIR` makes the export. `globberator motion audit FILE.glb --recipe RECIPE --clips NAME` gives measured support, crossing and hinge evidence.
-5. **Watch at normal speed.** `globberator video --glb FILE.glb --clips NAME --view three_quarter --seconds 4 --out FILE.mp4` records real-speed motion; choose seconds for several cycles where appropriate. Compare relevant angles, not just a side still.
+5. **Watch at normal speed.** `globberator video --glb FILE.glb --clips NAME --view three_quarter --seconds 4 --out FILE.mp4` records at real speed; the seconds option controls recording duration, including repeated cycles of a loop. Views reveal movement that a still image cannot.
 
 **One hand-authored walk**
 
@@ -36,6 +36,6 @@ This complete clip value is tested on a specific four-leg rig with adequate join
 ```
 
 **Mistakes to avoid**
-- Moving feet under a rigid body: adjust coordinated body motion and transfer, not just the leg paths.
-- Treating holds as a ground guarantee or putting a terminal bone at y=0 regardless of its sole offset. Grounded contacts are measured; inspect the export.
-- A larger twist can exceed reach: on this rig a 5° turn lost the front feet by about 25 mm, while 3° fits. For `motion.holdOutOfReach`, try reducing the turn or lowering the body if the brief and ground permit, rather than weakening the rig.
+- Reached foot targets do not specify body motion: holds can succeed even when the body has no turning, rolling or dipping tracks.
+- A terminal target at y=0 positions the terminal origin, not its sole. A reached hold is not a guarantee of ground contact or mesh clearance.
+- Body pose changes the reach required by the holds: on this example rig a 5° turn missed the front goals by about 25 mm, while 3° reached them. `motion.holdOutOfReach` reports a missed goal, not a prescribed pose change.

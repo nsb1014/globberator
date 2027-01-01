@@ -63,7 +63,7 @@ fn call_inner(name: &str, args: &Value, id: &Value, budget: usize) -> Value {
     });
     let result = match gb_core::file_access::denied() { Some(message) => Err(anyhow::anyhow!(message)), None => result };
     match result {
-        Ok(v) if ["guide", "help"].contains(&name) => json!({"content": [{"type": "text", "text": v[name]}], "isError": false}),
+        Ok(v) if name == "help" => json!({"content": [{"type": "text", "text": v[name]}], "isError": false}),
         Ok(v) => {
             let text = gb_tools::jsfmt::pretty(&v);
             inline_pictures(text, &picture_paths(&v), id, budget)
@@ -202,7 +202,7 @@ pub fn handle(msg: &Value) -> Option<Value> {
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "globberator", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": format!("Globberator tools for modeling, rigging and animation. Use find for discovering a tool, help for command arguments, and describe with field for exact recipe facts. One useful loop for new work: new -> try (look, edit, repeat) -> keep (saves the exact export without checks). Existing assets may start with their recipe or GLB. Guide pages remain available. Deliver reports what was and was not tested; optional checks do not replace review of the actual asset. Optional skills: choose only a relevant skill, using the skills tool with its exact name if useful.\n{}", gb_tools::skills::mcp_descriptions()),
+            "instructions": format!("Globberator tools for modeling, rigging and animation. Use find for discovering a tool, help for command arguments, and describe with field for exact recipe facts. One useful loop for new work: new -> try (look, edit, repeat) -> keep (saves the exact export without checks). Existing assets may start with their recipe or GLB. Deliver reports what was and was not tested; optional checks do not replace review of the actual asset. Optional skills: choose only a relevant skill, using the skills tool with its exact name if useful.\n{}", gb_tools::skills::mcp_descriptions()),
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
@@ -425,8 +425,8 @@ mod tests {
         assert!(handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
         let list = handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
         assert!(list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "check"));
-        assert!(call("guide", &json!({"topic": "start"}))["content"][0]["text"].as_str().unwrap().starts_with("# Build a creature"));
-        assert!(call("guide", &json!({}))["content"][0]["text"].as_str().unwrap().contains("rows"));
+        assert!(call("guide", &json!({"topic": "start"}))["isError"].as_bool().unwrap());
+        assert!(call("help", &json!({"command": "motion fit"}))["content"][0]["text"].as_str().unwrap().contains("--observations"));
         let err = handle(&json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "describe", "arguments": {"part": "no_such_part"}}})).unwrap();
         assert_eq!(err["result"]["isError"], true);
         assert_eq!(handle(&json!({"jsonrpc": "2.0", "id": 4, "method": "bogus"})).unwrap()["error"]["code"], -32601);

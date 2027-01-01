@@ -819,7 +819,7 @@ pub fn deformation(glb: &GlbAsset, clips: Option<Vec<String>>, bones: Option<&[S
                 "how":"skin.paint (set, add, scale, transfer, limit, exclude, smooth) and skin.diffusion regions; rig optimize searches diffusion"},
             "twist":{"supported":true,"how":"ops twist distributes an angle along a chain (even, root or tip)"},
             "auxiliaryBones":{"supported":false,"reason":"No helper or twist bones are inserted; use ops twist on the existing chain."},
-            "correctiveShapes":{"supported":true,"how":"motion mend works one out for a joint or for two parts that press. See the guide page mend."}}});
+            "correctiveShapes":{"supported":true,"how":"motion mend works one out for a joint or for two parts that press. See globberator help motion mend."}}});
     if before.is_some() { report["weightChangeNote"] = json!("Vertices matched by rest position rounded to 0.00001 m, not LOD index. changedVertices counts summed absolute weight changes >0.001; bones sums each absolute per-vertex change >0.001."); }
     Ok(report)
 }

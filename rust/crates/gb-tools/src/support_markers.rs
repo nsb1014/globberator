@@ -47,7 +47,7 @@ pub(crate) struct Supports {
     pub unresolved_events: Vec<String>,
 }
 
-pub(crate) const NO_FEET_NOTE: &str = "No feet are marked, so foot slide wasn't measured. If this creature has feet, mark them: globberator guide skeleton (heel/toe contacts).";
+pub(crate) const NO_FEET_NOTE: &str = "No feet are marked, so foot slide wasn't measured. For authored custom supports, declare the heel/toe points; see globberator describe --field skeleton.joints.contacts.";
 
 impl Supports {
     /// Native files omit grounded:true; their full clip metadata and frozen

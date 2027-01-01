@@ -93,7 +93,7 @@ fn a_mask_marks_a_place_and_its_pair() {
     assert!(a.report["finerClay"].as_array().unwrap().len() >= 2, "{}", a.report["finerClay"]);
 }
 
-/// The guide's own example of a mask.
+/// Regression fixture for a mask.
 #[test]
 fn a_place_can_be_given_from_a_part() {
     let eyes = |v: f64| json!({"detail": {"eyes": {"mask": {"sphere": [0.08, 0.1, 0.2]}, "radius": 0.05, "frame": {"joint": "chest"}, "pair": true, "voxel": v}}});

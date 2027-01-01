@@ -138,6 +138,33 @@ mod tests {
         assert!(descriptions_from(empty.path()).is_empty());
     }
 
+    /// The examples available to an author must name actual commands,
+    /// options and technical lookup paths. The field registry validates
+    /// its JSON examples; the grounded animation example is built below.
+    #[test]
+    fn published_skill_command_examples_resolve() {
+        for name in NAMES {
+            let skill = read_skill(&source_root(), name, true).unwrap();
+            let text = skill["content"].as_str().unwrap();
+            let mut count = 0;
+            for quoted in text.split('`').skip(1).step_by(2) {
+                let Some(command) = quoted.strip_prefix("globberator ") else { continue };
+                let argv: Vec<String> = command.split_whitespace().map(String::from).collect();
+                assert!(crate::actions::commands().contains(&argv[0].as_str()), "{name}: {command}");
+                crate::actions::known(&argv).unwrap_or_else(|e| panic!("{name}: {command}: {e}"));
+                crate::actions::accept(&argv).unwrap_or_else(|e| panic!("{name}: {command}: {e}"));
+                if argv[0] == "help" {
+                    let words: Vec<_> = argv.iter().skip(1).map(String::as_str).collect();
+                    crate::actions::help(&words).unwrap_or_else(|e| panic!("{name}: {command}: {e}"));
+                } else if argv[0] == "describe" && argv.get(1).is_some_and(|a| a == "--field") {
+                    assert!(crate::fields::known(&argv[2]).unwrap(), "{name}: {command}");
+                }
+                count += 1;
+            }
+            assert!(count > 0, "{name}: no command examples");
+        }
+    }
+
     /// Exercise the exact JSON shipped in the skill, not a separate version
     /// that can silently diverge from what an author sees.
     #[test]

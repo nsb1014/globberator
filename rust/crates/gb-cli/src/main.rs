@@ -1,4 +1,4 @@
-//! `globberator`: every command but `help`, `guide` and `find` prints JSON on stdout; errors print
+//! `globberator`: every command but `help` and `find` prints JSON on stdout; errors print
 //! {"error": ...} on stderr and exit non-zero. `globberator mcp` serves the
 //! same commands as MCP tools over stdio.
 mod mcp;
@@ -14,9 +14,9 @@ fn error_json(error: &anyhow::Error) -> serde_json::Value {
     result
 }
 
-/// What `help`, `guide` and `find` print, and `--help` after any command. It opens no file.
+/// What `help` and `find` print, and `--help` after any command. It opens no file.
 fn page(argv: &[String]) -> Option<anyhow::Result<String>> {
-    use gb_tools::{actions, cmd::Args, guide::guide};
+    use gb_tools::{actions, cmd::Args};
     if let Some(at) = argv.iter().position(|a| a == "--help" || a == "-h") {
         // Any files named before it say nothing about which action.
         let words: Vec<&str> = argv[..at].iter().map(String::as_str).collect();
@@ -24,7 +24,6 @@ fn page(argv: &[String]) -> Option<anyhow::Result<String>> {
     }
     match argv[0].as_str() {
         "help" => Some(actions::help(&argv[1..].iter().flat_map(|a| a.split_whitespace()).collect::<Vec<_>>())),
-        "guide" => Some(guide(Some(&argv[1..].join(" ")))),
         "find" if !Args::parse(&argv[1..]).flag("json") => Some(gb_tools::cmd::dispatch(argv).map(|v| actions::find_text(&v))),
         _ => None,
     }
@@ -91,7 +90,7 @@ mod tests {
         assert!(ask("try none.json --help").unwrap().unwrap().contains("--paths"));
         assert_eq!(ask("--help").unwrap().unwrap(), gb_tools::actions::usage());
         assert!(ask("find feet slide").unwrap().unwrap().contains("motion audit") && ask("find feet slide --json").is_none());
-        assert!(ask("guide --help").unwrap().unwrap().contains("TOPIC") && ask("find --help").unwrap().unwrap().contains("--reads"));
+        assert!(ask("guide --help").unwrap().is_err() && ask("find --help").unwrap().unwrap().contains("--reads"));
         assert!(ask("moton --help").unwrap().is_err() && ask("try none.json").is_none());
     }
 }

@@ -1,5 +1,5 @@
 //! Local coordinate search over existing recipe controls. All evaluations use
-//! the same diagnostics as the review tools. See docs/optimize.md.
+//! the same diagnostics as the review tools. See globberator help optimize.
 use crate::{diag, rom};
 use anyhow::{ensure, Context, Result};
 use gb_core::Recipe;

@@ -547,7 +547,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
                 }
                 report["plays"] = json!("nowhere");
                 if harm.is_none() { report["because"] = json!(because); }
-                report["next"] = json!(format!("No shape of at most {} places puts this right{}, so nothing was written. {} Allow more steps with --shapes, look at a shorter part with --from and --to, or draw a shape by hand: globberator guide shapes.", if f.form { FORMED } else { PLACES }, if good { " without harm elsewhere (worseAt)" } else { "" }, f.instead));
+                report["next"] = json!(format!("No shape of at most {} places puts this right{}, so nothing was written. {} Allow more steps with --shapes, look at a shorter part with --from and --to, or draw a shape by hand: globberator describe --field shapes.", if f.form { FORMED } else { PLACES }, if good { " without harm elsewhere (worseAt)" } else { "" }, f.instead));
                 report["seconds"] = json!(round_dp(began.elapsed().as_secs_f64(), 2));
                 return Ok(report);
             }
@@ -786,7 +786,7 @@ let all = free.iter().sum::<f64>().max(1e-9);
         if good < STEPS / 3 || !spoiled(&seen[good - 1].0, self.enough) && lost[good - 1] <= LOST * self.enough {
             let far = len(bent(good)).to_degrees();
             let because = report["stopped"]["because"].as_array().map_or("unknown".into(), |w| w.iter().filter_map(|w| w.as_str()).collect::<Vec<_>>().join(", and "));
-            report["next"] = json!(format!("Past {far:.0} degrees no acceptable shape was found for {name}. What was wrong with the best one: {because}. One drawn by hand may still do it: globberator guide shapes. Or bend it less, share the bend with the joints beside it, make the limb thinner there or its blend wider, or set the joint nearer the middle of the bend."));
+            report["next"] = json!(format!("Past {far:.0} degrees no acceptable shape was found for {name}. What was wrong with the best one: {because}. One drawn by hand may still do it: globberator describe --field shapes. Or bend it less, share the bend with the joints beside it, make the limb thinner there or its blend wider, or set the joint nearer the middle of the bend."));
             return Ok(None);
         }
         if left < 0.2 { report["flattened"] = json!({"left": round_dp(left, 3), "look": "the bones all but flatten some of this skin, so a small move at rest is a large one here. A wider weight blend is a better cure"}); }

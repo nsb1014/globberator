@@ -517,8 +517,7 @@ impl GlbAsset {
         Ok((nodes, selected))
     }
 
-    /// Only limitations evidenced by the selected foreign scene. The full
-    /// capability list is in the review guide, not repeated on every picture.
+    /// Only limitations evidenced by the selected foreign scene. The findings describe only limitations present in that scene.
     pub fn render_limitations(&self) -> Option<Vec<String>> { self.render_limitations_for(&[]) }
     pub fn render_limitations_for(&self, clips:&[&str]) -> Option<Vec<String>> {
         use std::collections::BTreeSet;

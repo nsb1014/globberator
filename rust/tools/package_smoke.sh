@@ -13,8 +13,11 @@ for f in globberator viewer.html AGENTS.md LICENSE; do test -f "$PKG/$f"; done
 app() { env -i PATH=/usr/bin:/bin HOME="$WORK/home" "$PKG/globberator" "$@"; }
 cd "$WORK/a project"
 
-app guide start > guide.json
-grep -q "Build a creature" guide.json
+app help > help.txt
+app help try > try-help.txt
+grep -q "try" try-help.txt
+app describe --field limbs.surface > surface.txt
+grep -q "independent" surface.txt
 app skills > skills.json
 app skills globberator-animate > skill.json
 python3 - "$PKG" <<'SKILL'

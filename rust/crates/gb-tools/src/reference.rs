@@ -1,7 +1,7 @@
 //! Reference comparison: a manifest of reference views, a calibration locked
 //! once per run, and per-candidate masks, contours, landmarks, regions and
 //! findings in the orthographic frame of `silhouette::projection`.
-//! See docs/reference-compare.md.
+//! See globberator help reference compare.
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::math::*;
 use gb_render::Image;

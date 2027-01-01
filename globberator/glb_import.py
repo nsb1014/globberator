@@ -4,7 +4,7 @@
     python3 blender_tools.py glb compare SOURCE.glb RESULT.glb [--exact-mesh]                     content comparison of two GLBs
     python3 blender_tools.py glb verify  DIR                                                      re-hash an import folder
 
-The Rust engine builds creatures (`globberator guide`); `python3 blender_tools.py handoff` uses this
+The Rust engine builds creatures (`globberator help`); `python3 blender_tools.py handoff` uses this
 import to open its output in Blender. Only `import` needs Blender. See
 docs/glb-import.md.
 """

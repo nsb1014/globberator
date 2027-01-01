@@ -1,5 +1,5 @@
-//! The body and limb controls that the guide lists, held to what it says each one does: the
-//! direction, and the size in the unit given. Joints are read from the exported file.
+//! Exact body/limb field facts and measured direction, size and units.
+//! Joints are read from the exported file.
 #[path = "common/bodies.rs"]
 mod bodies;
 use gb_core::math::*;
@@ -57,14 +57,22 @@ fn effects(rows: &[(&str, Value)]) -> impl Fn(&str, &str) -> (V3, V3) {
 }
 
 #[test]
-fn the_guide_lists_every_control() {
-    let page = gb_tools::guide::guide(Some("motion-controls")).unwrap();
-    for t in gb_motion::anim::record::BODY_TRACKS { assert!(page.contains(&format!("`{t}`")), "{t}"); }
-    for c in gb_motion::anim::record::LIMB_CHANNELS { assert!(page.contains(&format!("`LIMB.{c}`")) || page.contains(&format!("`{c}`")), "{c}"); }
+fn exact_lookup_lists_every_control() {
+    let lookup = |path: &str| {
+        let result = gb_tools::cmd::dispatch(&["describe".into(), "--field".into(), path.into()]).unwrap();
+        assert_eq!(result["field"], path);
+        assert!(result["fact"].as_str().is_some_and(|s| !s.is_empty()), "{result}");
+    };
+    for t in gb_motion::anim::record::BODY_TRACKS {
+        lookup(&format!("motion.clips.tracks.{t}"));
+    }
+    for c in gb_motion::anim::record::LIMB_CHANNELS {
+        lookup(&format!("motion.clips.tracks.LIMB.{c}"));
+    }
 }
 
 #[test]
-fn the_body_goes_the_way_the_guide_says() {
+fn body_control_direction_and_units() {
     let go = effects(&[("crouch", json!(0.1)), ("body_lift", json!(0.1)), ("jump", json!(0.5)), ("body_pitch", json!(10)), ("body_roll", json!(10)), ("spine_arch", json!(20)), ("spine_bend", json!(20)),
         ("spine_twist", json!(20)), ("tail_lift", json!(30)), ("head_pitch", json!(20)), ("head_yaw", json!(20)), ("head_tilt", json!(20)), ("arms_up", json!(1)), ("reach", json!(1))]);
     let d = |t: &str, j: &str| go(t, j).0;
@@ -144,7 +152,7 @@ fn a_body_rises_from_an_authored_crouch_without_moving_its_feet() {
 }
 
 #[test]
-fn a_hand_goes_where_the_guide_says() {
+fn hand_control_coordinates_and_units() {
     let to = [0.6, 0.2, 0.5];
     let go = effects(&[("arm.hand", json!(to)), ("arm_L.hand", json!(to)), ("arm.swivel", json!(30)), ("fore.swivel", json!(20)), ("hind.swivel", json!(20)), ("arm.hand_pitch", json!(30))]);
     // The limb as it was built: its segments one after the other.

@@ -2,7 +2,7 @@
 
 These tools inspect, refine and export existing GLB or Blender scenes,
 including imported assets without a Globberator recipe. For a new creature
-made with Globberator, use the [Rust authoring guide](../rust/docs/start.md)
+made with Globberator, use the `globberator help`
 for base geometry, rig and motion, then [hand off](local-handoff.md) for
 optional Blender detail or animation refinement.
 

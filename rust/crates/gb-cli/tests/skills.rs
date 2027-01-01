@@ -52,6 +52,23 @@ fn skills_are_discoverable_without_loading_all_bodies_over_cli_and_mcp() {
     assert_eq!(descriptions.lines().count(), NAMES.len());
     assert!(descriptions.chars().count() <= 800 && !instructions.contains("# Animate"), "{instructions}");
 
+    writeln!(input, "{}", json!({"jsonrpc":"2.0","id":10,"method":"tools/list"})).unwrap();
+    input.flush().unwrap();
+    line.clear();
+    assert!(output.read_line(&mut line).unwrap() > 0);
+    let listed: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(listed["id"], 10);
+    let tools = listed["result"]["tools"].as_array().unwrap();
+    assert!(!tools.iter().any(|t| t["name"] == "guide"));
+    assert!(tools.iter().any(|t| t["name"] == "skills"));
+    writeln!(input, "{}", json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"guide","arguments":{"topic":"start"}}})).unwrap();
+    input.flush().unwrap();
+    line.clear();
+    assert!(output.read_line(&mut line).unwrap() > 0);
+    let removed: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(removed["id"], 11);
+    assert_eq!(removed["result"]["isError"], true, "{removed}");
+
     let mut call = |id, args: Value| -> Value {
         writeln!(input, "{}", json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
             "params":{"name":"skills","arguments":args}})).unwrap();

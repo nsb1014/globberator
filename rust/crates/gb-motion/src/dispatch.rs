@@ -64,7 +64,7 @@ pub(crate) fn validate_spec(name: &str, raw: &Value) -> Result<()> {
     }
     for key in ["base","gait","finWave","type","tail","period","stride","duty","lift","drop","legs","offsets","bob","roll","yaw","headNod","pitch","flex",
         "duration","dips","lower","trunkPitch","chestPitch","headPitch","sniffAmp","sniffRate","noseHeight","maxNeck","breath","sway","look"] {
-        ensure!(!fields.contains_key(key), "motion.legacyControls: {at}.{key} is retired. Author timed tracks or hold ops; see globberator guide walks");
+        ensure!(!fields.contains_key(key), "motion.legacyControls: {at}.{key} is retired. Author timed tracks or hold ops; see globberator describe --field motion.clips.rootMotion");
     }
     if let Some(from) = fields.get("from") {
         ensure!(from == "rest", "{at}.from: only rest is supported; author the complete motion");
@@ -268,6 +268,6 @@ mod authored_selection_tests {
         let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
         assert_eq!(d.code,"motion.removedSupportSchedule");
         assert_eq!(d.path,"/motion/clips/stride/supportSchedule");
-        assert!(d.fix.contains("globberator guide walks"));
+        assert!(d.fix.contains("globberator describe --field motion.clips.rootMotion"));
     }
 }

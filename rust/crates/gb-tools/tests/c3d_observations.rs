@@ -188,7 +188,7 @@ fn refuses_malformed_storage_and_mapping(){
     gb_tools::actions::complete("motion",&args).unwrap();
     let argv=gb_tools::actions::to_argv("motion",&args).unwrap();
     assert_eq!(gb_tools::cmd::dispatch(&argv).unwrap()["frames"],3);
-    assert!(gb_tools::guide::guide(Some("motion-fit#import-c3d-markers")).unwrap().contains("POINT:FRAMES"));
+    assert!(gb_tools::actions::help(&["motion","c3d-observations"]).unwrap().contains("POINT:FRAMES"));
     for (query,want) in [
         ("inspect C3D marker labels missing residual frame rate","motion c3d-inspect"),
         ("convert C3D capture marker trajectories to timed landmark observations","motion c3d-observations"),

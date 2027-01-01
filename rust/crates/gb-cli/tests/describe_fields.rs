@@ -93,7 +93,8 @@ fn describe_field_is_exact_short_and_discoverable() {
     let v:Value=serde_json::from_slice(&structural.stdout).unwrap();
     assert_eq!(v["found"][0]["run"],"globberator describe --field limbs.radii");
     assert!(run(&["describe","--part","prims"]).status.success());
-    assert!(run(&["guide","holds"]).status.success());
+    assert!(run(&["describe","--field","motion.clips.ops.hold"]).status.success());
+    assert!(!run(&["guide","holds"]).status.success(), "retired CLI guide route");
     assert_eq!(entries(),before,"lookup did not write a recipe");
 }
 

@@ -199,7 +199,7 @@ fn rejects_malformed_source_before_existing_evaluator(){
     let args=json!({"action":"glb-capture-inspect","glb":d.join("source.glb")});
     gb_tools::actions::complete("motion",&args).unwrap();
     assert_eq!(gb_tools::cmd::dispatch(&gb_tools::actions::to_argv("motion",&args).unwrap()).unwrap()["clips"][1]["supported"],true);
-    assert!(gb_tools::guide::guide(Some("motion-fit#import-animated-glb-pivots")).unwrap().contains("sourceTimes"));
+    assert!(gb_tools::actions::help(&["motion","glb-observations"]).unwrap().contains("sourceTimes"));
 }
 #[test]
 fn large_actual_key_union_needs_explicit_selection(){

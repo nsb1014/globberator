@@ -148,7 +148,6 @@ pub struct Action {
     pub limits: &'static str,
     /// What has to be installed.
     pub needs: &'static str,
-    pub guide: &'static str,
     args: &'static [&'static [Arg]],
     /// One of these is needed.
     either: &'static [&'static str],
@@ -223,7 +222,7 @@ fn wrap(text: &str, first: usize, at: usize, wide: usize) -> String {
 
 /// Every command, by what it is for.
 pub fn usage() -> String {
-    let mut out = String::from("usage: globberator <command> [args]\n\n  globberator find WORDS          the tool for a problem, such as find \"feet slide\"\n  globberator help COMMAND [SECTION]  what one command takes\n  globberator guide               a page on each task\n");
+    let mut out = String::from("usage: globberator <command> [args]\n\n  globberator find WORDS          the tool for a problem, such as find \"feet slide\"\n  globberator help COMMAND [SECTION]  what one command takes\n  globberator describe --field PATH  exact recipe field facts\n  globberator skills              optional skills\n");
     for (kind, _, title) in Kind::ALL {
         out += &format!("\n{title}\n");
         for a in ACTIONS.iter().filter(|a| a.kind == kind) { out += &format!("  {}\n      {}\n", wrap(&a.synopsis(), 2, 8, 118), wrap(a.does, 6, 6, 118)); }
@@ -262,6 +261,30 @@ fn file_help(command: &str) -> Vec<(&'static str, String)> {
     readers.iter().flat_map(|read| read(command)).collect()
 }
 
+/// Additional command contracts that describe what the tool actually measures or writes.
+fn technical_help(command: &str) -> &'static str {
+    match command {
+        "try" => "Coarse preview uses twice the base voxel size. Comparison views use a shared camera; one-shot clips include the endpoint, loops omit a duplicate end frame. Paths follow bones, not skin (up to six names; dots every 1/30 s). An ordinary coarse try may retry at normal resolution if independent clay is empty; explicit --fine or --voxel does not retry. --watch reuses geometry on motion-only saves. Image/contact sheet limit: 50,331,648 pixels.",
+        "render" | "video" => "Picture limit: 50,331,648 pixels per image/frame (render contact sheet also bounded).",
+        "lod review" => "Difference images mark absent silhouette red, excess blue and shared gray. Up to eight levels and eight times, distinct side/front/top views, 128–1200 pixels per axis. No automatic cross-file alignment; named joint transforms provide authored pose alignment.",
+        "anatomy validate" => "Measures grounded dense rest geometry in recipe units, before export scale. Legacy ratios use trunk Z span; null or ambiguous evidence is not zero. Limb spans use measured joint heads/lengths without tips or girdles.",
+        "rig pose" => "maxStretch/maxPinch are largest/smallest edge length ratios (1 is neutral; edges shorter than 1/4 median excluded). AtRest is an edge midpoint, newlyBuriedVertices uses normal-ray exits including creases. Displacements use recipe units, GLB meters; signed volume change is null for open or degenerate split seams.",
+        "rig optimize" => "Volume normalized by smaller side joint volume; folds are reversed-normal area fraction; stretch is area-weighted RMS relative edge length.",
+        "study" => "Viewer angles are measured downward toward the right. meanDistance is observed point error in rest spans, excluding origin; draft is an approximation.",
+        "reference compare" => "IoU is 1 for complete overlap; contour P95 is normalized; region labels are optional.",
+        "motion balance" => "Standing support is within 1% of height. Forces (N) and moments (Nm) are averaged estimates; effective support can include feet down during the averaging window.",
+        "rig mass" => "Own and descendant mass are distinct; inertia order xx yy zz xy yz zx. Open surfaces are excluded, overlaps counted once. Material declarations affect mass estimates, not the build.",
+        "motion clear" => "Candidate measurement uses sampled full clay, not continuous clearance. First/last pose preserved unless --ends free; ease may extend outside from/to. Input unchanged; null clearance is unmeasured, not success.",
+        "motion mend" => "Named bone form uses follow shapes; between-parts mode uses a clip shape. Same id replaces its earlier shape. Measurements sample times/levels, not continuous clearance.",
+        "kept" => "artifactReady means saved hashes are valid; finished means ready and not rejected. Failed optional checks do not prohibit a valid delivery; pass:null is not a pass. Same inputs reuse saved export; named check result is tied to its hash. Restore copies exact recipe bytes, and deliver copies exact saved files, without rebuilding or checking.",
+        "preset derive" => "A user-authored reusable fragment, not a bundled preset: local-part, limb, clip or component. Project-local copies record provenance.",
+        "preset apply" => "Copies into a self-contained recipe; matching --uid replaces. Explicit remapping uses exact IDs.",
+        "preset update" => "Three-way comparison: own, offered and both; model wins conflicts. Placement is not offered.",
+        "preset sample" => "Component inputs specify target JSON pointers, units (recipe|ratio|deg|count), range and value. Samples low/middle/high; membrane and authored connections checked at all levels. Tested range is advisory.",
+        _ => "",
+    }
+}
+
 fn help_action(a: &Action, tail: &[&str], sections: Vec<(&'static str, String)>) -> Result<String> {
     if !tail.is_empty() {
         if tail.len() == 1 {
@@ -274,6 +297,8 @@ fn help_action(a: &Action, tail: &[&str], sections: Vec<(&'static str, String)>)
         bail!("no help section {:?} for {}. Sections: {}. Try globberator help {} {}", tail.join(" "), a.name, topics.join(", "), a.name, topics[0]);
     }
     let mut out = help_one(a);
+    let facts = technical_help(a.name);
+    if !facts.is_empty() { out += &format!("\n{facts}\n"); }
     if let Some((_, text)) = sections.iter().find(|s| s.0.is_empty()) {
         out += "\n";
         out += text.trim_end();
@@ -282,7 +307,7 @@ fn help_action(a: &Action, tail: &[&str], sections: Vec<(&'static str, String)>)
     for (name, _) in sections.iter().filter(|s| !s.0.is_empty()) {
         out += &format!("  globberator help {} {}\n", a.name, name);
     }
-    Ok(out + &format!("\nMore: globberator guide {}\n", a.guide))
+    Ok(out)
 }
 
 fn help_one(a: &Action) -> String {
@@ -395,7 +420,7 @@ pub(crate) fn known(argv: &[String]) -> Result<()> {
     known_args(action, &a)
 }
 
-pub(crate) const REMOVED_ROOT_MOTION: &str = "--root-motion was removed with the automatic gait generator; author /motion/clips/NAME/rootMotion (globberator guide walks). Explicit rootMotion is always exported.";
+pub(crate) const REMOVED_ROOT_MOTION: &str = "--root-motion was removed with the automatic gait generator; author /motion/clips/NAME/rootMotion (globberator describe --field motion.clips.rootMotion). Explicit rootMotion is always exported.";
 
 fn known_args(action: &Action, a: &Args) -> Result<()> {
     if a.flag("root-motion") || a.get("root-motion").is_some() { bail!("{REMOVED_ROOT_MOTION}"); }
@@ -682,10 +707,8 @@ mod tests {
     }
 
     #[test]
-    fn every_example_runs_and_every_link_leads_somewhere() {
+    fn every_example_runs_and_every_lookup_resolves() {
         for a in ACTIONS {
-            let page = crate::guide::guide(Some(a.guide)).unwrap_or_else(|e| panic!("{}: {e}", a.name));
-            assert!(page.starts_with('#'), "{} leads to {}", a.name, a.guide);
             for f in a.first { assert!(ACTIONS.iter().any(|b| b.name == *f && b.kind == Kind::Measure || b.name == *f && b.kind == Kind::Check), "{} {f}", a.name); }
             for e in a.either { assert!(a.args().any(|x| x.name == *e), "{} {e}", a.name); }
             assert!(!a.ways.is_empty() && !a.reads.is_empty() && !a.gives.is_empty() && !a.time.is_empty(), "{}", a.name);
@@ -700,14 +723,15 @@ mod tests {
                 assert_eq!((x.pos.join(" "), &x.kv, BTreeSet::from_iter(&x.flags)), (y.pos.join(" "), &y.kv, BTreeSet::from_iter(&y.flags)), "{}", w.run);
             }
         }
-        // Every page can be found, and names a field that a recipe has.
-        let mut pages: BTreeSet<&str> = ACTIONS.iter().map(|a| a.guide).chain(FIELDS.iter().map(|f| f.0)).map(|p| p.split('#').next().unwrap()).collect();
-        for (page, field, _) in FIELDS {
-            assert!(crate::guide::guide(Some(page)).unwrap().starts_with('#') && !crate::guide::goal(page).is_empty(), "{page}");
-            for f in field.split(", ").filter(|f| !f.is_empty()) { assert!(gb_core::recipe::TOP_LEVEL_KEYS.contains(&f.split('.').next().unwrap()) || f == "articulation", "{page}: {f}"); }
+        // Every discovery row names an actionable technical lookup.
+        for (target, _, _) in FIELDS {
+            if target.starts_with("help") {
+                let words = target.split_whitespace().skip(1).collect::<Vec<_>>();
+                assert!(help(&words).is_ok(), "{target}");
+            } else {
+                assert!(crate::fields::known(target).unwrap(), "{target}");
+            }
         }
-        for line in crate::guide::guide(None).unwrap().lines().filter(|l| l.starts_with("  ")) { let p = line.split_whitespace().next().unwrap(); assert!(pages.remove(p), "nothing finds the page {p}"); }
-        assert!(pages.is_empty(), "{pages:?}");
     }
 
     #[test]
@@ -728,7 +752,7 @@ mod tests {
         let sections = || vec![("", "Observation fields".to_owned()), ("points", "Point fields".to_owned())];
         let root = help_action(a, &[], sections()).unwrap();
         assert!(root.contains("--observations") && root.contains("Observation fields"));
-        assert!(root.contains("globberator help motion fit points") && root.contains("globberator guide"));
+        assert!(root.contains("globberator help motion fit points") && !root.contains("globberator guide"));
         assert!(!root.contains("Point fields"));
         assert_eq!(help_action(a, &["points"], sections()).unwrap(), "Point fields");
         for wrong in [&["point"][..], &["points", "extra"][..]] {
@@ -886,31 +910,31 @@ mod tests {
         assert!(to_argv("surface", &json!({"recipe": "r", "x": -1.5, "y": 0, "z": "1e-4"})).is_ok());
     }
 
-    fn found(q: &str) -> Vec<String> { find(q, 5, None, None).unwrap()["found"].as_array().unwrap().iter().map(|r| r["action"].as_str().or(r["page"].as_str()).unwrap().to_string()).collect() }
+    fn found(q: &str) -> Vec<String> { find(q, 5, None, None).unwrap()["found"].as_array().unwrap().iter().map(|r| r["action"].as_str().or(r["recipeField"].as_str()).or(r["run"].as_str()).unwrap().to_string()).collect() }
 
     #[test]
     fn a_problem_leads_to_its_tool() {
         for (q, tool) in [("shoulder goes flat", "rig pose"), ("feet drift in stance", "motion audit"), ("flipper intersects body", "motion touch"), ("silhouette differs from the photo", "reference compare"), ("mesh tears", "motion deform"),
             ("need to inspect a joint", "rig inspect"), ("recover a kept version", "kept"), ("the horn is buried in the head", "mount review"), ("loop pops at the seam", "inspect"), ("preview is too slow", "try"), ("too many triangles", "build"),
-            ("make the belly jiggle", "loose"), ("fit landmarks from a photo", "rig fit"), ("see which clips it can play", "motion list"), ("list generators", "describe"), ("sculpt fur in blender", "blender"), ("record an mp4", "video")] {
+            ("make the belly jiggle", "loose"), ("fit landmarks from a photo", "rig fit"), ("see which clips it can play", "motion list"), ("list generators", "describe"), ("sculpt fur in blender", "globberator help build"), ("record an mp4", "video")] {
             let f = found(q);
             assert!(f.iter().take(3).any(|x| x == tool), "{q}: {f:?}");
         }
         for q in ["scene","branch","floor","uneven ground","climbing","stairs","slope"] {
-            assert!(found(q).iter().take(3).any(|x|x=="motion-environment"),"{q}: {:?}",found(q));
+            assert!(found(q).iter().take(3).any(|x|x=="motion.clips.scene"),"{q}: {:?}",found(q));
         }
         let blender = find("sculpt fur in blender", 5, None, None).unwrap();
-        let handoff = blender["found"].as_array().unwrap().iter().find(|r| r["page"] == "blender").unwrap();
+        let handoff = blender["found"].as_array().unwrap().iter().find(|r| r["alsoRun"].is_string()).unwrap();
         assert_eq!(handoff["alsoRun"], "python3 blender_tools.py handoff RECIPE --out DIR");
-        assert_eq!(handoff["call"]["tool"], "guide");
+        assert_eq!(handoff["call"]["tool"], "help");
         assert!(handoff["cliOnly"].as_str().unwrap().contains("Python/Blender"));
         assert!(handoff["needs"].as_str().unwrap().contains("compiled globberator"));
         for q in ["upright body", "biped mount", "standing mount directions"] {
-            assert!(found(q).iter().take(3).any(|x|x=="trunk-frames"), "{q}: {:?}", found(q));
+            assert!(found(q).iter().take(3).any(|x|x=="spine"), "{q}: {:?}", found(q));
         }
-        // The recipe field is documented on both trunk and swept-volume guide pages.
+        // The query discovers both trunk and swept-volume fields.
         let f = found("caps taper");
-        assert!(f.iter().take(3).any(|p| p == "trunk-frames") && f.iter().take(3).any(|p| p == "volumes-and-membranes"), "{f:?}");
+        assert!(f.iter().take(3).any(|p| p == "spine") && f.iter().take(3).any(|p| p == "parts.params.prims.shapes"), "{f:?}");
         // Named, it comes first. What measures comes ahead of what repairs.
         for a in ACTIONS { assert_eq!(found(a.name)[0], a.name); }
         let f = found("collapsed shoulder");
@@ -934,20 +958,20 @@ mod tests {
     #[test]
     fn find_shape_and_contact_from_everyday_words() {
         for (q,want) in [
-            ("robe draped over the shoulders","volumes-and-membranes"),
+            ("robe draped over the shoulders","parts.params.prims.shapes"),
             ("thigh pokes through the stomach when sitting","motion touch"),
             ("shoulder looks hollow with the arm down","motion mend"),
-            ("fatter tail base without moving the joints","limb-shape"),
-            ("rings where shapes blend","forms#blend-shapes-without-a-ring"),
-            ("shape blend order","forms#blend-shapes-without-a-ring")
+            ("fatter tail base without moving the joints","limbs"),
+            ("rings where shapes blend","parts.params.prims.shapes.blend"),
+            ("shape blend order","parts.params.prims.shapes.blend")
         ] {
             let f=found(q);
             assert!(f.iter().take(3).any(|n|n==want),"{q}: {f:?}");
         }
         let cheeks=found("hollow cheeks");
-        assert_eq!(cheeks.first().map(String::as_str),Some("sculpting"),"{cheeks:?}");
+        assert_eq!(cheeks.first().map(String::as_str),Some("sculpt"),"{cheeks:?}");
         let body=found("hollow body");
-        assert_eq!(body.first().map(String::as_str),Some("volumes-and-membranes"),"{body:?}");
+        assert_eq!(body.first().map(String::as_str),Some("parts.params.prims.shapes"),"{body:?}");
         let f=find("shoulder looks hollow with the arm down",5,None,None).unwrap();
         assert!(f["found"].as_array().unwrap().iter().any(|r| r["action"]=="motion mend" && r["run"].as_str().unwrap().contains("--form")));
     }
@@ -961,7 +985,7 @@ mod tests {
         assert_eq!(found("flab").first().map(String::as_str), Some("loose"));
         // Building the resting mass is different from changing the animated skin.
         let f = found("static muscle belly");
-        assert_eq!(f.first().map(String::as_str), Some("volumes-and-membranes"), "{f:?}");
+        assert_eq!(f.first().map(String::as_str), Some("parts.params.prims.shapes"), "{f:?}");
     }
 
     /// A value can't become an option, and one of another type is refused before anything runs.

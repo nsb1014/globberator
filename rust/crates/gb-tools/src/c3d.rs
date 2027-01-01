@@ -374,7 +374,7 @@ const SOURCE_ID_FIELD: &[capture::FileField] = &[
 
 pub(crate) fn file_help() -> String {
     capture::map_help(
-        "C3D integer16/float32 marker observations, Intel/IEEE little-endian only (64 MiB source limit, standard frames). No analog/event decoding or source root; inspect marker IDs with motion c3d-inspect. Missing packed/NaN points become null; residual is not confidence, valid=1.",
+        "C3D integer16/float32 marker observations, Intel/IEEE little-endian only (64 MiB source limit, standard POINT:FRAMES). No analog/event decoding or source root; inspect marker IDs with motion c3d-inspect. Missing packed/NaN points become null; residual is not confidence, valid=1.",
         MAP_EXTRA_FIELDS,
         SOURCE_ID_FIELD,
     )

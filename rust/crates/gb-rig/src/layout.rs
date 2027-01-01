@@ -381,7 +381,7 @@ fn validate_chain(limb: &Value, index: usize) -> Result<()> {
         }
     }
     parts::articulation::read(limb, spans.len()).map_err(|e| Diagnostic::error("rig.invalidArticulation", uid,
-        format!("/limbs/{index}/articulation"), e.to_string(), "See rust/docs/rig-controls.md, Articulation"))?;
+        format!("/limbs/{index}/articulation"), e.to_string(), "See globberator describe --field limbs.articulation"))?;
     Ok(())
 }
 
@@ -460,7 +460,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         if !limb["family"].is_null() {
             return Err(Diagnostic::error("recipe.removedField", json::s(limb, "uid").unwrap_or(""), format!("/limbs/{limb_index}/family"),
                 "joint families came from the part library, which this version no longer has",
-                "Write the joint limits and poses in articulation (docs/rig-controls.md)").into());
+                "Joint limits and poses use articulation; see globberator describe --field limbs.articulation").into());
         }
         validate_chain(limb, limb_index)?;
         if let Some(tip)=limb.get("tip").filter(|v|!v.is_null()) {

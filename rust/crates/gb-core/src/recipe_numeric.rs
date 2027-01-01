@@ -62,7 +62,7 @@ const LIMB_ROWS: [AuthoredField; 32] = [
     f("motion", Other, "Optional string motion role override (tail, fin or wing); not a clip or automatic gait."),
     f("bendLimits", Other, "Legacy indexed inner geometric [min,max] limits in degrees, at most segments−1; conflicts with explicit local min/max or free/fixed/swing."),
     f("stance", Other, "Retained stance label plantigrade, digitigrade, unguligrade or point. Does not generate foot roll or stance timing."),
-    f("surface", Other, "joined (default), continuous, independent or separate. Separate exports its own mesh; independent builds its own shell/weights."),
+    f("surface", Other, "joined (default) shares the host shell with root blend; continuous blends with the host throughout. Skin across the root stretches, and nearby clay can fuse at rest. independent has its own shell and weights per instance: no skin stretches across the root, and gaps or overlaps can appear in motion. separate also requires its own bone and exports its own mesh."),
     f("connect", Other, "One declared connection or nonempty array; see mode/to/gap."),
     f("articulation", Other, "Generated joint motion declarations for limb chain; see resolved joint intent."),
     f("pivot", Other, "mount retains the authored root joint; omitted enables automatic centering."),

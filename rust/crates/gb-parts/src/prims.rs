@@ -1,6 +1,5 @@
 //! `prims`: a part built from primitives listed in the recipe, with an
-//! optional bone chain. Use it for any feature the stock generators don't
-//! cover (upright ears, horns, crests, whiskers, fins): no code needed.
+//! optional bone chain.
 //!
 //! ```json
 //! {"uid": "ear", "part": "prims", "on": "head", "params": {
@@ -158,29 +157,6 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
         }
     }
     Ok(())
-}
-
-/// Stock tip shapes for limbs, in units of the limb's end radius `u`
-/// (part frame: y up, z forward; origin at the last joint). Each preset
-/// declares heel/toe contacts on its sole so gaits and gates can plant it.
-pub const TIP_PRESETS: &[&str] = &["cap", "hoof", "foot", "pad", "claw", "bird_foot"];
-pub fn tip_preset(id: &str, u: f64) -> Option<Value> {
-    let e = |c: [f64; 3], r: [f64; 3]| serde_json::json!({"type": "ellipsoid", "center": c.map(|x| x * u), "radii": r.map(|x| x * u)});
-    let c = |a: [f64; 3], b: [f64; 3], r: [f64; 2]| serde_json::json!({"type": "cone", "a": a.map(|x| x * u), "b": b.map(|x| x * u), "r": r.map(|x| x * u)});
-    let k = |h: [f64; 3], t: [f64; 3]| serde_json::json!({"heel": h.map(|x| x * u), "toe": t.map(|x| x * u)});
-    let (shapes, contacts) = match id {
-        "cap" => (vec![e([0.0, -0.2, 0.1], [1.05, 1.0, 1.15])], k([0.0, -1.2, -0.2], [0.0, -1.2, 0.4])),
-        "hoof" => (vec![c([0.0, 0.2, 0.0], [0.0, -0.9, 0.25], [1.0, 1.25])], k([0.0, -2.0, -0.35], [0.0, -2.0, 0.85])),
-        "foot" => (vec![e([0.0, -0.6, -0.3], [0.9, 0.6, 0.9]), e([0.0, -0.6, 1.2], [1.0, 0.6, 2.2])], k([0.0, -1.2, -0.3], [0.0, -1.2, 2.8])),
-        "pad" => (vec![e([0.0, -0.4, 0.15], [1.15, 0.55, 1.2]), e([0.55, -0.6, 1.05], [0.3, 0.25, 0.25]), e([-0.55, -0.6, 1.05], [0.3, 0.25, 0.25]), e([0.0, -0.6, 1.25], [0.3, 0.25, 0.25])],
-                  k([0.0, -0.88, -0.45], [0.0, -0.84, 1.2])),
-        "claw" => (vec![c([0.0, 0.0, 0.0], [0.0, -1.4, 0.9], [0.75, 0.12])], k([0.0, -1.45, 0.75], [0.0, -1.5, 1.0])),
-        "bird_foot" => (vec![c([0.0, 0.0, 0.0], [-1.3, -0.8, 3.0], [0.5, 0.2]), c([0.0, 0.0, 0.0], [0.0, -0.8, 3.4], [0.5, 0.2]),
-                             c([0.0, 0.0, 0.0], [1.3, -0.8, 3.0], [0.5, 0.2]), c([0.0, 0.0, 0.0], [0.0, -0.8, -1.6], [0.45, 0.2])],
-                        k([0.0, -1.0, -1.5], [0.0, -1.0, 3.4])),
-        _ => return None,
-    };
-    Some(serde_json::json!({"shapes": shapes, "contacts": contacts}))
 }
 
 pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, params: &Value, cell: f64) -> Result<PartOut, anyhow::Error> {

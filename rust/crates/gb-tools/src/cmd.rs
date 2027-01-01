@@ -779,7 +779,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                         let ops = read_json(path)?;
                         crate::resolve::resolve_ops(&recipe, ops.as_array().context("rig.ops: expected an array of edits")?, rev)?
                     }
-                    _ => bail!("rig.edit: use --ops FILE or --limb UID --tip ID|TIP.json with --revision SHA"),
+                    _ => bail!("rig.edit: use --ops FILE or --limb UID --tip TIP.json with --revision SHA"),
                 };
                 if let Some(out)=a.get("out"){
                     if result["applicable"] == false {

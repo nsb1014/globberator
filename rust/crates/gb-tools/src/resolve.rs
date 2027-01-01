@@ -311,10 +311,10 @@ pub(crate) fn orphaned_bindings(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec
 
 pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
     if command != "rig resolve" { return vec![]; }
-    let mut sections=vec![("",String::from(r#"No sidecar unless editing. Initial rig resolve returns revision for this recipe and engine. --ops FILE is a JSON array of one or more edit objects; revision is passed separately with --revision SHA, not inside JSON. Or --limb UID --tip ID|TIP.json --revision SHA is one swapTip; tip file is same value as tip below. Preview returns candidate, anatomy/binding changes, diagnostics and applicability. --out writes only applicable candidate with matching current source revision.
+    let mut sections=vec![("",String::from(r#"No sidecar unless editing. Initial rig resolve returns revision for this recipe and engine. --ops FILE is a JSON array of one or more edit objects; revision is passed separately with --revision SHA, not inside JSON. Or --limb UID --tip TIP.json --revision SHA is one swapTip; tip file is same value as tip below. Preview returns candidate, anatomy/binding changes, diagnostics and applicability. --out writes only applicable candidate with matching current source revision.
 Each row is {op:OP,...op-specific fields}:
 addPair: item limb declaration, mirror omitted or true (set true); optional index, defaults append.
-swapTip: uid limb UID, tip built-in id, full tip object, or null to remove.
+swapTip: uid limb UID, tip authored object with part:prims and params, or null to remove. For a socket-seated part UID, the tip is an authored prims or blob object and the socket is preserved.
 swapCore: body object {part,params}; optional spine stations and rigSpine bindings (axial core needs >=2 stations). Radial core removes spine and rig.spine. Optional mounts map directly core-mounted item UID to replacement mount object. No automatic remapping.
 Also joint operations insertJoint, branch, splitJoint, reparent, mirrorJoint, detachJoint, removeJoint: see help rig resolve joints.
 Ordinary recipe edits set, scale, add, remove, rename and sculpt operations are also accepted in the same array; their exact fields are in help apply (and help apply sculpt). All rows processed in order, preview refuses invalid bindings or motion; nothing written until validated."#))];
@@ -519,8 +519,11 @@ mod tests {
         assert_eq!(diagnostic.id, "fore");
         assert_eq!(diagnostic.path, "/limbs/0/tip/part");
         assert_eq!(format!("{bad:#}").matches("rig.unknownTip").count(), 1);
-        let result = resolve(&r, Some(("fore", &json!("hoof"), &rev))).unwrap();
-        assert_eq!(result["candidate"]["limbs"][0]["tip"]["part"], "hoof");
+        let u = r.limbs()[0]["radii"].as_array().unwrap().last().unwrap().as_f64().unwrap();
+        let tip = json!({"part":"prims","params":{"shapes":[{"type":"cone","a":([0.0,0.2,0.0].map(|x|x*u)),"b":([0.0,-0.9,0.25].map(|x|x*u)),"r":([1.0,1.25].map(|x|x*u))}],
+            "contacts":{"heel":([0.0,-2.0,-0.35].map(|x|x*u)),"toe":([0.0,-2.0,0.85].map(|x|x*u))}}});
+        let result = resolve(&r, Some(("fore", &tip, &rev))).unwrap();
+        assert_eq!(result["candidate"]["limbs"][0]["tip"], tip);
         assert_eq!(
             result["limbs"]
                 .as_array()
@@ -532,7 +535,7 @@ mod tests {
         );
         assert_ne!(result["revision"], rev);
         r.0["name"] = json!("different");
-        assert!(resolve(&r, Some(("fore", &json!("hoof"), &rev)))
+        assert!(resolve(&r, Some(("fore", &tip, &rev)))
             .unwrap_err()
             .to_string()
             .contains("rig.stale"));

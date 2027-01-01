@@ -35,11 +35,24 @@ fn fit(r:&Value,o:&Value,label:&str)->anyhow::Result<(Value,std::path::PathBuf)>
 fn actual_ordinary_tips_and_raised_contact_targets() {
     let mut raised_case=false;
     let mut midpoint_mismatch=false;
+    // The fixture uses authored geometry with the same dimensions as the
+    // previously tested terminal forms. No explicit sole: derive it from skin.
+    let paw=bodies::walker("terminal_shape")["limbs"][0]["tip"].clone();
+    let u=0.036_f64; // fore limb's last radius in the fixture
+    let hoof=json!({"part":"prims","params":{
+        "shapes":[{"type":"cone","a":[0.,0.2*u,0.],"b":[0.,-0.9*u,0.25*u],"r":[u,1.25*u]}],
+        "contacts":{"heel":[0.,-2.*u,-0.35*u],"toe":[0.,-2.*u,0.85*u]}}});
+    let foot=json!({"part":"prims","params":{
+        "shapes":[{"type":"ellipsoid","center":[0.,-0.6*u,-0.3*u],"radii":[0.9*u,0.6*u,0.9*u]},
+                  {"type":"ellipsoid","center":[0.,-0.6*u,1.2*u],"radii":[u,0.6*u,2.2*u]}],
+        "contacts":{"heel":[0.,-1.2*u,-0.3*u],"toe":[0.,-1.2*u,2.8*u]}}});
+    let mut tip_mesh=hoof.clone();
+    tip_mesh["contactMode"]=json!("tipMesh");
     for (name,tip) in [
-        ("paw",json!({"part":"paw_digitigrade","params":{"size":0.75}})),
-        ("hoof",json!({"part":"hoof"})),
-        ("foot",json!({"part":"foot"})),
-        ("tipMesh",json!({"part":"hoof","contactMode":"tipMesh"})),
+        ("paw",paw),
+        ("hoof",hoof),
+        ("foot",foot),
+        ("tipMesh",tip_mesh),
     ] {
         let mut r=recipe(tip);
         let recipe=Recipe::from_value(r.clone()).unwrap();
@@ -50,6 +63,26 @@ fn actual_ordinary_tips_and_raised_contact_targets() {
         let (_,limb)=asset.layout.limbs.iter().find(|(k,_)|k=="fore_L").unwrap();
         assert_eq!(limb.tip_contacts==gb_rig::TipContacts::TerminalMesh,name!="tipMesh");
         let rig=gb_motion::anim::AnimRig::from_asset(&asset,&recipe).unwrap();
+        if name=="paw" {
+            // Stance is author-declared metadata, not inferred from the shape
+            // or allowed to change the contact/rig descriptor.
+            let mut marked=r.clone();
+            marked["limbs"][0]["stance"]=json!("digitigrade");
+            let marked_recipe=Recipe::from_value(marked).unwrap();
+            let marked_asset=gb_rig::assemble(&marked_recipe,&Default::default()).unwrap();
+            let mut marked_rig=gb_motion::anim::AnimRig::from_asset(&marked_asset,&marked_recipe).unwrap().to_python();
+            let original_rig=rig.to_python();
+            for row in original_rig["limbs"].as_array().unwrap() {
+                assert!(row.get("stance").is_none());
+                assert!(row.get("pad_roll_surface").is_none());
+            }
+            for row in marked_rig["limbs"].as_array_mut().unwrap() {
+                assert_eq!(row["stance"],"digitigrade");
+                assert!(row.get("pad_roll_surface").is_none());
+                row.as_object_mut().unwrap().remove("stance");
+            }
+            assert_eq!(marked_rig,original_rig,"stance may change metadata only");
+        }
         let support=rig.limbs.iter().find(|l|l.key=="fore_L").unwrap();
         let patch=support.contacts.as_ref().unwrap();
         let terminal=*support.bones.last().unwrap();

@@ -532,57 +532,26 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     Some(v) if v == "tipMesh" => TipContacts::TipMesh,
                     Some(_) => bail!("limb {uid}: tip.contactMode must be anatomical or tipMesh (or omitted for the default)"),
                 };
-                let shaped = id == "prims" || parts::prims::TIP_PRESETS.contains(&id);
-                if contacts_mode != TipContacts::TerminalMesh && (!shaped || !json::s(limb, "role").unwrap_or("").to_ascii_lowercase().contains("leg")) {
-                    bail!("limb {uid}: tip.contactMode {} needs a leg whose tip is prims or a preset", tip["contactMode"]);
+                if id != "prims" { return Err(parts::missing("tip", id, &["prims"])); }
+                if contacts_mode != TipContacts::TerminalMesh && !json::s(limb, "role").unwrap_or("").to_ascii_lowercase().contains("leg") {
+                    bail!("limb {uid}: tip.contactMode {} needs a leg whose tip is prims", tip["contactMode"]);
                 }
-                if shaped {
-                    // Stock presets are sized from the limb's end radius; "prims" takes explicit shapes.
-                    let mut params = json::obj(tip, "params");
-                    let u = json::nums(limb.get("radii").unwrap_or(&Value::Null)).last().copied().unwrap_or(0.03)
-                        * json::f(&params, "size", 1.0) * json::fo(limb, "scale").unwrap_or(1.0);
-                    if id != "prims" {
-                        let mut base = parts::prims::tip_preset(id, u).unwrap();
-                        for (k, v) in params.as_object().cloned().unwrap_or_default() { base[k] = v; }
-                        params = base;
-                    }
-                    if ["forward", "up"].iter().any(|k| !tip[*k].is_null()) {
-                        // z along `forward`, y as near `up` as that allows; checked above.
-                        let z = norm(json::v3k(tip, "forward").unwrap_or([0., 0., 1.]));
-                        let x = norm(cross(json::v3k(tip, "up").unwrap_or([0., 1., 0.]), z));
-                        params["_frame"] = serde_json::json!([x, cross(z, x), z]);
-                    }
-                    if contacts_mode == TipContacts::TipMesh { params["_own"] = Value::Bool(true); }
-                    let t = parts::prims::prims(&format!("{uid}_tip"), side, suffix, *lo.joints.last().unwrap(), &lo.terminal, &params, cell)?;
-                    if contacts_mode == TipContacts::Anatomical && !["heel", "sole", "toe"].iter().all(|k| t.contacts.iter().any(|(c, _)| c == k)) {
-                        bail!("limb {uid}: tip.contactMode anatomical needs heel, sole and toe in tip.params.contacts");
-                    }
-                    entry.tip_contacts = contacts_mode;
-                    entry.tip_bone = t.bones.first().map(|b| b.name.clone());
-                    entry.tip_anim = t.anim;
-                    bones.extend(t.bones);
-                    primitives.extend(t.primitives);
-                    meshes.extend(owned(t.meshes, &format!("{uid}{suffix}")));
-                    for (k, p) in &t.contacts { contacts.push((format!("{uid}{suffix}.{k}"), *p)); }
-                    entry.contacts = t.contacts;
-                    if let Some(t) = turn {
-                        t.bones(&mut bones[bone_start..]); t.prims(&mut primitives[limb_prims_start..]);
-                        t.meshes(&mut meshes[mesh_start..]); t.contacts(&mut contacts[contacts_start..]);
-                        t.contacts(&mut entry.contacts); for j in entry.joints.iter_mut() { *j = t.point(*j); }
-                        t.anim(&mut entry.tip_anim);
-                    }
-                    anatomy.record(uid, Side::from_suffix(suffix), "limb", None, socket,
-                        &entry.spine_bone, &bones[bone_start..])?;
-                    anatomy.set_direct_skin_supports(&meshes[mesh_start..]);
-                    limbs.push((format!("{uid}{suffix}"), entry));
-                    continue;
+                let mut params = json::obj(tip, "params");
+                if ["forward", "up"].iter().any(|k| !tip[*k].is_null()) {
+                    // z along `forward`, y as near `up` as that allows; checked above.
+                    let z = norm(json::v3k(tip, "forward").unwrap_or([0., 0., 1.]));
+                    let x = norm(cross(json::v3k(tip, "up").unwrap_or([0., 1., 0.]), z));
+                    params["_frame"] = serde_json::json!([x, cross(z, x), z]);
                 }
-                if id != "paw_digitigrade" { return Err(parts::missing("tip", id, &[parts::TIP_IDS, parts::prims::TIP_PRESETS, &["prims"]].concat())); }
-                let ctx = parts::paw::TipCtx {
-                    side, suffix, origin: *lo.joints.last().unwrap(), bone: &lo.terminal,
-                    forward: json::v3k(tip, "forward"), up: json::v3k(tip, "up"), scale: json::fo(limb, "scale"),
-                };
-                let t = parts::paw::paw_digitigrade(&ctx, &json::obj(tip, "params"));
+                if contacts_mode == TipContacts::TipMesh { params["_own"] = Value::Bool(true); }
+                let t = parts::prims::prims(&format!("{uid}_tip"), side, suffix, *lo.joints.last().unwrap(), &lo.terminal, &params, cell)?;
+                if contacts_mode == TipContacts::Anatomical && !["heel", "sole", "toe"].iter().all(|k| t.contacts.iter().any(|(c, _)| c == k)) {
+                    bail!("limb {uid}: tip.contactMode anatomical needs heel, sole and toe in tip.params.contacts");
+                }
+                entry.tip_contacts = contacts_mode;
+                entry.tip_bone = t.bones.first().map(|b| b.name.clone());
+                entry.tip_anim = t.anim;
+                bones.extend(t.bones);
                 primitives.extend(t.primitives);
                 meshes.extend(owned(t.meshes, &format!("{uid}{suffix}")));
                 for (k, p) in &t.contacts { contacts.push((format!("{uid}{suffix}.{k}"), *p)); }

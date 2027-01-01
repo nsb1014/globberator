@@ -3,7 +3,6 @@
 //! meshes, bones and contact points.
 pub mod body;
 pub mod limb;
-pub mod paw;
 pub mod head;
 pub mod ear;
 pub mod blob;
@@ -54,11 +53,10 @@ pub struct PartOut {
 
 pub const BODY_IDS: &[&str] = &["spine_body", "profile_body", "radial_body"];
 pub const LIMB_IDS: &[&str] = &["chain"];
-pub const TIP_IDS: &[&str] = &["paw_digitigrade"];
 pub const PART_IDS: &[&str] = &["profile_head", "drop_ear", "blob", "prims", "membrane", "volume"];
 
 pub fn implemented() -> Vec<&'static str> {
-    let mut v: Vec<&str> = BODY_IDS.iter().chain(TIP_IDS).chain(PART_IDS).copied().collect();
+    let mut v: Vec<&str> = BODY_IDS.iter().chain(PART_IDS).copied().collect();
     v.sort();
     v
 }
@@ -73,7 +71,6 @@ pub fn field_groups() -> Vec<gb_core::field_fact::FieldGroup> {
     groups.extend(prims::field_groups());
     groups.extend(sweep::field_groups());
     groups.extend(sections::field_groups());
-    groups.extend(paw::field_groups());
     groups.extend(articulation::field_groups());
     groups.extend(mesh_shape::field_groups());
     groups

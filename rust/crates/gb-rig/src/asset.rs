@@ -905,7 +905,7 @@ mod tests {
             "spine":[{"id":"a","z":-1,"y":2,"w":0.1,"h":0.1},{"id":"b","z":0,"y":2,"w":0.1,"h":0.1},{"id":"c","z":1,"y":2,"w":0.1,"h":0.1}],
             "rig":{"pivots":{"chest":[0.00123456789,2.253456789,0.1]}},
             "limbs":[{"uid":"leg","role":"leg","mirror":false,"mount":{"bind":["a","b",1]},
-                "segments":[[0,-1,0]],"radii":[0.1,0.1],"tip":{"part":"hoof"}}]
+                "segments":[[0,-1,0]],"radii":[0.1,0.1],"tip":{"part":"prims","params":{"shapes":[{"type":"cone","a":[0,0.020000000000000004,0],"b":[0,-0.09000000000000001,0.025],"r":[0.1,0.125]}],"contacts":{"heel":[0,-0.2,-0.034999999999999996],"toe":[0,-0.2,0.085]}}}}]
         }));
         let lay=layout(&recipe).unwrap();let index=index_bones(&lay);
         let b=index["leg_0"];let e=index["leg_end"];
@@ -945,7 +945,7 @@ mod tests {
             "spine": [{"id":"a","z":-1,"y":2,"w":0.1,"h":0.1},{"id":"b","z":0,"y":2,"w":0.1,"h":0.1},{"id":"c","z":1,"y":2,"w":0.1,"h":0.1}],
             "rig": {"pivots":{"chest":[0.0,2.25,0.1]}},
             "limbs": [{"uid":"leg","role":"leg","mirror":false,"mount":{"bind":["a","b",1]},
-                "segments":[[0,-1,0]], "radii":[0.1,0.1], "tip":{"part":"hoof"}}],
+                "segments":[[0,-1,0]], "radii":[0.1,0.1], "tip":{"part":"prims","params":{"shapes":[{"type":"cone","a":[0,0.020000000000000004,0],"b":[0,-0.09000000000000001,0.025],"r":[0.1,0.125]}],"contacts":{"heel":[0,-0.2,-0.034999999999999996],"toe":[0,-0.2,0.085]}}}}],
             "clay": {"voxel": 0}
         }));
         let a = draft(&recipe).unwrap();

@@ -284,6 +284,125 @@ impl Patch {
     pub fn triangles(&self) -> &[u32] { &self.faces }
 }
 
+// Parameter on an edge that intersects a triangle, using the same finite
+// segment test as gb_core::bvh::cuts. Coplanar edges do not identify an inside.
+fn rim_hit(a: V3, b: V3, t: [V3; 3]) -> Option<f64> {
+    let (d, e, f) = (sub(b, a), sub(t[1], t[0]), sub(t[2], t[0]));
+    let h = cross(d, f);
+    let det = dot(e, h);
+    if det == 0.0 { return None; }
+    let s = sub(a, t[0]);
+    let x = dot(s, h) / det;
+    let q = cross(s, e);
+    let (y, z) = (dot(d, q) / det, dot(f, q) / det);
+    (x >= 0.0 && y >= 0.0 && x + y <= 1.0 && (0.0..=1.0).contains(&z)).then_some(z)
+}
+
+/// Actual intersection curves may cross several triangle pairs. Adjacent
+/// segments meet at an endpoint; simply sharing a large triangle is not
+/// enough (two distinct crossings can lie on the same coarse face).
+fn crossing_regions(mesh: &Mesh, p: &[f32], crossed: &[(u32, u32)]) -> Option<Vec<usize>> {
+    fn root(parents: &mut [usize], mut i: usize) -> usize {
+        while parents[i] != i {
+            parents[i] = parents[parents[i]];
+            i = parents[i];
+        }
+        i
+    }
+    let eps = 1e-8 * mesh.height;
+    let origin = corners(p,&mesh.indices,crossed.first()?.0 as usize)[0];
+    let mut parents: Vec<usize> = (0..crossed.len()).collect();
+    let mut nearby = HashMap::<[i64; 3], Vec<(V3, usize, usize)>>::new();
+    let mut nodes = 0usize;
+    let mut segments = HashSet::<(usize,usize)>::new();
+    for (i, &(a, b)) in crossed.iter().enumerate() {
+        let (a, b) = (corners(p, &mesh.indices, a as usize), corners(p, &mesh.indices, b as usize));
+        let mut ends=vec![];
+        for (a, b) in [(a, b), (b, a)] {
+            for k in 0..3 {
+                let (u, v) = (a[k], a[(k+1)%3]);
+                let Some(t) = rim_hit(u, v, b) else { continue };
+                let at = add(u, scale(sub(v,u),t));
+                let grid = sub(at,origin).map(|x| (x / eps).floor());
+                // Extremely disproportionate or malformed coordinates cannot
+                // justify suppression. Do not collapse them into one hash cell.
+                if grid.iter().any(|x| !x.is_finite() || x.abs()>=i64::MAX as f64) { return None; }
+                let cell = grid.map(|x| x as i64);
+                let mut matched = None;
+                for x in -1i64..=1 { for y in -1i64..=1 { for z in -1i64..=1 {
+                    let key = [cell[0].saturating_add(x),cell[1].saturating_add(y),cell[2].saturating_add(z)];
+                    for &(q,j,node) in nearby.get(&key).into_iter().flatten() {
+                        if len2(sub(at,q)) <= eps*eps {
+                            if matched.is_some_and(|n|n!=node) { return None; }
+                            let (a,b) = (root(&mut parents,i),root(&mut parents,j));
+                            parents[a.max(b)] = a.min(b);
+                            matched = Some(node);
+                        }
+                    }
+                } } }
+                let node=matched.unwrap_or_else(|| {
+                    let k=nodes; nodes+=1; nearby.entry(cell).or_default().push((at,i,k)); k
+                });
+                if !ends.contains(&node) { ends.push(node); }
+            }
+        }
+        match ends.as_slice() {
+            [a,b] => { segments.insert(((*a).min(*b),(*a).max(*b))); },
+            [_] => {}, // tangent: may touch another segment, never proves its own rim.
+            _ => return None,
+        }
+    }
+    // If curves meet in a branching junction, a rim connection is not proof
+    // that a separate piercing is absent. Fall back to the old estimate.
+    let mut degree=vec![0usize;nodes];
+    for (a,b) in segments {
+        degree[a]+=1; degree[b]+=1;
+        if degree[a]>2 || degree[b]>2 { return None; }
+    }
+    Some((0..crossed.len()).map(|i| root(&mut parents,i)).collect())
+}
+
+/// Interior interval samples on the actual open rim, not just its corners.
+/// Crossing pairs already exclude the join's seat. A tangent has no interior
+/// interval; winding and positive distance below disambiguate it. Welded IDs
+/// identify topology only: the interval parameter uses the actual posed face.
+fn rim_intervals(mesh: &Mesh, p: &[f32], sheet: &Patch, side: usize, crossed: &[(u32, u32)]) -> Vec<(Spot, Vec<usize>)> {
+    type Keys = Vec<(f64, Option<usize>)>;
+    let mut edges = std::collections::BTreeMap::<(u32, u32), (u32, Keys)>::new();
+    for (i, &(a, b)) in crossed.iter().enumerate() {
+        let (f, g) = if side == 0 { (a, b) } else { (b, a) };
+        let v = mesh.own(f);
+        if v[0] == v[1] || v[0] == v[2] || v[1] == v[2] { continue; }
+        let c = corners(p, &mesh.indices, f as usize);
+        let t = corners(p, &mesh.indices, g as usize);
+        for k in 0..3 {
+            let (a, b) = (v[k], v[(k+1)%3]);
+            let edge = (a.min(b), a.max(b));
+            if !sheet.rim.contains(&edge) { continue; }
+            if let Some(z) = rim_hit(c[k], c[(k+1)%3], t) {
+                let z = if a < b { z } else { 1.0-z };
+                edges.entry(edge).or_insert_with(|| (f, vec![(0.0,None),(1.0,None)])).1.push((z,Some(i)));
+            }
+        }
+    }
+    let mut samples = vec![];
+    for ((a, b), (f, mut keys)) in edges {
+        keys.sort_by(|a,b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        let mut ends: Vec<(f64,Vec<usize>)> = vec![];
+        for (t,i) in keys {
+            if ends.last().is_none_or(|(prev,_)| (t-*prev).abs()>1e-12) { ends.push((t,vec![])); }
+            if let Some(i) = i { ends.last_mut().unwrap().1.push(i); }
+        }
+        let v = mesh.own(f);
+        for w in ends.windows(2) {
+            let t = (w[0].0 + w[1].0) * 0.5;
+            let here = Spot { face: f as usize, share: v.map(|v| if v == a { 1.0-t } else if v == b { t } else { 0.0 }) };
+            samples.push((here,w[0].1.iter().chain(&w[1].1).copied().collect()));
+        }
+    }
+    samples
+}
+
 /// Two parts of one skin that may meet, or one that may meet itself.
 pub struct Pair {
     pub a: Arc<Patch>,
@@ -581,7 +700,67 @@ impl Pair {
             }
             if let Some((total,_)) = area { r.affected_share = r.affected_share.max(covered / total.max(1e-30)); }
         }
-        if r.crosses && (self.a.sheet || b.sheet) {
+        // A sheet can slide its open edge into a solid rather than be pierced
+        // through its middle. In that case the sheet-in-solid depth is the
+        // meaningful one, not how far the solid reaches past the sheet.
+        let mut slid = false;
+        let mut mixed = false;
+        if r.crosses && self.a.sheet != b.sheet {
+            let (side, sheet, solid, tree) = if b.sheet { (1, b, &*self.a, ta) } else { (0, &*self.a, b, tb) };
+            let wraps = pose.winding(solid, tree);
+            let (lo,hi) = pose.bounds(solid);
+            let depth_at = |q: V3| {
+                if (0..3).any(|k|q[k]<lo[k] || q[k]>hi[k]) { return None; }
+                let w = wraps.at(tree, q);
+                if w <= 0.5 { return None; }
+                let h = tree.closest(q, f64::INFINITY, |_, _| true)?;
+                (h.t > 1e-9 * mesh.height).then_some((w, h))
+            };
+            let rest_wraps = std::cell::OnceCell::new();
+            let rest_bounds = std::cell::OnceCell::new();
+            let mut rim_pairs = vec![];
+            for (here, pairs) in rim_intervals(mesh, p, sheet, side, &crossed) {
+                let q = mesh.at(p, here);
+                let Some((w, h)) = depth_at(q) else { continue };
+                rim_pairs.extend(pairs);
+                // These interval samples move along the edge as it intersects,
+                // so they cannot use a fixed quarter-grid ReviewPoint key.
+                // Check this exact skin point at rest before applying intent.
+                let there = mesh.on(solid.faces[h.face] as usize, p, h.point);
+                let spots = if side == 0 { [here, there] } else { [there, here] };
+                let limit = if let Some(review) = review {
+                    if review.rest.is_some() {
+                        let was = mesh.at(&mesh.rest, here);
+                        let (lo,hi) = rest_bounds.get_or_init(|| solid.bounds(&mesh.rest));
+                        if (0..3).all(|k|was[k]>=lo[k] && was[k]<=hi[k]) {
+                            let wr = rest_wraps.get_or_init(|| Winding::new(&solid.tree));
+                            if wr.at(&solid.tree, was) > 0.5 && solid.tree.closest(was, f64::INFINITY, |_, _| true).is_some_and(|h| h.t > 1e-12) { continue; }
+                        }
+                    }
+                    let limit = review.allowed.and_then(|f| f(spots));
+                    if limit.is_some_and(|n| h.t <= n + enough) { continue; }
+                    limit
+                } else { None };
+                if worse(h.t, limit, best.depth, best.limit) {
+                    let way = scale(sub(h.point, q), 1.0 / h.t);
+                    best = if side == 0 { Best { depth: h.t, spots: Some(spots), points: [q, h.point], out: way, wraps: w, limit } }
+                        else { Best { depth: h.t, spots: Some(spots), points: [h.point, q], out: scale(way, -1.0), wraps: w, limit } };
+                }
+            }
+            if !rim_pairs.is_empty() {
+                // Suppress the sheet-through estimate only if *all* crossing
+                // regions meet a genuinely buried rim interval. A different
+                // central piercing must remain visible, even with an allowed
+                // or preexisting rim elsewhere. Its pair-wide fallback depth
+                // is explicitly uncertain rather than a claim of local depth.
+                slid = crossing_regions(mesh,p,&crossed).is_some_and(|regions| {
+                    let rim_regions: HashSet<_> = rim_pairs.iter().map(|&i| regions[i]).collect();
+                    regions.iter().all(|r| rim_regions.contains(r))
+                });
+                mixed = !slid;
+            }
+        }
+        if r.crosses && (self.a.sheet || b.sheet) && !slid {
             // Past a sheet there is no inside. What passes through comes out by
             // the nearer of its ends.
             let (side, from, to, tree) = if b.sheet { (0, &*self.a, b, tb) } else { (1, b, &*self.a, ta) };
@@ -628,8 +807,11 @@ impl Pair {
                     }
                 }
             }
-            r.doubt = Some(SHEET);
+            r.doubt = Some(if mixed { "the sheet has a buried rim and a separate or unresolved crossing region; the sheet-through depth is an estimate" } else { SHEET });
         } else if best.depth > 0.0 && best.wraps < 0.7 { r.doubt = Some(HOLE); }
+        else if slid && best.depth == 0.0 && review.is_none() {
+            r.doubt = Some("the sheet rim enters the solid but no qualifying depth was measured");
+        }
         (r.depth, r.spots, r.points, r.out, r.touch_limit) = (best.depth, best.spots, best.points, best.out, best.limit);
         if r.depth <= 0.0 && far { self.apart(mesh, p, (ta, tb), enough, &mut r); }
         r
@@ -1220,6 +1402,77 @@ mod tests {
         // Behind it is not inside it.
         let r = meet(block([0.05, -0.6, 0.05], [0.1, 0.3, 0.1], 4), web);
         assert!(r.depth == 0.0 && !r.crosses && near(r.gap.unwrap(), 0.3), "{r:?}");
+    }
+
+    #[test]
+    fn a_long_open_rim_sliding_into_a_solid_measures_the_sheet_not_its_thickness() {
+        // At y=0.1 the solid reaches 0.4/0.6 past the sheet, but its rim
+        // slides only 0.05 into the side. No sheet corner or quarter-grid
+        // point is inside: the rim spans x=-2 to 2 and the solid is off-grid.
+        let sheet = (vec![-2., 0.1, 0.15, 2., 0.1, 0.15, 2., 0.1, 2., -2., 0.1, 2.],
+                     vec![0, 1, 2, 0, 2, 3]);
+        for n in [1, 2, 4] {
+            let solid = block([0.43, 0., 0.], [0.08, 0.5, 0.2], n);
+            for swap in [false, true] {
+                let (a, b) = if swap { (solid.clone(), sheet.clone()) } else { (sheet.clone(), solid.clone()) };
+                let r = meet(a, b);
+                assert!(r.crosses && near(r.depth, 0.05) && r.doubt != Some(SHEET), "{n}/{swap}: {r:?}");
+                let (q, h) = if swap { (r.points[1], r.points[0]) } else { (r.points[0], r.points[1]) };
+                assert!(near(q[2], 0.15) && near(h[2], 0.2) && near(len(sub(q, h)), r.depth), "{r:?}");
+            }
+        }
+        let solid = block([0.43, 0., 0.], [0.08, 0.5, 0.2], 2);
+        let mut clear = sheet.clone();
+        for p in clear.0.chunks_exact_mut(3) { p[2] += 0.06; }
+        let r = meet(clear.clone(), solid.clone());
+        assert!(!r.crosses && r.depth == 0.0, "{r:?}");
+
+        let (p, t, own) = join(&[sheet, solid]);
+        let mut rest = p.clone();
+        for v in rest[..clear.0.len()].chunks_exact_mut(3) { v[2] += 0.06; }
+        let mesh = Mesh::new(rest.clone(), t.clone());
+        let pair = pair_of(&mesh, &|f| own[f] == 0, Some(&|f| own[f] == 1), false);
+        let pose = Posed::new(p.clone(), p.clone());
+        let uncached = pair.measure(&mesh, &pose, 1e-3);
+        pose.cross_all(&mesh);
+        let cached = pair.measure(&mesh, &pose, 1e-3);
+        assert_eq!(cached.depth, uncached.depth);
+        assert_eq!(cached.spots, uncached.spots);
+        let at_rest = pair.review_rest(&mesh, &Posed::new(rest.clone(), rest), 1e-3);
+        let r = pair.measure_review(&mesh, &pose, 1e-3, 0.01, &at_rest, None);
+        assert!(near(r.depth, 0.05), "{r:?}");
+        let r = pair.measure_review(&mesh, &pose, 1e-3, 0.01, &at_rest, Some(&|_| Some(0.06)));
+        assert!(r.crosses && r.depth == 0.0 && r.touch_limit.is_none(), "{r:?}");
+        let r = pair.measure_review(&mesh, &pose, 1e-3, 0.01, &at_rest, Some(&|_| Some(0.02)));
+        assert!(near(r.depth, 0.05) && r.touch_limit == Some(0.02), "{r:?}");
+
+        // The same exact dynamic edge point was already inside at rest.
+        let mesh = Mesh::new(p.clone(), t);
+        let pair = pair_of(&mesh, &|f| own[f] == 0, Some(&|f| own[f] == 1), false);
+        let rest = pair.review_rest(&mesh, &pose, 1e-3);
+        let r = pair.measure_review(&mesh, &pose, 1e-3, 0.01, &rest, None);
+        assert!(r.depth == 0.0 && r.crosses, "{r:?}");
+    }
+
+    #[test]
+    fn an_existing_rim_must_not_hide_a_separate_middle_piercing() {
+        let rim = (vec![-2., 0.1, 0.15, 2., 0.1, 0.15, 2., 0.1, 2., -2., 0.1, 2.],
+                   vec![0,1,2,0,2,3]);
+        let web = (vec![3.,0.,-1.,5.,0.,-1.,5.,0.,1.,3.,0.,1.], vec![0,1,2,0,2,3]);
+        let a=block([0.43,0.,0.],[0.08,0.5,0.2],2);
+        let b=block([4.03,0.2,0.],[0.1,0.3,0.1],4);
+        let (p,t,own)=join(&[rim.clone(),web.clone(),a,b]);
+        let mut rest=p.clone();
+        // Shared logical sheet and solid patches, but the middle crossing
+        // wasn't present at rest; the rim was. Coarse sheet grid misses b.
+        for q in rest[rim.0.len()..rim.0.len()+web.0.len()].chunks_exact_mut(3) { q[1]+=2.; }
+        let mesh=Mesh::new(rest.clone(),t);
+        let pair=pair_of(&mesh,&|f| own[f]<2,Some(&|f| own[f]>=2),false);
+        let at=Posed::new(rest.clone(),rest);
+        let known=pair.review_rest(&mesh,&at,1e-3);
+        let pose=Posed::new(p.clone(),p);
+        let r=pair.measure_review(&mesh,&pose,1e-3,0.01,&known,None);
+        assert!(r.crosses && r.depth>=0.08 && r.doubt.is_some_and(|s|s.contains("separate or unresolved crossing")), "{r:?}");
     }
 
     /// The deepest and nearest are what looking at every corner and face gives,

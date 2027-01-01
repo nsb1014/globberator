@@ -601,14 +601,23 @@ fn check_discovery_runs_nothing_and_explicit_all_preserves_full_saved_measuremen
     }
     assert!(one.get("gates").is_none()&&one.get("diagnostics").is_none());
     let all=cli_ok(&p,&["check","model.json","--only","all","--dense","--no-anim","--fresh","--out","all"]);
-    let named=cli_ok(&p,&["check","model.json","--only","clips,ground,pieces,overlap,stretch,bend,rebuild","--dense","--no-anim","--fresh","--out","named"]);
+    let named=cli_ok(&p,&["check","model.json","--only","clips,ground,pieces,overlap,stretch","--dense","--no-anim","--fresh","--out","named"]);
     let (all_saved,named_saved)=(exact_report(&p,&all),exact_report(&p,&named));
     assert_eq!(all["pass"],true,"{all}");
     assert_eq!(all["pass"],named["pass"]);
-    for name in ["clips","ground","pieces","overlap","stretch","bend","rebuild"] {
+    for name in ["clips","ground","pieces","overlap","stretch"] {
         assert_ne!(all_saved["checks"][name]["result"],"not run");
         assert_eq!(all_saved["checks"][name]["result"],named_saved["checks"][name]["result"]);
     }
+    for name in ["bend","rebuild"] {
+        assert_eq!(all_saved["checks"][name]["result"],"not run");
+        assert_eq!(named_saved["checks"][name]["result"],"not run");
+    }
+    let special=cli_ok(&p,&["check","model.json","--only","bend,rebuild","--dense","--no-anim","--fresh","--out","special"]);
+    let special=exact_report(&p,&special);
+    for name in ["bend","rebuild"] { assert_ne!(special["checks"][name]["result"],"not run"); }
+    for name in ["clips","ground","pieces","overlap","stretch"] { assert_eq!(special["checks"][name]["result"],"not run"); }
+    assert!(special["gates"]["gates"].as_array().unwrap().iter().any(|g|g["gate"]=="deterministic build"));
     assert_eq!(all_saved["gates"],named_saved["gates"]);
     fn without_timing(v:&Value)->Value{
         let mut v=v.clone();

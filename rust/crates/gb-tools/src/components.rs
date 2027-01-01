@@ -314,7 +314,7 @@ pub fn sample(recipe: &Recipe, preset: &Value, uid: Option<&str>, triangles: &[u
                 Err(e) => json!({"input": k, "value": v, "pass": false, "error": format!("{e:#}")}),
                 Ok((next, _)) => {
                     let r = Recipe::from_value(next)?;
-                    let opts = crate::pipeline::BuildOptions { anim: false, triangles: triangles.to_vec(), ..Default::default() };
+                    let opts = crate::pipeline::BuildOptions { anim: false, triangles: triangles.to_vec(), checks: crate::checks::Plan::of(Some(vec!["pieces".into()]), false)?, ..Default::default() };
                     match crate::pipeline::build_asset(&r, &opts) {
                         Err(e) => json!({"input": k, "value": v, "pass": false, "error": format!("{e:#}")}),
                         Ok(res) => {

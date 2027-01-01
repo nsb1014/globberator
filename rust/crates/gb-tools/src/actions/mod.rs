@@ -276,6 +276,7 @@ fn technical_help(command: &str) -> &'static str {
         "rig mass" => "Own and descendant mass are distinct; inertia order xx yy zz xy yz zx. Open surfaces are excluded, overlaps counted once. Material declarations affect mass estimates, not the build.",
         "motion clear" => "Candidate measurement uses sampled full clay, not continuous clearance. First/last pose preserved unless --ends free; ease may extend outside from/to. Input unchanged; null clearance is unmeasured, not success.",
         "motion mend" => "Named bone form uses follow shapes; between-parts mode uses a clip shape. Same id replaces its earlier shape. Measurements sample times/levels, not continuous clearance.",
+        "check" => "For a recipe, gates.complete covers clips,ground,pieces,overlap,stretch, not visual review; pass is null if incomplete and none failed. Overlap and stretch need built clips. For --against, omit --only, use --only all alone, or name all five plus optional bend/rebuild. Optional diagnostics measured on only one side appear in changes.uncomparedChecks, not as new or fixed. Omitted clips do not clear earlier findings; an incomplete new report gives changes.notCompared.",
         "kept" => "artifactReady means saved hashes are valid; finished means ready and not rejected. Failed optional checks do not prohibit a valid delivery; pass:null is not a pass. Same inputs reuse saved export; named check result is tied to its hash. Restore copies exact recipe bytes, and deliver copies exact saved files, without rebuilding or checking.",
         "preset derive" => "A user-authored reusable fragment, not a bundled preset: local-part, limb, clip or component. Project-local copies record provenance.",
         "preset apply" => "Copies into a self-contained recipe; matching --uid replaces. Explicit remapping uses exact IDs.",
@@ -744,6 +745,8 @@ mod tests {
         }
         assert!(help(&["motion"]).unwrap().contains("motion mend") && help(&["motion", "none"]).unwrap_err().to_string().contains("clear, mend"));
         assert!(help(&["moton"]).unwrap_err().to_string().contains("Perhaps motion"));
+        let check = help(&["check"]).unwrap().split_whitespace().collect::<Vec<_>>().join(" ");
+        for fact in ["clips,ground,pieces,overlap,stretch", "bend and rebuild by name", "changes.uncomparedChecks", "changes.notCompared"] { assert!(check.contains(fact), "{fact}"); }
     }
 
     #[test]

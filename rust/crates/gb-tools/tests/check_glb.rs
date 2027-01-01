@@ -67,6 +67,55 @@ fn run(name: &str, doc: &Value, bin: &[u8], expected: &[&str]) -> anyhow::Result
 fn kinds(v: &Value) -> Vec<&str> { v["findings"].as_array().unwrap().iter().filter_map(|f| f["kind"].as_str()).collect() }
 
 #[test]
+fn unused_vertices_do_not_create_pieces_but_real_loose_boxes_do() {
+    let dir = common::scratch("pieces-unused-vertex");
+    for native in [false,true] {
+        for loose in [false,true] {
+            let mut positions = vec![
+                0.,0.,0., 1.,0.,0., 1.,1.,0., 0.,1.,0.,
+                0.,0.,1., 1.,0.,1., 1.,1.,1., 0.,1.,1.,
+            ];
+            let box_indices = vec![0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,
+                3,7,6,3,6,2,0,4,7,0,7,3,1,2,6,1,6,5];
+            let mut indices = box_indices.clone();
+            if loose {
+                for v in positions.clone().chunks_exact(3) {
+                    positions.extend([v[0]+4.,v[1],v[2]]);
+                }
+                indices.extend(box_indices.iter().map(|i| i+8));
+            } else {
+                // A real vertex in the accessor, 4 m away, with no index
+                // referring to it. All vertex attributes have equal counts.
+                positions.extend([4.,0.,0.]);
+            }
+            let n = positions.len()/3;
+            let doc = Document {
+                scene_name: "pieces".into(),
+                joints: vec![Joint { name: "root".into(), parent: None, rest: [0.;3] }],
+                meshes: vec![MeshData { name:"box".into(), positions, indices,
+                    normals:[0.,1.,0.].repeat(n), joints:vec![0;4*n], weights:[1.,0.,0.,0.].repeat(n), ..Default::default() }],
+                material: Material::Clay { name:"plain".into(), roughness:0.5 },
+                animations: vec![], scene_extras: native.then(||json!({"clayVoxelM":0.01})),
+            }.to_glb().unwrap();
+            let p = dir.join(format!("box-{native}-{loose}.glb"));
+            std::fs::write(&p, doc).unwrap();
+            let out = dir.join(format!("checked-{native}-{loose}"));
+            let reply = common::cli(&["check","--glb",p.to_str().unwrap(),"--only","pieces","--out",out.to_str().unwrap()]).unwrap();
+            let report = common::read_json(std::path::Path::new(reply["report"].as_str().unwrap()));
+            assert_eq!(report["validation"]["errors"],0,"{report}");
+            assert_eq!(report["requestedChecks"],json!(["pieces"]));
+            let gate = report["gates"].as_array().unwrap().iter().find(|g|g["gate"]=="no detached or missing geometry").unwrap();
+            let row = &gate["detail"]["lods"][0];
+            assert_eq!(row["pieces"], if loose {2} else {1}, "{row}");
+            assert_eq!(row["detachedPieces"], if loose {json!([8])} else {json!([])}, "{row}");
+            assert_eq!(gate["pass"], !native || !loose, "{gate}");
+            assert_eq!(reply["pass"], !native || !loose, "{reply}");
+            assert_eq!(kinds(&report).contains(&"detachedPieces"), loose && !native, "{report}");
+        }
+    }
+}
+
+#[test]
 fn an_exported_file_and_its_recipe_agree_on_every_shared_check() {
     let mut r = bodies::walker("walker");
     r["expectations"] = json!({"clips": ["idle", "walk"]});

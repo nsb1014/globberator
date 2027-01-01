@@ -149,6 +149,8 @@ jobs:
           head -n 1 "$RUNNER_TEMP/ffmpeg-version" | tee -a "$GITHUB_STEP_SUMMARY"
           printf 'FFMPEG=%s\n' "$(command -v ffmpeg)" >> "$GITHUB_ENV"
 
+      # PR caches are scoped to their PR; a full run dispatched on main
+      # seeds the fallback cache that later independent draft PRs can restore.
       - name: Restore bounded release build cache
         id: rust_cache
         continue-on-error: true
@@ -165,6 +167,7 @@ jobs:
             native-v1-${{ runner.os }}-${{ runner.arch }}-rust1.100.1-release-debug0-${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/crates/*/Cargo.toml', 'rust/.cargo/config*') }}-
 
       - name: Compile and run selected native tests serially
+        id: native_tests
         shell: bash
         working-directory: rust
         env:
@@ -179,27 +182,59 @@ jobs:
           root = pathlib.Path(os.environ["GITHUB_WORKSPACE"])
           started = time.monotonic()
           results = []
+          harness_pattern = re.compile(r"^\s*(?:Running (?:unittests |tests/)|Doc-tests\b)")
+          running_pattern = re.compile(r"^running (\d+) tests?\s*$")
           summary_pattern = re.compile(
-              r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored;")
+              r"^test result: (?:ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored; (\d+) measured; (\d+) filtered out;")
 
           def command(label, args, tests=False):
               print(f"\n=== {label}: {args!r} ===", flush=True)
               t = time.monotonic()
               totals = [0, 0, 0]
               suites = 0
+              harness, expected, last_summary = None, None, None
+              incomplete = []
+
+              def finish_harness():
+                  nonlocal suites
+                  if harness is None:
+                      return
+                  # Some tests invoke another copy of the test executable.
+                  # Its nested libtest summary appears before the parent's
+                  # summary; count the final summary of each Cargo harness.
+                  if expected is None or last_summary is None:
+                      incomplete.append((harness, expected, last_summary))
+                      return
+                  passed, failed, ignored, measured, filtered = last_summary
+                  suites += 1
+                  for i, n in enumerate((passed, failed, ignored)):
+                      totals[i] += n
+                  if passed + failed + ignored + measured != expected or filtered != 0:
+                      incomplete.append((harness, expected, last_summary))
+
               with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, encoding="utf-8", errors="replace") as p:
                   for line in p.stdout:
                       print(line, end="", flush=True)
-                      if tests and (match := summary_pattern.match(line)):
-                          for i, n in enumerate(match.groups()):
-                              totals[i] += int(n)
-                          suites += 1
+                      if not tests:
+                          continue
+                      if harness_pattern.match(line):
+                          finish_harness()
+                          harness, expected, last_summary = line.strip(), None, None
+                      elif harness is not None:
+                          if expected is None and (match := running_pattern.match(line)):
+                              expected = int(match.group(1))
+                          if match := summary_pattern.match(line):
+                              last_summary = tuple(map(int, match.groups()))
                   status = p.wait()
+              finish_harness()
               elapsed = time.monotonic()-t
-              # A successful test command with no harness results is not a run.
-              if tests and status == 0 and (not suites or totals[2]):
-                  print("Missing harness results or ignored tests", flush=True)
+              if incomplete:
+                  print("Incomplete or unexpectedly filtered top-level Cargo harnesses:", incomplete, flush=True)
+              # A successful test command with missing/ignored harness
+              # coverage is not a verified full or focused regression run.
+              if tests and status == 0 and (not suites or totals[2] or incomplete):
+                  print("Missing, filtered or ignored top-level harness results", flush=True)
                   status = 1
               results.append((label, status, suites, *totals, elapsed))
               print(f"{label}: exit {status}, {suites} harness summaries, {totals}, {elapsed:.1f}s", flush=True)
@@ -211,11 +246,14 @@ jobs:
               # can affect every integration file in its crate.
               meta = json.loads(subprocess.check_output(
                   ["cargo","metadata","--locked","--no-deps","--format-version=1"]))
-              by_path, packages, tests = {}, {}, defaultdict(set)
+              by_path, packages, tests, crate_prefixes = {}, {}, defaultdict(set), {}
               for p in meta["packages"]:
                   name = p["name"]
-                  prefix = pathlib.Path(p["manifest_path"]).parent.relative_to(root).as_posix()+"/tests/"
+                  crate_prefix = pathlib.Path(p["manifest_path"]).parent.relative_to(root).as_posix()+"/"
+                  prefix = crate_prefix+"tests/"
                   packages[prefix] = name
+                  if any(set(t["kind"]) & {"lib","bin","rlib","dylib","cdylib","staticlib","proc-macro"} for t in p["targets"]):
+                      crate_prefixes[crate_prefix] = name
                   for t in p["targets"]:
                       if "test" not in t["kind"]:
                           continue
@@ -227,11 +265,12 @@ jobs:
                   ["git","merge-base",os.environ["PR_BASE"],os.environ["EXPECTED_COMMIT"]],text=True).strip()
               changes = subprocess.check_output(
                   ["git","diff","--name-only","-z","--no-renames",base,os.environ["EXPECTED_COMMIT"]])
-              selected = set()
+              selected, changed_crates = set(), set()
               for raw in changes.split(b"\0"):
                   if not raw:
                       continue
                   path = os.fsdecode(raw)
+                  changed_crates.update(name for prefix,name in crate_prefixes.items() if path.startswith(prefix))
                   if path in by_path:
                       selected.add(by_path[path])
                       continue
@@ -247,21 +286,25 @@ jobs:
                       print(f"Shared or moved test input {path!r}: running all {package} integration targets",flush=True)
                       selected.update(tests[package])
                       break
-              return sorted(selected)
+              return sorted(selected), sorted(changed_crates)
 
           failed = True
           try:
               check = command("workspace compile check",["cargo","check","--locked","--release",
                   "--workspace","--tests","--keep-going"])
               if check == 0:
+                  with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf-8") as f:
+                      f.write("compile_ok=true\n")
                   if os.environ["MODE"] == "full":
                       failed = bool(command("full workspace",["cargo","test","--locked","--release",
                           "--no-fail-fast","--workspace"],True))
                   else:
-                      targets = integration_targets()
-                      print("Changed integration targets:", targets, flush=True)
+                      targets, changed_crates = integration_targets()
+                      crates = sorted({"gb-cli","gb-render","gb-tools",*changed_crates})
+                      print("Focused crates:", crates, "Changed integration targets:", targets, flush=True)
+                      packages = [arg for crate in crates for arg in ("-p",crate)]
                       failed = bool(command("focused lib/bin",["cargo","test","--locked","--release",
-                          "--no-fail-fast","-p","gb-cli","-p","gb-render","-p","gb-tools","--lib","--bins"],True))
+                          "--no-fail-fast",*packages,"--lib","--bins"],True))
                       for package, test in targets:
                           status = command(f"{package}/{test}",["cargo","test","--locked","--release",
                               "--no-fail-fast","-p",package,"--test",test],True)
@@ -281,7 +324,8 @@ jobs:
 
       - name: Guard cache storage
         id: cache_budget
-        if: success() && steps.rust_cache.outputs.cache-primary-key != '' && steps.rust_cache.outputs.cache-hit != 'true'
+        # Keep reusable compilation even when a focused test failed.
+        if: ${{ !cancelled() && steps.native_tests.outputs.compile_ok == 'true' && steps.rust_cache.outputs.cache-primary-key != '' && steps.rust_cache.outputs.cache-hit != 'true' }}
         shell: bash
         run: |
           # Bound the input to the compressed cache archive. Require estimated
@@ -303,7 +347,7 @@ jobs:
           fi
 
       - name: Save bounded release cache
-        if: success() && steps.cache_budget.outputs.save == 'true'
+        if: ${{ !cancelled() && steps.cache_budget.outputs.save == 'true' }}
         continue-on-error: true
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:

@@ -16,6 +16,7 @@ fn describe_field_is_exact_short_and_discoverable() {
     assert_eq!(v["field"],leaf);
     assert!(v["fact"].as_str().unwrap().contains("skin"));
     assert!(v.get("children").is_none());
+    assert!(v.get("example").is_none(), "{v}");
     assert!(output.stdout.len()<1000);
     let parent=run(&["describe","--field","motion.clips.ops.hold"]);
     assert!(parent.status.success(),"{}",String::from_utf8_lossy(&parent.stderr));
@@ -105,6 +106,7 @@ fn field_mcp_matches_cli_and_refuses_mixed_modes_before_path_checks() {
     let o=Command::new(BIN).current_dir(root.path()).args(["describe","--field",leaf]).output().unwrap();
     assert!(o.status.success(),"{}",String::from_utf8_lossy(&o.stderr));
     let expected:Value=serde_json::from_slice(&o.stdout).unwrap();
+    assert!(expected.get("example").is_none(), "{expected}");
     let mut child=Command::new(BIN).current_dir(root.path())
         .args(["mcp","--project",root.path().to_str().unwrap()])
         .env_remove("GLOBBERATOR_PROJECT").env_remove("GLOBBERATOR_READ_ROOTS")
@@ -137,6 +139,20 @@ fn field_mcp_matches_cli_and_refuses_mixed_modes_before_path_checks() {
     let indexed=call(5,json!({"field":"motion.clips.sway.ops[0].limb"}));
     assert_eq!(indexed["isError"],true);
     assert!(indexed["content"][0]["text"].as_str().unwrap().contains("motion.clips.ops.KIND.limb"),"{indexed}");
+    for (id, part, path) in [(6, "prims", "parts.params.prims.shapes.cone.r"),
+        (7, "chain", "limbs.tip.params.prims.hinges")] {
+        let o = Command::new(BIN).current_dir(root.path()).args(["describe","--part",part]).output().unwrap();
+        assert!(o.status.success(), "{part}: {}", String::from_utf8_lossy(&o.stderr));
+        let cli: Value = serde_json::from_slice(&o.stdout).unwrap();
+        let reply = call(id, json!({"part":part}));
+        assert_eq!(reply["isError"], false, "{reply}");
+        let mcp: Value = serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(cli, mcp, "{part}");
+        let leaf = Command::new(BIN).current_dir(root.path()).args(["describe","--field",path]).output().unwrap();
+        assert!(leaf.status.success(), "{path}");
+        let leaf: Value = serde_json::from_slice(&leaf.stdout).unwrap();
+        assert_eq!(cli["fieldFacts"]["facts"][path], leaf["fact"], "{part}: {path}");
+    }
     drop(call);
     drop(input); child.kill().ok(); child.wait().unwrap();
 }

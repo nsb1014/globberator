@@ -5,13 +5,13 @@ description: Use when an existing asset has legs clipping the body, sinking or s
 
 # Review and fix
 
-These are optional routes for examining an existing asset and locating a reported fault. The brief defines the requested result.
+Export, contact and deformation evidence.
 
-1. **See the actual output.** `globberator render --glb FILE.glb --clip NAME --frames 4 --views side,front,top --out DIR` shows comparable color frames (omit clip for rest). Intermediate poses and close-up views reveal faults hidden by other frames or angles.
-2. **Localize part contact.** `globberator motion touch FILE.glb --recipe RECIPE --between A,B --clips NAME --lod all --out DIR` measures a named pair and gives witness pictures. `globberator motion touch FILE.glb --list` helps identify parts. Other angles distinguish an intended seat from clipping.
-3. **Distinguish diagnostics.** `globberator motion audit FILE.glb --recipe RECIPE --clips NAME` measures support drift, ground crossings and hinges, not part-to-part clipping. `globberator motion deform FILE.glb --clips NAME --bones BONE --recipe RECIPE --diagnose DIR` examines a skin problem. `globberator lod review FILE.glb --out DIR` compares lost detail. Each measures a different phenomenon; none measures all aspects of the result.
-4. **Preview changes.** `globberator help apply` explains exact edit operations; `globberator try RECIPE --clip NAME --views side,front,top` previews a local revision. Rest fusion is geometry connectivity, not something weight painting can separate. A moving overlap can arise from geometry, joint motion or paths.
-5. **Compare and deliver the reviewed artifact.** `globberator keep RECIPE` saves the exact export. Comparable views/times/LODs allow a comparison on that file. `globberator video --glb FILE.glb --clips NAME --out review.mp4` reveals problems during real-speed motion.
+- **Export views.** `globberator help render` describes color-frame rendering from a GLB or recipe. The clip, frames and views options select the samples; without a clip the result shows rest. Intermediate poses and close-up views reveal faults hidden by other frames or angles.
+- **Part-contact witnesses.** `globberator motion touch FILE.glb --recipe RECIPE --between A,B --clips NAME --out DIR` measures a named pair and gives witness pictures; --lod selects the detail level(s). `globberator motion touch FILE.glb --list` helps identify parts. Other angles distinguish an intended seat from clipping.
+- **Diagnostic coverage.** `globberator motion audit FILE.glb --recipe RECIPE --clips NAME` measures support drift, ground crossings and hinges, not part-to-part clipping. `globberator motion deform FILE.glb --clips NAME --bones BONE --recipe RECIPE --diagnose DIR` examines a skin problem. `globberator lod review FILE.glb --out DIR` compares lost detail. Each measures a different phenomenon; none measures all aspects of the result.
+- **Edit previews.** `globberator help apply` explains exact edit operations; `globberator try RECIPE --clip NAME --views VIEWS` previews a local revision. Rest fusion is geometry connectivity, not something weight painting can separate. A moving overlap can arise from geometry, joint motion or paths.
+- **Saved export and playback.** `globberator keep RECIPE` saves the exact export. Comparable views/times/LODs allow a comparison on that file. `globberator video --glb FILE.glb --clips NAME --out FILE.mp4` reveals problems during real-speed motion.
 
 **Result distinctions**
 - Camera and sample timing change what is visible. A smaller diagnostic number alone does not establish the requested improvement; equivalent views allow comparison.

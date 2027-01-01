@@ -88,7 +88,7 @@ const SWING: &[FieldFact] = &[
     FieldFact::new("lift", "Fraction of deeper bend; default 0.5."),
 ];
 const CONTACT: &[FieldFact] = &[
-    FieldFact::new("limb", "Required exact leg support key; spineless needs declared heel/toe contacts. Plant/release alternate. Plant verifies the baked support: absolute height <1% of leg length and horizontal drift <=5% of leg length; violation or no sampled keys gives motion.typedContact. This is not a solver."),
+    FieldFact::new("limb", "Required exact leg support key; spineless needs declared heel/toe contacts. Plant/release alternate. Plant verifies the baked support marker (lowest contacting skin for declared floor support): absolute height <1% of leg length and horizontal drift <=5% of leg length; violation or no sampled keys gives motion.typedContact. This is not a solver."),
     FieldFact::new("at", "Required time seconds 0..clip length; replaces start/end. Plant lasts until release or clip end (may wrap a loop or cover a cycle). Only verified plant/release produce footdown/footup events; unmarked support is unknown."),
 ];
 const BALANCE: &[FieldFact] = &[
@@ -566,7 +566,7 @@ impl Compiled {
                     Value1::Pulse{angle,..}=>angle.abs()>1e-6,
                     _=>false,
                 };
-                ensure!(!sweep,"motion.jointIntent {}: clip {clip} typed op {} requests a nonzero sweep on {} with zero allowed rotation",
+                ensure!(!sweep,"motion.jointIntent {}: clip {clip} typed op {} requests a nonzero sweep on {} with zero allowed rotation; per-bone rotation declarations are in rig.constraints.BONE",
                     crate::intent::rotation_path(row),op.id,row.name);
             }
         }

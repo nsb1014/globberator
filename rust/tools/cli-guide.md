@@ -57,7 +57,7 @@ use the controls to inspect the skeleton, wireframe, clips and available
 levels of detail. A static model has no playback controls.
 
 To create a single offline file containing the model and its textures, use
-`globberator preview model.glb --out review.html`. The MCP tool is `preview`
+`globberator preview MODEL.glb --out VIEWER.html`. The MCP tool is `preview`
 with `glb` and `out` paths. Use a fresh output filename and a self-contained
 GLB with embedded resources. Anyone who receives the HTML can extract the
 model. Keep the original viewer.html beside the CLI.

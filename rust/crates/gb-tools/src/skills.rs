@@ -138,14 +138,15 @@ mod tests {
         assert!(descriptions_from(empty.path()).is_empty());
     }
 
-    /// The examples available to an author must name actual commands,
-    /// options and technical lookup paths. The field registry validates
-    /// its JSON examples; the short clip and historical walk fixture are built below.
+    /// Public skill routes must name actual commands, options and field paths.
+    /// Literal motion fixtures remain internal and are built below.
     #[test]
-    fn published_skill_command_examples_resolve() {
+    fn published_skill_command_routes_resolve() {
         for name in NAMES {
             let skill = read_skill(&source_root(), name, true).unwrap();
             let text = skill["content"].as_str().unwrap();
+            let former_clip = include_str!("../tests/fixtures/skill_clip_syntax.json").trim();
+            assert!(!text.contains(former_clip), "{name}: former literal test clip exposed");
             let mut count = 0;
             for quoted in text.split('`').skip(1).step_by(2) {
                 let Some(command) = quoted.strip_prefix("globberator ") else { continue };
@@ -161,7 +162,7 @@ mod tests {
                 }
                 count += 1;
             }
-            assert!(count > 0, "{name}: no command examples");
+            assert!(count > 0, "{name}: no command routes");
         }
     }
 
@@ -192,13 +193,10 @@ mod tests {
         }
     }
 
-    /// Build the literal short clip exposed in the skill. No inferred gait.
+    /// Build the former short clip as an internal parser/regression fixture. No inferred gait.
     #[test]
-    fn published_skill_clip_has_one_of_each_construct_and_builds() {
-        let skill = include_str!("../../../../plugins/globberator/skills/globberator-animate/SKILL.md").replace("\r\n", "\n");
-        let (_, after) = skill.split_once("```json\n").expect("clip JSON");
-        let (clip, _) = after.split_once("\n```").expect("end clip JSON");
-        let clip: Value = serde_json::from_str(clip).unwrap();
+    fn internal_clip_fixture_has_one_of_each_construct_and_builds() {
+        let clip: Value = serde_json::from_str(include_str!("../tests/fixtures/skill_clip_syntax.json")).unwrap();
         assert_eq!(clip["tracks"].as_object().unwrap().len(), 1);
         assert_eq!(clip["rootMotion"].as_array().unwrap().len(), 2);
         let ops = clip["ops"].as_array().unwrap();

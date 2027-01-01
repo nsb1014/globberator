@@ -366,17 +366,16 @@ fn iterate(body: &Body, pose: &mut Pose, chain: &[usize], target: V3, max: usize
 pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
     if command != "rig reach" { return vec![]; }
     vec![("", String::from(r#"--spec JSON object, angles and/or solve requests:
-angles: optional map exact hinge bone name -> signed angle degrees (including rest reference), "min" or "max". Applied first; clamps declared hinge limits.
+angles: optional {BONE:DEGREES,...} map from exact hinge bone name -> signed angle degrees (including rest reference), "min" or "max". Applied first; clamps declared hinge limits.
 solves: optional array of objects below. Without solves, a single object with target acts as one solve. If both supplied, solves takes precedence.
-Each solve:
+Each solve object: {chain:[BONE,...], target:[X,Y,Z] or BONE, pole?:[X,Y,Z] or BONE, solver?:SOLVER, iterations?:N, tolerance?:DISTANCE}; alternative from:BONE, to:BONE replaces chain.
 chain: ordered array of at least two exact bone names; every next bone direct child. Alternative from and to: ancestor and descendant names; resolves actual chain.
 target: required finite [x,y,z] in assembled, grounded recipe units, or a bone name (its current posed pivot).
 pole: optional same point/name form, guides bend.
 solver: auto (default), twoLink, iterative. twoLink requires three joints, free root and free/hinge middle; auto chooses it when eligible, otherwise iterative.
 iterations: unsigned integer default 200, clamped 1..10000; iterative only.
 tolerance: recipe-unit endpoint distance default 0.00001, effective minimum 1e-12.
-No joint driven by multiple solves. Targets/poles cannot move with their own chain; cyclic dependency rejected. Declared authority and limits apply, undeclared rotation locked. Measures solved joint angles and residual without writing recipe.
-Example: {"angles":{"elbow":20},"solves":[{"from":"hip","to":"foot","target":[0.15,0.05,0.2],"pole":[0.3,0.1,0],"solver":"iterative"}]}"#))]
+No joint driven by multiple solves. Targets/poles cannot move with their own chain; cyclic dependency rejected. Declared authority and limits apply, undeclared rotation locked. Measures solved joint angles and residual without writing recipe."#))]
 }
 #[cfg(test)]
 #[test]

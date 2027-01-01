@@ -204,7 +204,7 @@ fn require_procedural_authority(asset:&Asset,recipe:&gb_core::Recipe,table:&gb_r
             missing.push(format!("clip {:?}: {} at {}: {}; peak proposed local rotation {} ({context} {time})",clip.name,row.name,path,reason,peak));
         }
     }
-    anyhow::ensure!(missing.is_empty(),"motion.jointIntent: procedural IK proposed rotation without declared authority. Declare appropriate rotation ranges and reference frames, explicitly constrain intended fixed joints, or revise the motion:\n{}",missing.join("\n"));
+    anyhow::ensure!(missing.is_empty(),"motion.jointIntent: procedural IK proposed rotation without declared authority. Declare appropriate rotation ranges and reference frames in rig.constraints.BONE (or the authored limb articulation), explicitly constrain intended fixed joints, or revise the motion:\n{}",missing.join("\n"));
     Ok(())
 }
 

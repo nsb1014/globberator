@@ -70,6 +70,24 @@ fn file_help_is_exact_and_shared_by_cli_and_mcp() {
         assert!(cli.status.success(), "{topic}: {}", String::from_utf8_lossy(&cli.stderr));
         let cli = String::from_utf8(cli.stdout).unwrap();
         assert!(cli.contains(*fact), "{topic}: {cli}");
+        // The former literal sidecar fixtures are still covered by parser tests,
+        // but the public CLI/MCP output contains only their grammar.
+        let removed = match *topic {
+            "rig pose" => Some("\"knee_L\":[30,0,0]"),
+            "rig reach" => Some("\"elbow\":20"),
+            "rig fit" => Some("\"measurement\":\"side.json\""),
+            "optimize" => Some("\"path\":\"/limbs/0/rootOffset/1\""),
+            "rig resolve" => Some("\"uid\":\"leg\""),
+            "rig resolve joints" => Some("\"joint\":\"antenna\""),
+            "study" => Some("\"source\":\"frame 12\""),
+            "reference measure" => Some("\"landmarks\":{\"a\":[10,5]"),
+            "reference lock manifest" => Some("\"provenance\":\"artist sketch\""),
+            "reference lock checks" => Some("\"min\":0.85"),
+            "apply" => Some("\"value\":0.01"),
+            "apply sculpt" => Some("\"strength\":0.01"),
+            _ => None,
+        };
+        if let Some(literal) = removed { assert!(!cli.contains(literal), "{topic}: {cli}"); }
         if ["rig pose", "rig reach", "rig fit", "study", "reference measure", "optimize"].contains(topic) {
             assert!(cli.contains("fields are below") && !cli.contains("The guide gives the fields"), "{topic}: {cli}");
         }

@@ -558,7 +558,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let tell = |h: &Hits| h.report(&On_ { asset: &asset, recipe: &recipe, source: &source, heavy: &heavy, links: &links, start: (&sq, &sp), s }, &After { before: &before, clip: &clip, times: &times, moved: !curves.is_empty(), spans: &spans }, &swung.hits, a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION), out);
     let no_range: Vec<_> = heavy.iter().filter(|&&b| matches!(&joint_table.rows[b].intent.rotation, RotationIntent::Undeclared | RotationIntent::Unresolved { .. })).map(|&b| name(b)).collect();
     if !no_range.is_empty() {
-        next.push(format!("No resolved rotation range is declared for {}, so the effective allowed range is zero. Declare a rotation range before swinging those joints; see globberator describe --field rig.constraints.", no_range.join(", ")));
+        next.push(format!("No resolved rotation range is declared for {}, so the effective allowed range is zero. Per-bone rotation ranges are declared in rig.constraints.BONE; see globberator describe --field rig.constraints.", no_range.join(", ")));
     }
     if curves.is_empty() {
         if no_range.is_empty() { next.push("The clip doesn't throw it, so there is nothing to change.".into()); }

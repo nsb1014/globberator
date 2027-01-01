@@ -59,17 +59,16 @@ struct Observation {
     note: Option<String>,
 }
 
+#[cfg(test)]
 const STUDY_EXAMPLE: &str = r#"{"clip":"walk","view":"side","origin":"pelvis","scale":["pelvis","chest"],"segments":[{"name":"trunk","from":"pelvis","to":"chest"}],"references":[{"source":"frame 12","phase":0.4,"points":{"chest":[0.8,0.1]}}]}"#;
 
 /// Input file format for the study command, next to its strict readers.
 pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
     if command != "study" { return vec![]; }
     vec![("", format!(r#"--spec STUDY.json (one object; unknown fields refused).
-Required: clip (declared clip name), view (side/front/top), origin (exact bone name; follows its moving position), scale ([two exact rest bone names]; their projected distance must be >1e-9), segments (nonempty array of {{name,from,to}} with distinct resolved endpoint bones and nonempty name).
-Optional references (default []): array of {{source,phase,points,origin?,scale?,note?}}. source is nonempty provenance text; phase 0..1 is fraction of clip duration; points is a nonempty map exact bone name -> [x,y]. Without origin/scale, points are already normalized (screen right/up). For pixel observations give origin [px,py] AND positive scale in pixels per reference baseline; converts to [(px-ox)/scale, -(py-oy)/scale]. note is optional text. The study origin itself is excluded from the fit cost. Optional research: arbitrary metadata.
-Projection: side [-Z,Y], front [X,Y], top [X,Z]; divide projected offsets from moving origin by the fixed projected rest scale. Preview includes baked key times and reference phases, not a mesh check. --draft uses approximate rig layout; full mode uses assembled mesh rig.
-Example (use real bone and clip names):
-{}"#, STUDY_EXAMPLE))]
+Required: clip (declared clip name), view (side/front/top), origin (exact bone name; follows its moving position), scale ([two exact rest bone names]; their projected distance must be >1e-9), segments (nonempty array of {{name:NAME,from:BONE,to:BONE}} with distinct resolved endpoint bones and nonempty name).
+Optional references (default []): array of {{source:TEXT,phase:FRACTION,points:{{BONE:[X,Y]}},origin?:[PX,PY],scale?:NUMBER,note?:TEXT}}. source is nonempty provenance text; phase 0..1 is fraction of clip duration; points is a nonempty map exact bone name -> [x,y]. Without origin/scale, points are already normalized (screen right/up). For pixel observations give origin [px,py] AND positive scale in pixels per reference baseline; converts to [(px-ox)/scale, -(py-oy)/scale]. note is optional text. The study origin itself is excluded from the fit cost. Optional research: arbitrary metadata.
+Projection: side [-Z,Y], front [X,Y], top [X,Z]; divide projected offsets from moving origin by the fixed projected rest scale. Preview includes baked key times and reference phases, not a mesh check. --draft uses approximate rig layout; full mode uses assembled mesh rig."#))]
 }
 fn distance(a: Point, b: Point) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])

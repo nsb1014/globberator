@@ -441,19 +441,24 @@ mod tests {
     }
     /// The table that makes the tools is tested beside it. This asks the server.
     #[test]
-    fn a_problem_leads_to_a_call_that_works() {
+    fn a_problem_leads_to_help_and_an_explicit_call_that_work() {
         let list = handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).unwrap();
         for command in gb_tools::actions::commands() { assert!(command == "mcp" || list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == command), "no tool for {command}"); }
         let read = |v: &Value| v["content"][0]["text"].as_str().unwrap().to_string();
         let found: Value = serde_json::from_str(&read(&call("find", &json!({"query": "is the creature balanced"})))).unwrap();
-        assert_eq!(found["found"][0]["call"]["arguments"]["action"], "mass", "{found}");
-        // As told, with the recipe's own path.
+        let chosen = &found["found"][0];
+        assert_eq!(chosen["action"], "rig mass", "{found}");
+        assert_eq!(chosen["call"], json!({"tool":"help","arguments":{"command":"rig mass"}}), "{found}");
+        assert_eq!(chosen["run"], "globberator help rig mass", "{found}");
+        assert_eq!(chosen["syntax"], "globberator rig mass RECIPE", "{found}");
+        let help = call("help", &chosen["call"]["arguments"]);
+        assert_eq!(help["isError"], false, "{help}");
+        assert!(read(&help).contains("--columns N"), "{help}");
+        // The actual operation has explicit caller-provided input.
         let path = std::env::temp_dir().join(format!("gb-mcp-find-{}.json", std::process::id()));
         std::fs::write(&path, crate::bodies::walker("found").to_string()).unwrap();
-        let mut args = found["found"][0]["call"]["arguments"].clone();
-        args["recipe"] = json!(path);
-        args["columns"] = json!(60);
-        let answer = call(found["found"][0]["call"]["tool"].as_str().unwrap(), &args);
+        let args = json!({"action":"mass","recipe":path,"columns":60});
+        let answer = call("rig", &args);
         assert!(answer["isError"] == false && read(&answer).contains("\"kg\""), "{answer}");
         std::fs::remove_file(path).unwrap();
         assert!(read(&call("help", &json!({"command": "motion mend"}))).contains("--bone BONE"));

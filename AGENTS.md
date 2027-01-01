@@ -42,8 +42,13 @@ Agents should read very little, and only when they need it.
   units, default, limits; report meanings belong in `help COMMAND results`. Keep
   that text beside the code it describes.
 - **Errors** name the recipe path and the fix.
-- Command examples show syntax, not stock design or movement. State facts and limits
-  without steering.
+- All agent-facing text (documentation, skills, help, fields, discovery labels,
+  errors, warnings and report suggestions/metadata) must be factual and agnostic
+  to model, design, anatomy, motion and workflow. Describe capability, types,
+  defaults, ranges, limits and observable effects, not a preference or creative
+  sequence. Explicit fixes for technical validity errors remain appropriate.
+- No public built-in examples. Syntax uses argument metavariables; literal input
+  values belong only in internal regression fixtures.
 - Keep technical facts in command help or field lookup and optional skills separate.
   No guide pages or replacement walkthroughs.
 

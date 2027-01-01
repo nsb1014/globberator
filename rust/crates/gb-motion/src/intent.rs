@@ -71,7 +71,7 @@ fn reason(row:&JointRow)->&str{
 pub(crate) fn requested_rotation(row:&JointRow,q:Quat,clip:&str,t:f64)->Result<()>{
     if zero_rotation(row){
         ensure!(q.iter().all(|v|v.is_finite())&&Limit::Zero.past(q)<=ZERO_TURN_DEG,
-            "motion.jointIntent {}: clip {clip} explicitly requests rotation of {} at {t:.6}s, but {}; declare an appropriate range/reference or remove the request",
+            "motion.jointIntent {}: clip {clip} explicitly requests rotation of {} at {t:.6}s, but {}; declare an appropriate range/reference in rig.constraints.BONE for that resolved bone or remove the request",
             rotation_path(row),row.name,reason(row));
     }
     Ok(())

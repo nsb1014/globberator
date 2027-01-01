@@ -116,7 +116,18 @@ pub fn describe_skin() -> Value {
 }
 
 pub fn describe_part(id: &str) -> Result<Value> {
-    if let Some(card) = generator_card(id) { return Ok(card); }
+    if let Some(mut card) = generator_card(id) {
+        let roots: &[(&str, bool)] = match id {
+            "prims" => &[("parts", false), ("parts.mount", true), ("parts.params.prims", true),
+                ("parts.connect", true), ("parts.layer", true)],
+            "chain" => &[("limbs", false), ("limbs.mount", true), ("limbs.sections", true),
+                ("limbs.shapes", true), ("limbs.articulation", true), ("limbs.tip", false),
+                ("limbs.tip.params.prims", true), ("limbs.dynamics", true), ("limbs.connect", true)],
+            _ => &[],
+        };
+        if !roots.is_empty() { card["fieldFacts"] = crate::fields::generator_facts(roots)?; }
+        return Ok(card);
+    }
     bail!("no generator \"{id}\"; describe one of: {}. Exact shape fields: describe --field parts.params.prims.shapes; import syntax: help import",
         LIMB_IDS.iter().chain(BODY_IDS).chain(TIP_IDS).chain(PART_IDS).copied().collect::<Vec<_>>().join(", "))
 }
@@ -534,7 +545,9 @@ fn scale_value(v: &Value, f: f64) -> Value {
     }
 }
 
+#[cfg(test)]
 const EDIT_EXAMPLE: &str = r#"[{"op":"set","path":"/clay/voxel","value":0.01},{"op":"scale","uid":"fore","path":["radii"],"factor":0.9}]"#;
+#[cfg(test)]
 const SCULPT_EDIT_EXAMPLE: &str = r#"[{"op":"sculptAdd","item":{"id":"soften","op":"inflate","mask":{"sphere":[0,0,0]},"strength":0.01}},{"op":"sculptAdd","item":{"id":"other","op":"inflate","mask":{"sphere":[0,0,0]}}},{"op":"sculptMove","id":"other","index":0},{"op":"sculptToggle","id":"soften","enabled":false},{"op":"sculptSet","id":"soften","field":"strength","value":0.02},{"op":"sculptRemove","id":"other"}]"#;
 
 /// OPS.json syntax shared by apply and try; list the fields once, under apply.
@@ -542,23 +555,20 @@ pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
     if command != "apply" { return vec![]; }
     vec![
         ("", format!(r#"OPS.json: array of edit objects or {{"ops":[...]}}. Edits run in order on a copy, then the result is validated and laid out.
-set: {{op:"set", path, value, uid?}}; value required (explicit null sets null). uid optionally scopes path to one exact limb/part UID or spine station id, otherwise recipe root. scale: {{op:"scale",path,factor?,uid?}}; finite factor default 1; requires existing number or array, scales nested numeric values; nonnumeric leaves preserved.
-path: nonempty JSON Pointer string (/motion/clips/walk/tracks/bone:tail_1.rotation; ~0=~, ~1=/), segment array (string=object key, integer=array position), or dot path (\. literal dot, \\ literal backslash). JSON strings must escape each backslash. Array indexes zero-based. Literal dotted track keys cannot be split into objects; numeric-looking ambiguous missing parents require explicit segment array or initialize object/array first. Missing parents can be created by set; existing scalars cannot be traversed.
+set: {{op:"set",path:PATH,value:VALUE,uid?:UID}}; value required (explicit null sets null). uid optionally scopes path to one exact limb/part UID or spine station id, otherwise recipe root. scale: {{op:"scale",path:PATH,factor?:NUMBER,uid?:UID}}; finite factor default 1; requires existing number or array, scales nested numeric values; nonnumeric leaves preserved.
+path: nonempty JSON Pointer string (slash-separated escaped keys; ~0=~, ~1=/), segment array (string=object key, integer=array position), or dot path (\. literal dot, \\ literal backslash). JSON strings must escape each backslash. Array indexes zero-based. Literal dotted track keys cannot be split into objects; numeric-looking ambiguous missing parents require explicit segment array or initialize object/array first. Missing parents can be created by set; existing scalars cannot be traversed.
 add: {{op:"add",to:"parts"|"limbs"|"spine",item,index?}}; index nonnegative integer, default append, too-large clamped to end.
 remove: {{op:"remove",uid?,path?}}; existing field/path only, missing parent/value errors; without path remove whole unique UID/station id. Whole limbs/parts/spine rows must be removed by uid, not root path. uid plus path addresses fields relative to that item. Cannot remove a host with mounted dependants or incoming connect references until changed.
 rename: {{op:"rename",uid,to}}; limb/part only. Renames UID, propagates known mounts, connects, layer references, drivers and resolved bones/regions. Result must still validate.
 Sculpt stack edits (see help apply sculpt): sculptAdd, sculptRemove, sculptMove, sculptToggle, sculptSet.
-Revision-checked topology ops (addPair, swapTip, swapCore and topology-specific operations) are not ordinary apply/try edits; use rig resolve --ops and its commit workflow.
-Example (uid must exist): {}"#, EDIT_EXAMPLE)),
+Revision-checked topology ops (addPair, swapTip, swapCore and topology-specific operations) are not ordinary apply/try edits; use rig resolve --ops and its commit workflow."#)),
         ("sculpt", format!(r#"Sculpt edit operations refer to unique sculpt.ops[].id, not a mesh vertex or array index. Each is an object:
 sculptAdd: {{op:"sculptAdd",item,index?}}; item is full sculpt op object with unique id; optional nonnegative index default append, clamped to end.
 sculptRemove: {{op:"sculptRemove",id}} deletes that op.
 sculptMove: {{op:"sculptMove",id,index}}; required nonnegative integer, final position after removal, clamped to end.
 sculptToggle: {{op:"sculptToggle",id,enabled?}}; true/false explicitly sets, omitted flips effective current state (default enabled=true).
 sculptSet: {{op:"sculptSet",id,field,value?}}; sets top-level op field; null or omitted value removes it. id cannot be changed in place; remove/add instead.
-Unknown target id is refused; duplicate sculptAdd id refused. Full authored op schema is available via describe --field sculpt.ops and its exact fields.
-Example exercising all five ops (requires suitable mask/recipe for actual clay):
-{}"#, SCULPT_EDIT_EXAMPLE)),
+Unknown target id is refused; duplicate sculptAdd id refused. Full authored op schema is available via describe --field sculpt.ops and its exact fields."#)),
     ]
 }
 

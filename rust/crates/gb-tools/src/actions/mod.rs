@@ -220,7 +220,7 @@ fn wrap(text: &str, first: usize, at: usize, wide: usize) -> String {
 
 /// Every command, by what it is for.
 pub fn usage() -> String {
-    let mut out = String::from("usage: globberator <command> [args]\n\n  globberator find WORDS          the tool for a problem, such as find \"feet slide\"\n  globberator help COMMAND [SECTION]  what one command takes\n  globberator describe --field PATH  exact recipe field facts\n  globberator skills              optional skills\n");
+    let mut out = String::from("usage: globberator <command> [args]\n\n  globberator find WORDS          discover commands and fields\n  globberator help COMMAND [SECTION]  what one command takes\n  globberator describe --field PATH  exact recipe field facts\n  globberator skills              optional skills\n");
     for (kind, _, title) in Kind::ALL {
         out += &format!("\n{title}\n");
         for a in ACTIONS.iter().filter(|a| a.kind == kind) { out += &format!("  {}\n      {}\n", wrap(&a.synopsis(), 2, 8, 118), wrap(a.does, 6, 6, 118)); }
@@ -376,14 +376,14 @@ fn help_one(a: &Action) -> String {
     if !a.limits.is_empty() { out += &format!("Limits: {}.\n", a.limits); }
     if !a.needs.is_empty() { out += &format!("Needs {} installed.\n", a.needs); }
     if !a.user_only.is_empty() { out += &format!("Not an MCP tool: {}.\n", a.user_only); }
-    out += "\nFor example\n";
+    // Operation-specific effects are facts, not filled input examples.
     for w in a.ways {
-        // Said where it is not as above.
-        let mut also = String::new();
-        if a.way_writes(w) != a.writes { also += &format!(". It {}", a.way_writes(w).says()); }
-        if a.way_time(w) != a.time { also += &format!(". Time: {}", a.way_time(w)); }
-        if a.way_needs(w) != a.needs { also += &format!(". Needs {}", a.way_needs(w)); }
-        out += &format!("  globberator {}\n      {}{also}\n", w.run, w.does);
+        if a.way_writes(w) == a.writes && a.way_time(w) == a.time && a.way_needs(w) == a.needs { continue; }
+        out += &format!("\n{}:", way_syntax(a, w.run));
+        if a.way_writes(w) != a.writes { out += &format!(" It {}.", a.way_writes(w).says()); }
+        if a.way_time(w) != a.time { out += &format!(" Time: {}.", a.way_time(w)); }
+        if a.way_needs(w) != a.needs { out += &format!(" Needs {}.", a.way_needs(w)); }
+        out.push('\n');
     }
     out
 }
@@ -671,14 +671,34 @@ pub fn check_mcp_paths(tool: &str, args: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Why an example can't be asked for over MCP.
+/// Show the named input positions and options for a discoverable operation,
+/// never the concrete input values in its internal regression command.
+fn way_syntax(a: &Action, run: &str) -> String {
+    let argv = words(run);
+    let given = Args::parse(&argv[a.name.split_whitespace().count()..]);
+    let mut syntax = a.name.to_owned();
+    for x in a.args().filter(|x| x.placed()).take(given.pos.len()) {
+        syntax.push(' ');
+        syntax.push_str(&x.shown());
+    }
+    for x in a.args().filter(|x| !x.placed()) {
+        if given.flag(x.name) || given.get(x.name).is_some() {
+            syntax.push(' ');
+            syntax.push_str(&x.shown());
+        }
+    }
+    syntax
+}
+
+/// Why the selected operation is command-line only.
 fn cli_only(a: &Action, run: &str) -> Option<&'static str> {
     if !a.user_only.is_empty() { return Some(a.user_only); }
     let given = Args::parse(&words(run));
     a.args().find(|x| !x.cli_only.is_empty() && (given.flag(x.name) || given.get(x.name).is_some())).map(|x| x.cli_only)
 }
 
-/// A command line as an MCP call, for the examples.
+/// Validate the internal regression command against the MCP schema.
+#[cfg(test)]
 fn as_call(run: &str) -> Option<Value> {
     let argv = words(run);
     let refs: Vec<&str> = argv.iter().map(String::as_str).collect();
@@ -763,6 +783,29 @@ mod tests {
         assert!(to_argv("describe", &json!({"examples": true})).is_err());
         let schema = tools().into_iter().find(|t| t["name"] == "describe").unwrap();
         assert!(schema["inputSchema"]["properties"].get("examples").is_none());
+    }
+
+    #[test]
+    fn public_action_syntax_and_lookup_do_not_publish_filled_inputs() {
+        let (a, _) = action(&["build"]).unwrap();
+        let syntax = way_syntax(a, "build RECIPE --texture 4096 --texture-padding 4 --out DIR");
+        assert_eq!(syntax, "build RECIPE --out DIR --texture PX --texture-padding PX");
+        let help = help(&["build"]).unwrap();
+        assert!(help.contains("default 20000,8000,3000"));
+        assert!(!help.contains("For example") && !help.contains("--texture 4096") && !help.contains("--lods 39000"));
+        for (query, name, opt) in [("uv atlas padding gutter packing", "build", "--texture-padding PX"),
+            ("push the limb out of the body", "motion clear", "--between A,B")] {
+            let found = find(query, 5, None, None).unwrap();
+            let row = found["found"].as_array().unwrap().iter().find(|v| v["action"] == name).unwrap_or_else(|| panic!("{query}: {found}"));
+            assert_eq!(row["lookup"], "command help");
+            assert_eq!(row["run"], format!("globberator help {name}"));
+            assert_eq!(row["call"], json!({"tool":"help","arguments":{"command":name}}));
+            assert!(row["syntax"].as_str().unwrap().contains(opt), "{row}");
+            let argv = to_argv("help", &row["call"]["arguments"]).unwrap();
+            assert_eq!(format!("globberator {}", argv.join(" ")), row["run"].as_str().unwrap());
+            let text = find_text(&found);
+            assert!(text.contains(&format!("Help: globberator help {name}")) && text.contains("Syntax:"), "{text}");
+        }
     }
 
     #[test]
@@ -1216,7 +1259,7 @@ mod tests {
         let body=found("hollow body");
         assert_eq!(body.first().map(String::as_str),Some("parts.params.prims.shapes"),"{body:?}");
         let f=find("shoulder looks hollow with the arm down",5,None,None).unwrap();
-        assert!(f["found"].as_array().unwrap().iter().any(|r| r["action"]=="motion mend" && r["run"].as_str().unwrap().contains("--form")));
+        assert!(f["found"].as_array().unwrap().iter().any(|r| r["action"]=="motion mend" && r["syntax"].as_str().unwrap().contains("--form")));
     }
 
     #[test]
@@ -1281,12 +1324,12 @@ mod tests {
         // The three that do more than their command are said to, in both answers.
         for (q, run, writes) in [("restore an earlier version", "--restore", "recipe"), ("hand over the finished files", "--deliver", "files")] {
             let v = find(q, 5, None, None).unwrap();
-            let r = v["found"].as_array().unwrap().iter().find(|r| r["run"].as_str().unwrap().contains(run)).unwrap_or_else(|| panic!("{q}: {v}"));
+            let r = v["found"].as_array().unwrap().iter().find(|r| r["syntax"].as_str().is_some_and(|s| s.contains(run))).unwrap_or_else(|| panic!("{q}: {v}"));
             assert!(r["writes"] == writes, "{r}");
             assert!(find_text(&v).contains(if writes == "recipe" { "replaces the recipe" } else { "Needs ffmpeg" }), "{}", find_text(&v));
         }
         let v = find("live automatic reload watch file", 5, None, None).unwrap();
-        assert!(v["found"][0]["cliOnly"].as_str().unwrap().contains("never returns") && v["found"][0].get("call").is_none() && find_text(&v).contains("Only in the command line"), "{v}");
+        assert!(v["found"][0]["cliOnly"].as_str().unwrap().contains("never returns") && v["found"][0]["call"] == json!({"tool":"help","arguments":{"command":"try"}}) && find_text(&v).contains("Only in the command line"), "{v}");
     }
 
     /// Questions written before the search was scored on them, and not used to choose its words.

@@ -341,9 +341,6 @@ impl Registry {
         let mut value = json!({"field": canonical});
         if let Some(f) = fact {
             value["fact"] = json!(f.fact);
-            if let Some(example) = f.example {
-                value["example"] = serde_json::from_str(example).context("invalid field example")?;
-            }
         }
         if let Some(children) = children {
             value["children"] = json!(children.values().map(|f| format!("{} — {}", f.key, f.fact)).collect::<Vec<_>>());
@@ -447,9 +444,61 @@ pub(crate) fn describe(path: &str) -> Result<Value> {
     registry()?.describe(path)
 }
 
+/// A generator card's bounded subset of parser-owned facts. Each exact path
+/// occurs once; shared field schemas are referenced by their real alias and
+/// expanded once under their canonical path. No example values are emitted.
+pub(crate) fn generator_facts(roots: &[(&str, bool)]) -> Result<Value> {
+    fn add(r: &Registry, path: &str, deep: bool, facts: &mut BTreeMap<String, String>,
+        aliases: &mut BTreeMap<String, String>, expanded: &mut BTreeSet<String>) -> Result<()> {
+        let fact = r.facts.get(path).with_context(|| format!("unknown generator field {path}"))?;
+        facts.entry(path.to_owned()).or_insert_with(|| fact.fact.to_owned());
+        let schema = r.schema_at(path);
+        if path != schema {
+            aliases.insert(path.to_owned(), schema.to_owned());
+        }
+        let Some(children) = r.children.get(schema) else { return Ok(()); };
+        if deep && !expanded.insert(schema.to_owned()) { return Ok(()); }
+        for child in children.values() {
+            let child_path = field_path(schema, child.key);
+            facts.entry(child_path.clone()).or_insert_with(|| child.fact.to_owned());
+            if deep {
+                add(r, &child_path, true, facts, aliases, expanded)?;
+            }
+        }
+        Ok(())
+    }
+
+    let r = registry()?;
+    let (mut facts, mut aliases, mut expanded) = (BTreeMap::new(), BTreeMap::new(), BTreeSet::new());
+    for &(path, deep) in roots { add(r, path, deep, &mut facts, &mut aliases, &mut expanded)?; }
+    Ok(json!({"facts": facts, "aliases": aliases}))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn generator_cards_expand_exact_relevant_parser_facts_without_examples() {
+        for (id, needed) in [
+            ("prims", &["parts.params.prims.shapes.cone.r", "parts.params.prims.hinges", "limbs.mount.frame"][..]),
+            ("chain", &["limbs.sections", "limbs.tip.params.prims.hinges", "parts.params.prims.shapes.cone.r", "limbs.articulation"][..]),
+        ] {
+            let card = crate::ops::describe_part(id).unwrap();
+            let facts = card["fieldFacts"]["facts"].as_object().unwrap();
+            assert!(facts.len() < 300, "{id}: {} unrelated facts", facts.len());
+            for path in needed { assert!(facts.contains_key(*path), "{id} lacks {path}"); }
+            for (path, fact) in facts {
+                assert_eq!(*fact, describe(path).unwrap()["fact"], "{id}: {path}");
+                assert!(fact.is_string() && !path.starts_with("motion."), "{id}: {path}");
+            }
+            for (path, target) in card["fieldFacts"]["aliases"].as_object().unwrap() {
+                let target = target.as_str().unwrap();
+                assert_eq!(registry().unwrap().schema_at(path), target, "{path}");
+                assert!(facts.contains_key(path), "{path}");
+            }
+        }
+    }
+
     #[test]
     fn parser_owned_groups_are_unique_and_every_exact_path_resolves() {
         let r = registry().unwrap();
@@ -465,7 +514,7 @@ mod tests {
             let result = r.describe(path).unwrap();
             assert_eq!(result["field"], *path);
             assert_eq!(result["fact"], fact.fact);
-            if fact.example.is_some() { assert!(result.get("example").is_some(), "{path}"); }
+            assert!(result.get("example").is_none(), "{path}: internal examples must not be displayed");
         }
         for (path, children) in &r.children {
             let result = r.describe(path).unwrap();

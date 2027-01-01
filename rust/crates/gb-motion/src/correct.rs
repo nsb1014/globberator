@@ -253,7 +253,7 @@ pub fn apply(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip]) -> any
                     for (t,v) in k.times.iter().zip(&k.keys){
                         let angle=len(*v);
                         anyhow::ensure!(angle.to_degrees()<=1e-4,
-                            "motion.jointIntent {}: clip {} correction {} requests nonzero rotation of {} at {}s with zero allowed rotation",
+                            "motion.jointIntent {}: clip {} correction {} requests nonzero rotation of {} at {}s with zero allowed rotation; per-bone rotation declarations are in rig.constraints.BONE",
                             crate::intent::rotation_path(row),clip.name,c.id,row.name,t);
                     }
                 }

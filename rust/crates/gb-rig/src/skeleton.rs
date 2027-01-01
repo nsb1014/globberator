@@ -37,7 +37,7 @@ const JOINT_FIELDS: [FieldFact;15] = [
     FieldFact::with_example("repeat", "Optional repeated subtree, step translation/rotation in local frame.", r#"{"count":3,"at":[0,0,0.1]}"#),
     FieldFact::new("constraint", "Flat local joint declaration; uses authored joint frame. No implicit rotation authority."),
     FieldFact::new("radius", "Optional positive finite clay radius in recipe units; omitted makes only a bone."),
-    FieldFact::with_example("contacts", "Map named markers to local points; heel/toe at a tip of at least two contiguous authored joints declares a leg support. Measured markers, not automatic movement.", r#"{"heel":[0,0,-0.03],"toe":[0,0,0.05]}"#),
+    FieldFact::with_example("contacts", "Map named markers to local [x,y,z] recipe-unit points; heel/toe at a tip of at least two contiguous authored joints declares a leg support. For declared floor support, the marker represents the lowest contacting skin in its grounded pose. Measured markers, not automatic movement.", r#"{"heel":[0,0,-0.03],"toe":[0,0,0.05]}"#),
     FieldFact::new("socket", "Optional socket label for attachments at joint."),
     FieldFact::new("facing", "Nonzero local socket direction normalized; default [0,0,1]."),
     FieldFact::new("role", "Optional anatomical role text metadata."),

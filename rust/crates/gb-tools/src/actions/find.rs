@@ -133,8 +133,11 @@ fn field_route(path: &str) -> Value {
 fn tell(row: &Row) -> Value {
     match row {
         Row::Use(a, w) => {
-            let mut v = json!({"action": a.name, "goal": w.does, "kind": a.kind.name(), "run": format!("globberator {}", w.run), "takes": a.reads, "gives": a.gives, "writes": a.way_writes(w).name(), "time": a.way_time(w)});
-            if let Some(c) = as_call(w.run) { v["call"] = c; }
+            let mut v = json!({"action": a.name, "goal": w.does, "kind": a.kind.name(),
+                "lookup": "command help", "run": format!("globberator help {}", a.name),
+                "call": {"tool":"help","arguments":{"command":a.name}},
+                "syntax": format!("globberator {}", way_syntax(a, w.run)),
+                "takes": a.reads, "gives": a.gives, "writes": a.way_writes(w).name(), "time": a.way_time(w)});
             if let Some(why) = cli_only(a, w.run) { v["cliOnly"] = json!(why); }
             if !a.limits.is_empty() { v["limits"] = json!(a.limits); }
             if !a.way_needs(w).is_empty() { v["needs"] = json!(a.way_needs(w)); }
@@ -203,13 +206,18 @@ pub fn find_text(v: &Value) -> String {
     }
     for (i, r) in v["found"].as_array().into_iter().flatten().enumerate() {
         let what = if r["recipeField"].is_string() { format!("a recipe's {}", s(&r["recipeField"])) } else { format!("{}, {}", s(&r["kind"]), s(&r["time"])) };
-        out += &format!("{}. {} ({what})\n   {}\n", i + 1, s(&r["goal"]), s(&r["run"]));
-        if r["alsoRun"].is_string() { out += &format!("   {}\n", s(&r["alsoRun"])); }
+        out += &format!("{}. {} ({what})\n", i + 1, s(&r["goal"]));
+        if let Some(syntax) = r["syntax"].as_str() {
+            out += &format!("   Syntax: {syntax}\n   Help: {}\n", s(&r["run"]));
+        } else {
+            out += &format!("   {}\n", s(&r["run"]));
+        }
+        if r["alsoRun"].is_string() { out += &format!("   External syntax: {}\n", s(&r["alsoRun"])); }
         if r["fieldLookup"]["run"].is_string() && r["fieldLookup"]["run"] != r["run"] { out += &format!("   Field: {}\n", s(&r["fieldLookup"]["run"])); }
         for (k, say) in [("needs", "Needs"), ("cliOnly", "Only in the command line:")] { if r[k].is_string() { out += &format!("   {say} {}\n", wrap(&s(&r[k]), 11, 3, 110)); } }
         if r["action"].is_string() {
-            out += &format!("   Gives {}\n", wrap(&s(&r["gives"]), 9, 3, 110));
-            if let Some(w) = WRITES.iter().find(|w| r["writes"] == w.name()) { out += &format!("   It {}\n", w.says()); }
+            out += &format!("   Action gives {}\n", wrap(&s(&r["gives"]), 16, 3, 110));
+            if let Some(w) = WRITES.iter().find(|w| r["writes"] == w.name()) { out += &format!("   Action {}\n", w.says()); }
             for (k, say) in [("limits", "Limits:")] { if r[k].is_string() { out += &format!("   {say} {}\n", wrap(&s(&r[k]), 11, 3, 110)); } }
         }
     }

@@ -115,8 +115,9 @@ class HandoffCliTests(unittest.TestCase):
             out = root / "out"
             binary = root / "engine"
             binary.write_bytes(b"compiled test executable")
-            summary = {"glb": "dense.glb", "report": "dense.report.json",
-                       "validation": {"errors": 0, "validator": "test"}, "missingClips": []}
+            report = root / "dense.report.json"
+            report.write_text(json.dumps({"validation": {"errors": 0, "validator": "test"}}))
+            summary = {"glb": "dense.glb", "report": str(report)}
             with patch.object(handoff_cli, "engine_path", return_value=binary), \
                     patch.object(handoff_cli.importlib.util, "find_spec", return_value=True), \
                     patch.object(handoff_cli.subprocess, "run") as run, \

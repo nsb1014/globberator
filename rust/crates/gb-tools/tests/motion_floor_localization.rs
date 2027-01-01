@@ -38,7 +38,7 @@ fn fixture(two_feet: bool) -> Value {
 }
 
 fn floor<'a>(report: &'a Value, name: &str) -> Vec<&'a Value> {
-    report["findings"].as_array().unwrap().iter().filter(|r|
+    report["findings"].as_array().into_iter().flatten().filter(|r|
         r["clip"] == name && (r["kind"] == "keyPenetration" || r["kind"] == "betweenKeyCrossing")).collect()
 }
 
@@ -138,7 +138,9 @@ fn floor_findings_localize_both_feet_without_changing_global_runs() {
         }
         assert!(floor(&report,"stand").is_empty());
         assert!(floor(&report,"air").is_empty());
-        assert_eq!(report["counts"]["keyPenetration"],3);
+        assert_eq!(report["findings"].as_array().unwrap().iter().filter(|row| row["kind"]=="keyPenetration").count(),3);
+        assert!(report.get("counts").is_none());
+        assert!(report["clips"].as_array().unwrap().iter().all(|c| c.get("findings").is_none()));
         // The no-recipe fallback keeps actual known bone names, not guessed
         // chain names. A deliberately higher threshold suppresses everything.
         let bare=cli(&["motion","audit",path.to_str().unwrap(),"--clips","both"]).unwrap();
@@ -149,6 +151,21 @@ fn floor_findings_localize_both_feet_without_changing_global_runs() {
         let tol=gb_tools::motion_audit::Tolerance { crossing:1., ..Default::default() };
         let high=gb_tools::motion_audit::audit(&asset,None,Some(vec!["both".into()]),&tol).unwrap();
         assert!(floor(&high,"both").is_empty());
+        // Raw signed surface witnesses do not disappear with the threshold.
+        assert_eq!(bare["clips"][0]["floorSurface"],high["clips"][0]["floorSurface"]);
+        let surface=&report["clips"].as_array().unwrap().iter().find(|c|c["clip"]=="both").unwrap()["floorSurface"];
+        assert!(surface["samples"].as_u64().unwrap()>0);
+        let skin=glb_skinned(&path);
+        for row in surface["rows"].as_array().unwrap().iter().filter(|r|r["chain"]==a.as_str()||r["chain"]==b.as_str()) {
+            let time=row["time"].as_f64().unwrap();
+            let vertex=row["vertex"].as_u64().unwrap() as usize;
+            let pose=glb_world_at(&path,Some("both"),time);
+            let y=skin.posed(&skin.meshes[0],vertex,&pose)[1];
+            assert!((row["minimumYM"].as_f64().unwrap()-y).abs()<0.000011,"{row}");
+            assert!((row["depthM"].as_f64().unwrap()-(-y).max(0.)).abs()<0.000011,"{row}");
+        }
+        assert!(surface["rows"].as_array().unwrap().iter().any(|r|r["chain"]==a.as_str()&&r["minimumYM"].as_f64().unwrap()<0.));
+        assert!(surface["rows"].as_array().unwrap().iter().any(|r|r["chain"]==b.as_str()&&r["minimumYM"].as_f64().unwrap()<0.));
         if two_feet {
             // An unskinned primitive is still measured by the whole-surface
             // floor check. The new row must not invent skin ownership.

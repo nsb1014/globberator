@@ -183,6 +183,42 @@ fn authored_misses(report: &Value) -> Vec<Value> {
     }).collect()
 }
 
+/// Only actual file warnings or scoped authored diagnostics belong in the short reply.
+/// A readable file is enforced before publication, not a modeling verdict.
+fn publication_diagnostics(report: &Value, summary: &mut Value) {
+    let validation = &report["validation"];
+    if validation["warnings"].as_u64().is_some_and(|n| n > 0) {
+        summary["validation"] = json!({"validator": validation["validator"],
+            "warnings": validation["warnings"], "messages": validation["messages"]});
+    }
+    if report["exportChecks"]["missingClips"].as_array().is_some_and(|v| !v.is_empty()) {
+        summary["missingClips"] = report["exportChecks"]["missingClips"].clone();
+    }
+    if let Some(coverage) = report["connections"].get("coverage") {
+        if coverage["declared"]["count"].as_u64().is_some_and(|n| n > 0) {
+            summary["connectionCoverage"] = coverage.clone();
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn publication_reply_only_reports_actual_file_warnings_and_selected_coverage() {
+    let mut report = json!({"validation":{"validator":"example","errors":0,"warnings":0,"messages":[]},
+        "exportChecks":{"missingClips":[]},"connections":{"coverage":{"declared":{"status":"not applicable","count":0},"implied":{"status":"not run","count":2}}}});
+    let mut reply = json!({});
+    publication_diagnostics(&report, &mut reply);
+    assert_eq!(reply, json!({}));
+    report["validation"]["warnings"] = json!(1);
+    report["validation"]["messages"] = json!(["warning EXAMPLE /meshes/0: actual issue"]);
+    report["exportChecks"]["missingClips"] = json!(["walk"]);
+    report["connections"]["coverage"]["declared"] = json!({"status":"measured","count":1});
+    publication_diagnostics(&report, &mut reply);
+    assert_eq!(reply["validation"], json!({"validator":"example","warnings":1,"messages":["warning EXAMPLE /meshes/0: actual issue"]}));
+    assert_eq!(reply["missingClips"], json!(["walk"]));
+    assert_eq!(reply["connectionCoverage"], report["connections"]["coverage"]);
+}
+
 /// Validate structural file integrity before creating any output.
 fn publish_build(res: crate::BuildResult, out: &Path, base: &str, textures: bool) -> Result<Value> {
     crate::validate::ensure_valid(&res.report["validation"])?;
@@ -198,16 +234,14 @@ fn publish_build(res: crate::BuildResult, out: &Path, base: &str, textures: bool
         "bones": res.sidecar["skeleton"]["bones"],
         "clips": res.sidecar["clips"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v["speed"].clone())).collect::<serde_json::Map<_, _>>(),
         "metersPerUnit": res.sidecar["metersPerUnit"],
-        "validation": {"validator": res.report["validation"]["validator"], "errors": res.report["validation"]["errors"], "warnings": res.report["validation"]["warnings"]},
-        "missingClips": res.report["exportChecks"]["missingClips"],
         "seconds": res.report["timings"]["build"].as_f64().unwrap_or(0.0) / 1000.0,
     });
+    publication_diagnostics(&report, &mut summary);
     if let Some(v) = report["timings"].get("buildCache") { summary["buildCache"] = v.clone(); }
     let misses = authored_misses(&report);
     if !misses.is_empty() { summary["authoredMisses"] = json!(misses); }
     if let Some(v) = report.get("stretchVolumes") { summary["stretchVolumes"] = v.clone(); }
     if let Some(v) = report.get("anatomy") { summary["anatomy"] = v.clone(); }
-    if let Some(v) = report.get("skinRings") { summary["skinRings"] = v.clone(); }
     let gaps: serde_json::Map<String, Value> = held(&report).iter().filter(|h| h["surfaceGapM"].is_number())
         .map(|h| (format!("{}/{}", h["clip"].as_str().unwrap_or(""), h["id"].as_str().unwrap_or("")), h["surfaceGapM"].clone())).collect();
     if !gaps.is_empty() { summary["holdGapsM"] = json!(gaps); }
@@ -221,7 +255,6 @@ fn publish_build(res: crate::BuildResult, out: &Path, base: &str, textures: bool
     if !missed.is_empty() { summary["missedHolds"] = json!(missed); }
     let partial: Vec<Value> = held(&report).into_iter().filter(|h| h["partial"] == true || h["unmeasured"].is_string()).collect();
     if !partial.is_empty() { summary["partialHolds"] = json!(partial); }
-    if let Some(coverage) = report["connections"].get("coverage") { summary["connectionCoverage"] = coverage.clone(); }
     gb_core::file_access::write_data(out.join(format!("{base}.report.json")), crate::jsfmt::pretty(&report) + "\n")?;
     if textures {
         for (n, png) in &res.textures { gb_core::file_access::write(out.join(n), png)?; }

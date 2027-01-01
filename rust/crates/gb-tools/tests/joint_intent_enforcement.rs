@@ -33,7 +33,7 @@ fn default_zero_declares_no_lock_and_geometry_only_still_builds(){
     assert!(e.contains("jointIntent")&&e.contains("probe")&&e.contains("zero allowed rotation"),"{e}");
     clip(&mut r,json!({}));
     let out=build(&r,"joint-intent-zero-still",&[]).unwrap();
-    assert_eq!(out["validation"]["errors"],0);
+    common::assert_published_integrity(&out);
     let rr=Recipe::from_value(r).unwrap();let a=gb_rig::assemble(&rr,&Default::default()).unwrap();
     let table=gb_rig::joint_limits::JointTable::new(&a,&rr).unwrap();
     let b=a.bone_index["probe"];

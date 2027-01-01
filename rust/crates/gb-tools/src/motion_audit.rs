@@ -307,6 +307,7 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
     let rest_joints: HashMap<String, V3> = glb.joint_positions(None, 0.)?.into_iter().collect();
     let mut out = vec![];
     let mut findings = vec![];
+    let mut ground_clips = vec![];
     for name in &names {
         let m = meta(glb, name);
         let d = glb.animation_duration(name).with_context(|| format!("no animation {name:?}"))?;
@@ -333,12 +334,20 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
         // Supports: contact markers when both heel and toe exist, else the socket.
         let mut clip_findings = vec![];
         let mut supports = BTreeMap::new();
-        let grounded = m["grounded"].as_bool() != Some(false);
         let mut planted_speed = vec![];
         let resolved = crate::support_markers::resolve(glb, &joint_names, &events)?;
+        // Native grounded:true may be omitted from the export. Distinguish
+        // this convention from explicitly unspecified/assumed or foreign intent.
+        let known_ground = m["grounded"] == true || m["groundTimes"].is_array()
+            || (resolved.source == "exported anatomical supports" && m["type"].is_string() && m["loop"].is_boolean())
+            || events.iter().any(|e| e["type"] == "footdown" && e["phase"].as_f64().is_some_and(|p| (0. ..=1.).contains(&p))
+                && e["foot"].as_str().is_some_and(|key| resolved.feet.iter().any(|f| f.key == key)));
+        let grounded = known_ground && m["grounded"] != false && m["groundIntent"] != "unspecified" && m["groundAssumed"] != true
+            && times.iter().copied().chain(j::ground_moments(m)).any(|t| (0. ..=d).contains(&t) && j::on_ground(m, t));
+        if grounded { ground_clips.push(name.clone()); }
         let missing_grounded_feet = resolved.missing_grounded_feet(m, d);
         if missing_grounded_feet { unmeasured_support_clips.push(name.clone()); }
-        for support in &resolved.feet {
+        for support in resolved.feet.iter().filter(|_| grounded) {
             let foot = &support.key;
             let points = support.points();
             let windows = stance_windows(&events, foot, looping);
@@ -519,10 +528,15 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
         }
         // Crossings between keys: the whole LOD0 surface below the ground at a
         // midpoint, clear at both keys around it.
+        let mut floor_surface = None;
         if grounded {
             let owners = floor_owners.get_or_insert_with(|| FloorOwners::new(glb, &chains, &skin_names, &skin_joints, &skin_weights));
             let threshold = -tol.crossing * height;
-            let lowest = |t: f64, collect: bool| -> Result<((f64, usize), BTreeMap<usize, FloorHit>)> {
+            let mut raw_minima: Vec<Option<FloorHit>> = (0..owners.chains.len()).map(|_|None).collect();
+            let mut sampled_ground_times = Vec::<f64>::new();
+            let mut lowest = |t: f64, collect: bool| -> Result<((f64, usize), BTreeMap<usize, FloorHit>)> {
+                let raw = collect && !sampled_ground_times.iter().any(|&old| (old-t).abs() < 1e-9);
+                if raw { sampled_ground_times.push(t); }
                 let s = glb.scene(0, Some(name), t, false)?;
                 let mut best = (f64::INFINITY, 0);
                 let mut hits = BTreeMap::<usize, FloorHit>::new();
@@ -530,6 +544,11 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
                 for mesh in &s.meshes {
                     for (v, y) in mesh.positions.chunks(3).map(|p| p[1] as f64).enumerate() {
                         if y < best.0 { best = (y, base + v); }
+                        if raw {
+                            let vertex=base+v;
+                            let hit=&mut raw_minima[owners.chain(vertex)];
+                            if hit.as_ref().is_none_or(|old|y<old.y) { *hit=Some(FloorHit { y,vertex,time:t,keys:0 }); }
+                        }
                         if collect && y < threshold {
                             let vertex = base + v;
                             let hit = hits.entry(owners.chain(vertex)).or_insert(FloorHit { y, vertex, time: t, keys: 1 });
@@ -581,10 +600,12 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
             // both keys around it are clear. Keep the original global gate.
             let mut crossings: Vec<Value> = vec![];
             for (k, w) in keys.windows(2).enumerate() {
-                if below[k] || below[k + 1] || [w[0], 0.5 * (w[0] + w[1]), w[1]].iter().any(|&t| !j::on_ground(m, t)) {
+                let mid_t=0.5 * (w[0] + w[1]);
+                if !j::on_ground(m, mid_t) { continue; }
+                let ((mid, vertex), hits) = lowest(mid_t, true)?;
+                if below[k] || below[k + 1] || [w[0], w[1]].iter().any(|&t| !j::on_ground(m, t)) {
                     continue;
                 }
-                let ((mid, vertex), hits) = lowest(0.5 * (w[0] + w[1]), true)?;
                 let clear = key_low[k].0.min(key_low[k + 1].0);
                 if mid < threshold {
                     let bone = bone_of(vertex);
@@ -595,6 +616,25 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
                 }
             }
             clip_findings.extend(crossings);
+            // Short declared ground intervals may fall entirely between the
+            // old key/midpoint witnesses. Sample their explicit moments too.
+            // Only the raw surface measurement changes, not threshold rows.
+            for t in j::ground_moments(m).into_iter().filter(|&t| (0. ..=d).contains(&t) && j::on_ground(m,t)) {
+                if keys.iter().any(|&k| (k-t).abs()<1e-9) || keys.windows(2).any(|w| (0.5*(w[0]+w[1])-t).abs()<1e-9) { continue; }
+                lowest(t,true)?;
+            }
+            drop(lowest);
+            let mut rows: Vec<_> = raw_minima.iter().enumerate().filter_map(|(chain,hit)| hit.as_ref().map(|hit|(chain,hit))).collect();
+            rows.sort_by(|(a,x),(b,y)| x.y.total_cmp(&y.y).then_with(|| owners.chains[*a].cmp(&owners.chains[*b])));
+            let rows = rows.into_iter().map(|(chain,hit)| {
+                let bone=owners.vertex_bone.get(hit.vertex).copied().flatten().map(|b| &skin_names[b]);
+                json!({"chain":owners.chains[chain],"bone":bone,
+                    "minimumYM":round_dp(hit.y,5),"depthM":round_dp((-hit.y).max(0.),5),
+                    "time":hit.time,"vertex":hit.vertex})
+            }).collect::<Vec<_>>();
+            floor_surface=Some(json!({"lod":0,"samples":sampled_ground_times.len(),
+                "scope":"minimum signed vertex Y for each dominant skin chain at grounded keys, midpoints and declared ground moments; unowned vertices have null chain/bone",
+                "rows":rows}));
         }
         // Timing and stride.
         let declared_speed = j::f(m, "speed", 0.);
@@ -618,8 +658,23 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
             "supportClassification":{"source":resolved.source,"unresolvedEvents":resolved.unresolved_events,
                 "unmeasuredSupports":resolved.unmeasured(),
                 "note":if resolved.feet.is_empty() { Some("no identified support markers; support motion unmeasured") }
-                    else if resolved.feet.iter().any(|f| !f.measured()) { Some("some support markers are missing; those supports are unmeasured") } else { None }},
-            "findings":clip_findings.len()});
+                    else if resolved.feet.iter().any(|f| !f.measured()) { Some("some support markers are missing; those supports are unmeasured") } else { None }}});
+        entry["groundContact"] = json!(if grounded {"declared"} else {"not declared"});
+        if let Some(surface)=floor_surface { entry["floorSurface"]=surface; }
+        if !grounded {
+            let fields = entry.as_object_mut().unwrap();
+            fields.remove("supports");
+            if resolved.unmeasured().is_empty() && resolved.unresolved_events.is_empty() {
+                fields.remove("supportClassification");
+            }
+            // No support-based timing can be measured for a non-grounded clip.
+            if !root_motion {
+                entry["stride"]["measured"] = Value::Null;
+                entry["stride"]["measuredRecipeUnits"] = Value::Null;
+                entry["stride"]["source"] = json!("unmeasured: ground contact not declared");
+                entry["speed"]["measured"] = Value::Null;
+            }
+        }
         if missing_grounded_feet { entry["supportClassification"]["status"] = json!("unmeasured"); }
         findings.extend(clip_findings);
         out.push(entry);
@@ -655,8 +710,9 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
         Some((kind.clone(), text))
     }).collect();
     let mut report=json!({"metersPerUnit":mpu,"height":height,"tolerance":{"slip":tol.slip*height,"crossing":tol.crossing*height,"limitDeg":tol.limit_deg,"units":"m"},
-        "clips":out,"findings":findings,"counts":kinds,
-        "note":"Sampled GLB keys, midpoints and contact events; floor uses LOD0 in grounded intervals. Selection thresholds for slip/crossing are metres (default 2%/1% of rest height), limitDeg is degrees (default 8). Raw supportMeasurements additionally samples 60 Hz, keys and declared ground boundaries; no continuous guarantee between samples."});
+        "clips":out,
+        "note":"Sampled GLB keys, midpoints and contact events; floor witnesses use LOD0 in grounded intervals. Raw floorSurface includes minimum signed vertex height per dominant chain even when above the plane. Selection thresholds for slip/crossing are metres (default 2%/1% of rest height), limitDeg is degrees (default 8). Raw supportMeasurements additionally samples 60 Hz, keys and declared ground boundaries; no continuous guarantee between samples."});
+    if !findings.is_empty() { report["findings"] = json!(findings); }
     if !meanings.is_empty() { report["findingMeaning"] = json!(meanings); }
     if !missing_chains.is_empty() {
         // The requested hinge audit is incomplete even if no measured
@@ -667,7 +723,9 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
         report["unmeasuredSupportClips"] = json!(unmeasured_support_clips);
         report["coverage"] = json!(crate::support_markers::NO_FEET_NOTE);
     }
-    report["supportMeasurements"] = crate::support_measurements::measure_selected(glb,recipe,Some(&names))?;
+    if !ground_clips.is_empty() {
+        report["supportMeasurements"] = crate::support_measurements::measure_selected(glb,recipe,Some(&ground_clips))?;
+    }
     Ok(report)
 }
 
@@ -948,7 +1006,7 @@ mod tests {
                 let report=audit(&missing,Some(&recipe),None,&Tolerance::default()).unwrap();
                 assert_eq!(report["recipeRig"]["source"],"dense recipe fallback");
                 assert!(report.get("clean").is_none(),"no aggregate verdict: {report}");
-                assert!(report["findings"].as_array().unwrap().is_empty(),"clean measured control: {report}");
+                assert!(report.get("findings").is_none(),"no selected witness: {report}");
                 assert!(report["unmeasuredRecipeChains"].as_array().unwrap().iter().any(|r|
                     r["clip"]=="hinge" && r["chain"]=="fore_L" && r["joint"]=="fore_lower_L" && r["missingJoints"]==json!([missing_name])));
             }
@@ -970,6 +1028,7 @@ mod tests {
 pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
     match command {
         "motion audit" => &[
+            ("floorSurface", "Signed minimum LOD0 vertex Y per dominant chain at grounded keys, midpoints and ground moments, with sampled time, vertex and depth below the reference plane (m); null chain/bone means unknown ownership."),
             ("affectedChains", "Per floor finding, deepest sampled vertex and dominant bone per affected chain, depth and worst time; count affected keys (or one midpoint), not vertices."),
             ("againstRoot", "World-space slip distance relative to root travel (dimensionless ratio and direction cosine)."),
             ("betweenKeyCrossing", "Grounded LOD0 midpoint below crossing tolerance while both bounding keys are clear; not continuous clearance."),

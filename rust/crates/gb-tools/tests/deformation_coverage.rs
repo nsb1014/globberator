@@ -42,7 +42,7 @@ fn authored_compression_is_reported_but_overlap_view_does_not_claim_it() {
     let out=dir.join("published");
     let exported=cli(&["build",path.to_str().unwrap(),"--lods","6000,2500,1200","--texture","256","--ao-rays","4",
         "--out",out.to_str().unwrap()]).unwrap();
-    assert_eq!(exported["validation"]["errors"],0);
+    common::assert_published_integrity(&exported);
     assert!(std::path::Path::new(exported["glb"].as_str().unwrap()).is_file());
     assert!(exported.get("authoredContracts").is_none(),"{exported}");
     let miss=exported["authoredMisses"].as_array().unwrap().iter().find(|v|
@@ -69,4 +69,13 @@ fn authored_compression_is_reported_but_overlap_view_does_not_claim_it() {
     assert_eq!(rule["status"],"not tested");
     assert_eq!(rule["pass"],Value::Null);
     assert_eq!(rule["reason"],"clip not built");
+}
+
+#[test]
+fn undeclared_deformations_have_no_contract_report() {
+    let r = bodies::walker("no deformation declarations");
+    let recipe = gb_core::Recipe::from_value(r).unwrap();
+    let opts = gb_tools::BuildOptions { triangles: vec![3000], texture: 64, ao_rays: 4, ..Default::default() };
+    let built = gb_tools::build_asset(&recipe, &opts).unwrap();
+    assert!(built.report["authoredContracts"].get("deformations").is_none(), "{}", built.report["authoredContracts"]);
 }

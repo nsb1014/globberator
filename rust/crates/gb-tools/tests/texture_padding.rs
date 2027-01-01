@@ -17,7 +17,7 @@ fn padding_is_opt_in_and_shared_with_mcp() {
             "--lods", "2000,800", "--texture", "256"];
         if let Some(p) = padding { a.extend(["--texture-padding", p]); }
         let result = cli(&a).unwrap();
-        assert_eq!(result["validation"]["errors"], 0);
+        common::assert_published_integrity(&result);
         let report = read_json(&PathBuf::from(result["report"].as_str().unwrap()));
         let atlas = &report["game"]["atlas"];
         assert_eq!(atlas["resolution"], 256);

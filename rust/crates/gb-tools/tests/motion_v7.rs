@@ -57,7 +57,7 @@ fn clip<'a>(plan: &'a Value, name: &str) -> &'a Value {
 fn game(recipe: &Path, out: &Path, root_motion: bool) -> PathBuf {
     let args = vec!["build", recipe.to_str().unwrap(), "--out", out.to_str().unwrap(), "--lods", "6000,3000,1200", "--texture", "128"];
     let r = cli(&args).unwrap_or_else(|e| panic!("build {}: {e:#}", recipe.display()));
-    assert_eq!(r["validation"]["errors"], 0, "{r}");
+    common::assert_published_integrity(&r);
     let file=PathBuf::from(r["glb"].as_str().unwrap());
     // A measured hold miss is information about valid exported motion;
     // it must survive both the concise reply and the complete report.
@@ -80,7 +80,7 @@ fn audit(glb: &Path, recipe: &Path) -> Value {
 }
 
 fn findings<'a>(report: &'a Value, clip: &str) -> Vec<&'a Value> {
-    report["findings"].as_array().unwrap().iter().filter(|f| f["clip"] == clip).collect()
+    report["findings"].as_array().into_iter().flatten().filter(|f| f["clip"] == clip).collect()
 }
 
 fn tripod()->[(&'static str,f64);6] {[("hind_L",0.),("middle_R",0.),("fore_L",0.),("hind_R",0.5),("middle_L",0.5),("fore_R",0.5)]}
@@ -266,7 +266,7 @@ fn two_measured_strides_on_one_rig() {
     }
     let rm = audit(&game(&r, &tmp.join("rm"), true), &r);
     let ip = audit(&game(&r, &tmp.join("ip"), false), &r);
-    for report in [&rm,&ip] {assert!(report["findings"].as_array().unwrap().is_empty() && report.get("unmeasuredSupportClips").is_none() && report.get("unmeasuredRecipeChains").is_none(), "{report}");}
+    for report in [&rm,&ip] {assert!(report.get("findings").is_none() && report.get("unmeasuredSupportClips").is_none() && report.get("unmeasuredRecipeChains").is_none(), "{report}");}
     let stride = |a: &Value, name: &str| {
         let c = a["clips"].as_array().unwrap().iter().find(|c| c["clip"] == name).unwrap();
         (c["stride"]["measuredRecipeUnits"].as_f64().unwrap(), c["frequencyHz"].as_f64().unwrap())
@@ -423,7 +423,7 @@ fn curved_swimmer_axial_wave_and_folding_fin_tips() {
         assert!((v.0[0] - w[0]).abs() + (v.0[1] - w[1]).abs() + (v.0[2] - w[2]).abs() < 1e-4, "{k} loop seam");
     }
     let report = audit(&glb, &r);
-    assert!(report["findings"].as_array().unwrap().is_empty() && report.get("unmeasuredSupportClips").is_none() && report.get("unmeasuredRecipeChains").is_none(), "{report}");
+    assert!(report.get("findings").is_none() && report.get("unmeasuredSupportClips").is_none() && report.get("unmeasuredRecipeChains").is_none(), "{report}");
 }
 
 /// A socket-mounted inactive claw carrier must inherit the current fin
@@ -722,7 +722,7 @@ fn secondary_motion_is_bounded_locked_and_reports_residuals() {
     let off_recipe=tmp.join("no-spring.json");
     write_json(&off_recipe,&off);
     let off_out=cli(&["build",off_recipe.to_str().unwrap(),"--out",tmp.join("no-spring").to_str().unwrap(),"--lods","3000","--texture","128"]).unwrap();
-    assert_eq!(off_out["validation"]["errors"],0);
+    common::assert_published_integrity(&off_out);
     let bare=PathBuf::from(off_out["glb"].as_str().unwrap());
     let parents=glb_parents(&glb);
     let bones=["tail_0","tail_1","tail_2","tail_3"];

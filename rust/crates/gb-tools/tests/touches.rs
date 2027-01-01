@@ -547,7 +547,6 @@ fn many_parts_are_looked_through_as_well_as_each_pair_alone() {
     let out=dir.join("review");
     let shown=touch_printed(&file,&["--out",out.to_str().unwrap()]).unwrap();
     let scan=common::read_json(&out.join("touch.json"));
-    let rows = findings(&scan).count();
     assert!(scan["pairs"].as_array().unwrap().len()>12,"not enough real pairs to exercise the limit");
     assert_eq!(gb_tools::jsfmt::normalize(shown["pairs"].clone()),json!(&scan["pairs"].as_array().unwrap()[..12]));
     assert_eq!(shown["pairCount"],scan["pairs"].as_array().unwrap().len());
@@ -567,11 +566,16 @@ fn many_parts_are_looked_through_as_well_as_each_pair_alone() {
     assert!(e.contains("Showing 6 of 43") && e.contains("--list") && e.len()<500,"{e}");
     // The error is bounded; all omitted names remain available in JSON.
     assert!(groups.iter().skip(6).any(|g|!e.contains(g["name"].as_str().unwrap())),"{e}");
-    assert_eq!(rows + scan["pairsWithoutInsideOrDeclaredViolation"].as_u64().unwrap() as usize, names.len() * (names.len() + 1) / 2, "every pair is counted");
+    assert_eq!(scan["sampledPairMeasurements"].as_u64().unwrap() as usize, names.len() * (names.len() + 1) / 2, "every pair is sampled");
+    assert_eq!(shown["sampledPairMeasurements"], scan["sampledPairMeasurements"]);
+    for k in ["pairsWithoutInsideOrDeclaredViolation", "sampledPairsWithoutInsideOrDeclaredViolation"] {
+        assert!(scan.get(k).is_none() && shown.get(k).is_none(), "{k}");
+    }
     for k in (1..count).step_by(2) { assert!(pair(&scan, &format!("stud_{k}"), &format!("stud_{}", k + 1)).is_some(), "{k}"); }
     // Every pair by name, which keeps every moment of each.
     let all: Vec<String> = (0..names.len()).flat_map(|a| (a..names.len()).map(move |b| (a, b))).map(|(a, b)| format!("{},{}", names[a], names[b])).collect();
     let named = touch(&file, &all.iter().flat_map(|p| ["--between", p.as_str()]).collect::<Vec<_>>()).unwrap();
+    assert_eq!(scan["sampledPairMeasurements"].as_u64().unwrap() as usize, named["pairs"].as_array().unwrap().len());
     for p in named["pairs"].as_array().unwrap() {
         let (a, b) = (p["between"][0].as_str().unwrap(), p["between"][1].as_str().unwrap());
         let one = pair(&scan, a, b).or(pair(&scan, b, a));

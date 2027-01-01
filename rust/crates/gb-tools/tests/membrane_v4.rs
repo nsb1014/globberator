@@ -103,7 +103,7 @@ fn with_spread(dir: &Path, name: &str, r: &mut Value, fold: f64) -> PathBuf {
 fn build_lods(recipe: &Path, out: &Path) -> (PathBuf, Value) {
     let r = cli(&["build", recipe.to_str().unwrap(), "--out", out.to_str().unwrap(), "--lods", LODS])
         .unwrap_or_else(|e| panic!("build {}: {e:#}", recipe.display()));
-    assert_eq!(r["validation"]["errors"], 0, "{r}");
+    common::assert_published_integrity(&r);
     let report = read_json(Path::new(r["report"].as_str().unwrap()));
     (PathBuf::from(r["glb"].as_str().unwrap()), report)
 }
@@ -249,7 +249,7 @@ fn folding_a_web_past_its_rails_is_reported_with_its_time() {
     let explicit=measured_lods(&path);
     assert!(!membrane_violations(&explicit).is_empty());
     let built=cli(&["build",path.to_str().unwrap(),"--lods",LODS,"--out",published.to_str().unwrap()]).unwrap();
-    assert_eq!(built["validation"]["errors"],0);
+    common::assert_published_integrity(&built);
     assert!(Path::new(built["glb"].as_str().unwrap()).is_file());
     assert!(!membrane_misses(&built).is_empty(),"the explicit fold observation survives valid publication");
 }
@@ -349,7 +349,7 @@ fn a_sheet_pulled_off_its_anchors_fails_on_its_root_gap() {
     assert!(violations.iter().any(|v|v.to_string().contains("web_L")) && violations.iter().any(|v|v.to_string().contains("web_R")),"{violations:?}");
     let published=tmp.join("publication");
     let built=cli(&["build",recipe.to_str().unwrap(),"--lods",LODS,"--out",published.to_str().unwrap()]).unwrap();
-    assert_eq!(built["validation"]["errors"],0);
+    common::assert_published_integrity(&built);
     assert!(Path::new(built["glb"].as_str().unwrap()).is_file());
     assert!(membrane_misses(&built).iter().any(|v|v.to_string().contains("membrane.rootGap")));
 }

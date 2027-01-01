@@ -19,7 +19,7 @@ fn build(label:&str,recipe:&Value)->(PathBuf,Value,Value) {
 }
 
 fn ordinary_report(printed:&Value,saved:&Value) {
-    assert_eq!(printed["validation"]["errors"].as_f64(),Some(0.0));
+    common::assert_published_integrity(printed);
     assert_eq!(saved["validation"]["errors"].as_f64(),Some(0.0));
     for key in ["gates","flags","diagnostics","behavior","checks","notRun","pass","deformedContacts"] {
         assert!(printed.get(key).is_none(),"ordinary summary should not contain {key}: {printed}");
@@ -30,7 +30,10 @@ fn ordinary_report(printed:&Value,saved:&Value) {
     assert!(printed.get("authoredContracts").is_none(),"full observations belong in the report file");
     assert!(printed.get("authoredMisses").is_none(),"no missed declared requirement in this fixture: {printed}");
     assert!(printed.get("missedHolds").is_none(),"{printed}");
-    assert!(printed["missingClips"].as_array().is_none_or(|a|a.is_empty()),"{printed}");
+    assert!(printed.get("missingClips").is_none(),"{printed}");
+    if saved["connections"]["coverage"]["declared"]["count"].as_f64().unwrap_or(0.0) == 0.0 {
+        assert!(printed.get("connectionCoverage").is_none(),"{printed}");
+    }
 }
 
 fn floor_picture(file:&Path,dir:&Path,clip:&str)->Value{

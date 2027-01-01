@@ -116,7 +116,7 @@ fn radial_holds_plant_real_patches_and_close_a_traveling_loop() {
     let out = dir.join("cli");
     let built = cli(&["build",recipe,"--out",out.to_str().unwrap(),
         "--lods","6000,3000,1500","--texture","64"]).unwrap();
-    assert_eq!(built["validation"]["errors"],0,"{built}");
+    common::assert_published_integrity(&built);
     assert!(built["missedHolds"].as_array().is_none_or(|rows| rows.is_empty()),"{built}");
     let path = PathBuf::from(built["glb"].as_str().unwrap());
     let argv = gb_tools::actions::to_argv("build",&json!({"recipe":recipe,
@@ -313,7 +313,7 @@ fn spineless_keyed_tail_chain_delays_actual_exported_peak_turns() {
     write_json(&file,&v);
     let out=cli(&["build",file.to_str().unwrap(),"--out",dir.join("b").to_str().unwrap(),
         "--lods","3000,1500,700","--texture","64"]).unwrap();
-    assert_eq!(out["validation"]["errors"],0,"{out}");
+    common::assert_published_integrity(&out);
     let path=PathBuf::from(out["glb"].as_str().unwrap());
     let parents=glb_parents(&path);
     assert_eq!(parents["tail_1"].as_deref(),Some("tail"));

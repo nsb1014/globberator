@@ -1,5 +1,6 @@
 //! Matched actual exports reveal changed channels and floor measurements;
 //! omitting a clip is not evidence that its geometry improved.
+mod common;
 use gb_tools::cmd::dispatch;
 use gb_render::GlbAsset;
 use serde_json::{json,Value};
@@ -30,7 +31,7 @@ fn build(d:&Path,name:&str,r:&Value,more:&[&str])->(Vec<u8>,GlbAsset) {
     let out=d.join(name);
     let argv=[&["build",p.to_str().unwrap(),"--out",out.to_str().unwrap(),"--lods","600,300","--texture","64"][..],more].concat();
     let reply=dispatch(&argv.iter().map(|s|s.to_string()).collect::<Vec<_>>()).unwrap();
-    assert_eq!(reply["validation"]["errors"],0,"{reply}");
+    common::assert_published_integrity(&reply);
     assert!(reply.get("gates").is_none()&&reply.get("pass").is_none());
     let bytes=std::fs::read(reply["glb"].as_str().unwrap()).unwrap();
     let glb=GlbAsset::load(&bytes).unwrap();
@@ -148,7 +149,7 @@ fn a_missed_required_proportion_is_reported_on_valid_publication(){
     let p=d.join("off.json");std::fs::write(&p,r.to_string()).unwrap();
     let out=d.join("published");std::fs::create_dir(&out).unwrap();
     let exported=dispatch(&["build".to_owned(),p.display().to_string(),"--out".into(),out.display().to_string(),"--lods".into(),"600,300".into(),"--texture".into(),"64".into()]).unwrap();
-    assert_eq!(exported["validation"]["errors"],0);
+    common::assert_published_integrity(&exported);
     assert!(std::path::Path::new(exported["glb"].as_str().unwrap()).is_file());
     assert!(exported.get("authoredContracts").is_none(),"{exported}");
     let miss=exported["authoredMisses"].as_array().unwrap().iter().find(|v|v["code"]=="anatomy.required"&&v["path"]=="/anatomy/checks/0").unwrap();

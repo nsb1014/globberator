@@ -224,7 +224,7 @@ fn spineless_authored_rest_bakes_actual_branches_shapes_and_travel() {
         let path=tmp.join(name);
         let mut args=vec!["build",recipe.to_str().unwrap(),"--out",path.to_str().unwrap(),"--lods","3000,1500,700","--texture","64"];
         if root_flag { args.push("--root-motion"); }
-        let out=cli(&args).unwrap(); assert_eq!(out["validation"]["errors"],0,"{out}");
+        let out=cli(&args).unwrap(); common::assert_published_integrity(&out);
         PathBuf::from(out["glb"].as_str().unwrap())
     };
     let p=build("a",false); let q=build("b",false);

@@ -13,6 +13,14 @@ const SCALE: f64 = 400.0;
 
 fn s(p: &Path) -> String { p.to_str().unwrap().to_string() }
 
+// Reconstruct only the explicit required-target outcome from its rows for
+// regression assertions; the comparison itself has no aggregate verdict.
+fn required_targets_met(v: &Value) -> bool {
+    let checks = &v["checks"];
+    assert!(checks.get("pass").is_none(), "{checks}");
+    !["failed", "unevaluated"].iter().any(|k| checks[*k].as_array().unwrap().iter().any(|r| r["required"] == true))
+}
+
 fn fixture() -> Value {
     let mut r = gb_tools::ops::new_recipe("Ref", "blank").unwrap();
     r["clay"]["voxel"] = json!(0.016);
@@ -121,7 +129,7 @@ fn each_edit_is_found_with_its_region_and_direction_where_the_outer_profile_is_b
     }
     let shapes: Vec<&Value> = base["findings"].as_array().unwrap().iter().filter(|f| f["code"].as_str().unwrap().starts_with("reference.") && f["severity"] != "info").collect();
     assert!(shapes.is_empty(), "the fixture against its own projections: {shapes:#?}");
-    assert_eq!(base["checks"]["pass"], true);
+    assert_eq!(required_targets_met(&base), true);
     eprintln!("evidence: the fixture against its own projections: IoU side {} front {} top {}; anchor residual {} / {} / {} px; no findings",
         source(&base, "side")["metrics"]["iou"], source(&base, "front")["metrics"]["iou"], source(&base, "top")["metrics"]["iou"],
         source(&base, "side")["calibration"]["residualPx"], source(&base, "front")["calibration"]["residualPx"], source(&base, "top")["calibration"]["residualPx"]);
@@ -183,7 +191,7 @@ fn a_marked_occlusion_is_ignored_and_an_unmarked_one_is_reported() {
     assert!(findings(&c, "reference.shape", "side_post").is_empty(), "{:#?}", findings(&c, "reference.shape", "side_post"));
     let un = findings(&c, "reference.shape", "side_post_unmarked");
     assert!(!un.is_empty() && u["metrics"]["iou"].as_f64().unwrap() < m["metrics"]["iou"].as_f64().unwrap());
-    assert_eq!(c["checks"]["pass"], true);
+    assert_eq!(required_targets_met(&c), true);
     eprintln!("evidence: a post across the side reference ({}x{} px): marked as ignored, IoU {} with coverage {} and no shape finding; unmarked, IoU {} and {}",
         bar[2] - bar[0], bar[3] - bar[1], m["metrics"]["iou"], m["metrics"]["coverage"], u["metrics"]["iou"], un[0]["detail"]);
 }
@@ -222,7 +230,7 @@ fn a_wrong_camera_and_a_missing_image_are_unevaluated_not_scored() {
     assert_eq!(cal.len(), 1, "{:#?}", c["findings"]);
     assert_eq!(cal[0]["severity"], "error");
     // A required check that cannot be evaluated does not pass.
-    assert_eq!(c["checks"]["pass"], false);
+    assert_eq!(required_targets_met(&c), false);
     assert!(c["checks"]["unevaluated"].as_array().unwrap().iter().any(|x| x["name"] == "wrong silhouette" && x["required"] == true));
     // A text-only manifest: every image comparison unevaluated, the design kept.
     let text = tmp.join("text.json");
@@ -234,7 +242,7 @@ fn a_wrong_camera_and_a_missing_image_are_unevaluated_not_scored() {
     let tc = cli(&["reference", "compare", &s(&r.dir.join("base.json")), "--lock", &s(&tl), "--out", &s(&tmp.join("cmp_text"))]).unwrap();
     assert_eq!(source(&tc, "side")["status"], "unevaluated");
     assert_eq!(tc["assumptions"][0], "no drawing yet");
-    eprintln!("evidence: the front image declared as a side view: anchor residual {} px against {} allowed, reference.calibration ({}), view and its required check unevaluated, so checks.pass is false; a missing image: {}; a text-only manifest: {} with proportions {}",
+    eprintln!("evidence: the front image declared as a side view: anchor residual {} px against {} allowed, reference.calibration ({}), view and its required target unevaluated; a missing image: {}; a text-only manifest: {} with proportions {}",
         lock["sources"]["side_wrong"]["residualPx"].as_f64().map(|x| format!("{x:.1}")).unwrap_or_else(|| lock["sources"]["side_wrong"]["reason"].to_string()),
         lock["sources"]["side_wrong"]["allowedPx"], cal[0]["severity"], source(&c, "side_missing")["reason"], source(&tc, "side")["reason"], tc["design"]["proportions"]);
 }
@@ -285,8 +293,8 @@ fn a_clean_glb_with_the_wrong_silhouette_fails_its_declared_design_check() {
     };
     let good=compare_export("good",&fixture());
     let bad=compare_export("bad",&variant("trunk"));
-    assert_eq!(good["checks"]["pass"],true,"{}",good["checks"]);
-    assert_eq!(bad["checks"]["pass"],false,"{}",bad["checks"]);
+    assert_eq!(required_targets_met(&good), true,"{}",good["checks"]);
+    assert_eq!(required_targets_met(&bad), false,"{}",bad["checks"]);
     let failed=&bad["checks"]["failed"];
     assert!(failed.as_array().unwrap().iter().any(|f|f["name"]=="front silhouette"),"{failed}");
     eprintln!("Both exports are structurally valid; explicitly declared front silhouette differs: {failed}");
@@ -441,7 +449,7 @@ fn reference_lock_is_remembered_but_only_compared_when_requested() {
     let a=keep(&live,&variant("arm"),&["--references",&s(&r.manifest)]);
     assert_ne!(a["id"],first["id"]);
     let cmp=read_json(Path::new(a["files"]["comparison"].as_str().unwrap()));
-    assert_eq!(cmp["checks"]["pass"],true);
+    assert_eq!(required_targets_met(&cmp), true);
     assert!(a["reference"]["against"].is_null(),"no earlier measured reference");
     let b=keep(&live,&fixture(),&[]);
     assert!(b["references"].is_string() && b["reference"].is_null());
@@ -454,7 +462,7 @@ fn reference_lock_is_remembered_but_only_compared_when_requested() {
     let d=keep(&live,&variant("trunk"),&["--references",a["references"].as_str().unwrap()]);
     let cmp=read_json(Path::new(d["files"]["comparison"].as_str().unwrap()));
     assert!(cmp["checks"]["failed"].to_string().contains("front silhouette"));
-    assert!(cmp["checks"]["pass"]==false && d["finished"]==true && d["artifactReady"]==true && d.get("check").is_none(),"{d}");
+    assert!(!required_targets_met(&cmp) && d["finished"]==true && d["artifactReady"]==true && d.get("check").is_none(),"{d}");
     cli(&["kept",&s(&live),"--deliver",&s(&tmp.join("failed-delivery")),"--no-video"]).unwrap();
     let e=keep(&live,&variant("trunk"),&["--references","none"]);
     assert!(e["reference"].is_null() && e["finished"]==true);
@@ -603,7 +611,7 @@ fn check_availability_follows_source_authority_and_text_proportions_reach_delive
     let row = &source(&c, "top_missing")["checks"][0];
     assert_eq!(row["status"], "unevaluated");
     assert_eq!(row["required"], false, "only an approved design source can require a check: {row}");
-    assert_eq!(c["checks"]["pass"], true, "a missing generated image does not block: {}", c["checks"]);
+    assert_eq!(required_targets_met(&c), true, "a missing generated image does not block: {}", c["checks"]);
 
     // Text-only required proportions, through candidate and delivery.
     let base = r.dir.join("base.json");
@@ -622,19 +630,19 @@ fn check_availability_follows_source_authority_and_text_proportions_reach_delive
         let delivered=keep(&live,&fixture(),&["--references",&s(&lock)]);
         assert_eq!(delivered["artifactReady"],true,"{delivered}");
         let measured=read_json(Path::new(delivered["files"]["comparison"].as_str().unwrap()));
-        (cmp["checks"]["pass"].clone(), measured)
+        (required_targets_met(&cmp), measured)
     };
     let (cand_ok, gate_ok) = gate(ratio, "pass");
     let (cand_bad, gate_bad) = gate(ratio + 0.5, "fail");
     assert_eq!(cand_ok, true);
-    assert_eq!(gate_ok["checks"]["pass"], true, "declared text proportion holds on delivered build: {gate_ok}");
+    assert_eq!(required_targets_met(&gate_ok), true, "declared text proportion holds on delivered build: {gate_ok}");
     assert_eq!(cand_bad, false);
-    assert_eq!(gate_bad["checks"]["pass"], false, "{gate_bad}");
+    assert_eq!(required_targets_met(&gate_bad), false, "{gate_bad}");
     assert!(gate_bad["checks"]["failed"].as_array().unwrap().iter().any(|f| f["name"] == name.as_str() && f["required"] == true), "{gate_bad}");
     let delivered=gate_ok;
     assert_eq!(delivered["design"]["measuredOn"], "the saved build, before export scaling", "{}", delivered["design"]);
     assert_eq!(delivered["design"]["proportions"][0]["actual"].as_f64().unwrap(), (ratio * 1e6).round() / 1e6);
-    eprintln!("evidence: a missing generated image with a check marked required is unevaluated and advisory, so the comparison passes; a required text proportion {name} = {ratio:.4} matches the declared target on delivery, not at target {:.4}",
+    eprintln!("evidence: a missing generated image with a check marked required is unevaluated and advisory; a required text proportion {name} = {ratio:.4} matches the declared target on delivery, not at target {:.4}",
         ratio + 0.5);
 }
 
@@ -674,11 +682,11 @@ fn an_export_in_metres_is_compared_in_recipe_units_and_unknown_units_are_not_sco
     let p = r.dir.join("big.json");
     write_json(&p, &big);
     let built=cli(&["build",&s(&p),"--out",&s(&tmp.join("build_big")),"--no-anim"]).unwrap();
-    assert_eq!(built["validation"]["errors"],0);
+    common::assert_published_integrity(&built);
     let glb=PathBuf::from(built["glb"].as_str().unwrap());
     let cmp = cli(&["reference", "compare", "--glb", &s(&glb), "--lock", &s(&r.lock), "--out", &s(&tmp.join("cmp_big"))]).unwrap();
     assert_eq!(cmp["units"]["metersPerUnit"], 2.0, "{}", cmp["units"]);
-    assert_eq!(cmp["checks"]["pass"],true,"{}",cmp["checks"]);
+    assert_eq!(required_targets_met(&cmp), true,"{}",cmp["checks"]);
     for id in ["side", "front", "top"] {
         let v = source(&cmp, id);
         assert!(v["metrics"]["iou"].as_f64().unwrap() > 0.97, "{id}: the export at 2 m per unit projects like the recipe: {}", v["metrics"]);
@@ -690,7 +698,7 @@ fn an_export_in_metres_is_compared_in_recipe_units_and_unknown_units_are_not_sco
     let un = cli(&["reference", "compare", "--glb", &s(&bare), "--lock", &s(&r.lock), "--out", &s(&tmp.join("cmp_bare"))]).unwrap();
     assert_eq!(un["units"]["space"], "unknown");
     for id in ["side", "front", "top"] { assert_eq!(source(&un, id)["status"], "unevaluated", "{id}"); }
-    assert_eq!(un["checks"]["pass"], false, "required checks cannot be scored: {}", un["checks"]);
+    assert_eq!(required_targets_met(&un), false, "required checks cannot be scored: {}", un["checks"]);
     assert!(un["findings"].as_array().unwrap().iter().any(|f| f["code"] == "reference.units" && f["severity"] == "error"));
     assert!(cli(&["reference", "lock", &s(&r.manifest), "--glb", &s(&bare), "--out", &s(&tmp.join("bare.lock.json"))]).is_err(), "nothing locks on unknown units");
 
@@ -698,7 +706,7 @@ fn an_export_in_metres_is_compared_in_recipe_units_and_unknown_units_are_not_sco
     let kept = keep(&tmp.join("live.json"), &big, &["--references", &s(&r.manifest)]);
     assert_eq!(kept["finished"],true,"{kept}");
     let report = read_json(Path::new(kept["files"]["comparison"].as_str().unwrap()));
-    assert_eq!(report["checks"]["pass"],true,"{}",report["checks"]);
+    assert_eq!(required_targets_met(&report), true,"{}",report["checks"]);
     assert_eq!(report["units"]["metersPerUnit"], 2.0);
     assert!(side_iou.as_f64().unwrap() > 0.97);
     // The clay's own size comes back in recipe units too, whatever the scale: half of it is how far

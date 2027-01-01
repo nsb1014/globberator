@@ -109,19 +109,6 @@ impl Rules {
         })
     }
 
-    /// A frozen export was validated during its build. Without a dense
-    /// diagnostic, no declaration has been sampled, even if a clip exists.
-    pub(crate) fn unmeasured(recipe: &Recipe, names: &[String]) -> Value {
-        let rows: Vec<_> = gb_core::json::arr(recipe.get("expectations"), "deformations").iter().enumerate().map(|(i,r)| {
-            let sampler = if r["kind"] == "fold" { "separated ray depth" } else { "directional strain" };
-            let clip = r["clip"].as_str().unwrap_or("");
-            let built = names.iter().any(|n| n == clip);
-            json!({"index":i,"clip":r["clip"],"bone":r["bone"],"kind":r["kind"],"limit":r["limit"],"sampler":sampler,
-                "samples":null,"status":"not tested","pass":null,"reason":if built {"declared measurement absent from this export"} else {"clip not built"}})
-        }).collect();
-        json!({"pass":if rows.is_empty(){json!(true)}else{Value::Null},"events":[],"rules":rows})
-    }
-
     /// A saved peak belongs to the strictest matching declaration, but also
     /// proves a violation of any other region containing that exact anchor.
     /// Peaks for a stricter overlapping rule can hide smaller peaks in the

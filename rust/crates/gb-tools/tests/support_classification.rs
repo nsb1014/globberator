@@ -153,8 +153,16 @@ fn actual_supports_exclude_moving_hand_socket_and_check_central_patch() {
 
     let audit = motion_audit::audit(&glb,None,None,&Tolerance::default()).unwrap();
     assert!(audit.get("unmeasuredSupportClips").is_none(),"{audit}");
-    assert!(audit.get("clean").is_none(),"{audit}");
+    assert!(audit.get("clean").is_none() && audit.get("counts").is_none(),"{audit}");
+    let raw=&audit["supportMeasurements"]["clips"]["slip"]["probe"];
+    assert_eq!(raw["slide"],measured["slip"]["probe"]["slide"]);
+    assert_eq!(raw["slideTime"],measured["slip"]["probe"]["slideTime"]);
+    assert_eq!(raw["sink"],measured["slip"]["probe"]["sink"]);
+    assert_eq!(raw["sinkTime"],measured["slip"]["probe"]["sinkTime"]);
+    assert!(raw["slideSamples"].as_u64().unwrap()>0 && raw["groundSamples"].as_u64().unwrap()>0);
     for clip in audit["clips"].as_array().unwrap() {
+        assert_eq!(clip["groundContact"],"declared");
+        assert!(clip.get("findings").is_none());
         let supports = clip["supports"].as_object().unwrap();
         assert_eq!(supports.len(),5,"{clip}");
         assert!(!supports.contains_key("hand_L") && !supports.contains_key("head"));

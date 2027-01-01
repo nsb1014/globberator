@@ -1317,8 +1317,7 @@ fn design_proportions(d: &Design, p: Option<Value>, measured_on: &str) -> Value 
     json!({"proportions": rows, "assumptions": d.assumptions, "measuredOn": if known { measured_on } else { "nothing: no recipe build" }})
 }
 
-/// Every declared check by status, and whether the required ones pass. An
-/// unevaluated required check does not pass.
+/// Every declared check by status, including unavailable measurements.
 fn checks_summary(c: &Value) -> Value {
     let mut by: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
     for s in c["sources"].as_array().into_iter().flatten() {
@@ -1330,10 +1329,9 @@ fn checks_summary(c: &Value) -> Value {
     for k in c["design"]["proportions"].as_array().into_iter().flatten() {
         by.entry(k["status"].as_str().unwrap_or("unevaluated")).or_default().push(json!({"source": "design", "name": k["name"], "required": k["required"], "value": k["actual"]}));
     }
-    let blocked = |st: &str| by.get(st).is_some_and(|v| v.iter().any(|x| x["required"] == true));
     let unevaluated_sources: Vec<Value> = c["sources"].as_array().into_iter().flatten().filter(|s| s["status"] != "evaluated")
         .map(|s| json!({"source": s["id"], "reason": s["reason"]})).collect();
-    json!({"pass": !blocked("fail") && !blocked("unevaluated"), "passed": by.remove("pass").unwrap_or_default(), "failed": by.remove("fail").unwrap_or_default(),
+    json!({"passed": by.remove("pass").unwrap_or_default(), "failed": by.remove("fail").unwrap_or_default(),
         "unevaluated": by.remove("unevaluated").unwrap_or_default(), "unevaluatedSources": unevaluated_sources})
 }
 

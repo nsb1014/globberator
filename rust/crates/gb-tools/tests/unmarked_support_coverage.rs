@@ -62,7 +62,10 @@ fn legless_ground_is_not_a_measured_foot_or_a_floor_failure() {
     assert!(clip("travel")["speed"]["measured"].as_f64().unwrap()>0.);
     for name in ["air","unsaid"] {
         let a=audit(glb,name);
-        assert!(a["findings"].as_array().unwrap().is_empty()&&a.get("unmeasuredSupportClips").is_none(),"{a}");
+        assert!(a.get("findings").is_none()&&a.get("unmeasuredSupportClips").is_none(),"{a}");
+        let c=&a["clips"][0];
+        assert_eq!(c["groundContact"],"not declared");
+        assert!(c.get("supports").is_none()&&a.get("supportMeasurements").is_none(),"{a}");
     }
     let file=gb_tools::validate::validate_file(Path::new(glb),&[]).unwrap();
     assert_eq!(file["valid"],true,"{file}");

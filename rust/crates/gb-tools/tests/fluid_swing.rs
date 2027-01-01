@@ -47,7 +47,7 @@ fn num(v:&Value)->f64 {v.as_f64().unwrap()}
 fn near(a:V3,b:V3,eps:f64) {assert!(len(sub(a,b))<eps,"{a:?} != {b:?}");}
 fn build_3_lods(path:&Path,out:&Path)->PathBuf {
     let result=cli(&["build",path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--voxel","0.014","--lods","3000,1200,500"]).unwrap();
-    assert_eq!(result["validation"]["errors"],0,"{result}");
+    common::assert_published_integrity(&result);
     let report=read_json(Path::new(result["report"].as_str().unwrap()));
     assert_eq!(report["connections"]["pass"],true,"{}",report["connections"]);
     for connection in report["connections"]["connections"].as_array().unwrap() {

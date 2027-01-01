@@ -421,7 +421,8 @@ mod tests {
             .iter()
             .any(|v| v == "fore_upper_R"));
         assert_eq!(r["shapePreserved"], true);
-        assert_eq!(r["anatomy"]["pass"], true);
+        assert!(r["anatomy"].get("pass").is_none());
+        assert!(r["anatomy"]["checks"].as_array().unwrap().iter().all(|row| row["required"] != true || row["pass"] == true));
         let report: Value = serde_json::from_slice(&gb_core::file_access::read_data(out.join("rig-optimization.json"))?)?;
         assert!(report["trials"]
             .as_array()

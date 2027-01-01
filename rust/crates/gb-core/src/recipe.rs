@@ -274,6 +274,17 @@ impl Recipe {
                     format!("Set /scale/{key} to a plain number of metres, without quotes, such as 0.103")).into());
             }
         }
+        // Refuse a retired generator before its obsolete parameters are validated.
+        // Keep the path exact so an old recipe is not silently changed.
+        for (i, limb) in self.limbs().iter().enumerate() {
+            if let Some(part) = limb["tip"]["part"].as_str().filter(|part|
+                ["cap", "hoof", "foot", "pad", "claw", "bird_foot", "paw_digitigrade"].contains(part))
+            {
+                return Err(Diagnostic::error("recipe.retiredTip", json::s(limb, "uid").unwrap_or(&name),
+                    format!("/limbs/{i}/tip/part"), format!("tip generator {part:?} has been retired"),
+                    "author the tip with `prims`").into());
+            }
+        }
         self.validate_nested()?;
         crate::recipe_numeric::validate(&self.0, &name)?;
         crate::motion_numeric::validate(&self.0, &name)?;
@@ -516,4 +527,41 @@ impl Spine {
     /// Arc-length parameter of the closest point on the curve.
     pub fn project(&self, p: V3) -> f64 { self.curve.project(p) }
     pub fn arc_of(&self, id: &str) -> Result<f64> { Ok(self.arc[self.station(id)?]) }
+}
+
+#[cfg(test)]
+mod retired_tip_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn retired_tip_precedes_obsolete_param_numeric_validation() {
+        for part in ["cap", "hoof", "foot", "pad", "claw", "bird_foot", "paw_digitigrade"] {
+            let bad = Recipe::from_value(json!({
+                "format": FORMAT, "body": {"part": "radial_body"},
+                "limbs": [
+                    {"uid": "first", "tip": null},
+                    {"uid": "second", "tip": {"part": part, "params": {"size": "obsolete"}}}
+                ]
+            })).unwrap_err();
+            let d = bad.downcast_ref::<Diagnostic>().expect("precise recipe diagnostic");
+            assert_eq!(d.code, "recipe.retiredTip");
+            assert_eq!(d.path, "/limbs/1/tip/part");
+            assert!(d.message.contains(part), "{d}");
+            assert_eq!(d.fix, "author the tip with `prims`");
+        }
+    }
+
+    #[test]
+    fn omitted_null_and_authored_primitive_tips_remain_readable() {
+        Recipe::from_value(json!({
+            "format": FORMAT, "body": {"part": "radial_body"},
+            "limbs": [
+                {"uid": "omitted"},
+                {"uid": "null", "tip": null},
+                {"uid": "authored", "tip": {"part": "prims", "forward": null,
+                    "params": {"shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [1, 1, 1]}]}}}
+            ]
+        })).unwrap();
+    }
 }

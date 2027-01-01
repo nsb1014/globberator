@@ -47,12 +47,12 @@ fn unknown_nested_fields_are_refused_at_their_pointer() {
         ("part", Box::new(|r: &mut Value| { r["parts"][0]["colour"] = json!("red"); }), "/parts/0/colour"),
         ("part mount", Box::new(|r: &mut Value| { r["parts"][0]["mount"]["depht"] = json!(1); }), "/parts/0/mount/depht"),
         ("blob params", Box::new(|r: &mut Value| { r["parts"][1]["params"]["radius"] = json!(0.1); }), "/parts/1/params/radius"),
-        ("paw params", Box::new(|r: &mut Value| { r["limbs"][0]["tip"]["params"]["lenght"] = json!(1); }), "/limbs/0/tip/params/lenght"),
+        ("tip params", Box::new(|r: &mut Value| { r["limbs"][0]["tip"]["params"]["lenght"] = json!(1); }), "/limbs/0/tip/params/lenght"),
         ("own tip params", Box::new(|r: &mut Value| {
             r["limbs"][0]["tip"] = json!({"part": "prims", "params": {"lenght": 1, "shapes": hoof()["params"]["shapes"]}});
         }), "/limbs/0/tip/params/lenght"),
         ("prims tip params", Box::new(|r: &mut Value| {
-            r["limbs"][0]["tip"] = json!({"part": "hoof", "params": {"lenght": 1}});
+            r["limbs"][0]["tip"] = json!({"part":"prims","params":{"blend":0.02,"shapes":[{"type":"cone","a":[0,0.0072,0],"b":[0,-0.0324,0.009],"r":[0.036,0.045]}],"contacts":{"heel":[0,-0.072,-0.012599999999999998],"toe":[0,-0.072,0.030599999999999995]},"lenght":1}});
         }), "/limbs/0/tip/params/lenght"),
         ("prims params", Box::new(|r: &mut Value| { r["parts"].as_array_mut().unwrap().push(sail(json!({"lenght": 1}), json!({}))); }), "/parts/4/params/lenght"),
         ("prims shape", Box::new(|r: &mut Value| { r["parts"].as_array_mut().unwrap().push(sail(json!({}), json!({"radus": 1}))); }), "/parts/4/params/shapes/0/radus"),
@@ -60,7 +60,7 @@ fn unknown_nested_fields_are_refused_at_their_pointer() {
     // Recognised controls on every one of those paths still load.
     let mut ok = base();
     ok["limbs"][0]["tip"] = hoof();
-    ok["limbs"][1]["tip"] = json!({"part": "hoof", "params": {"blend": 0.02}});
+    ok["limbs"][1]["tip"] = json!({"part":"prims","params":{"blend":0.02,"shapes":[{"type":"cone","a":[0,0.008,0],"b":[0,-0.036000000000000004,0.01],"r":[0.04,0.05]}],"contacts":{"heel":[0,-0.08,-0.013999999999999999],"toe":[0,-0.08,0.034]}}});
     ok["parts"].as_array_mut().unwrap().push(sail(json!({"tone": 0.5}), json!({"blend": 0.01})));
     let p = save(&tmp, "known_nested.json", &ok);
     cli(&["rig", "resolve", p.to_str().unwrap()]).unwrap_or_else(|e| panic!("known nested params: {e:#}"));
@@ -73,6 +73,25 @@ fn unknown_nested_fields_are_refused_at_their_pointer() {
         let (code, at) = refused(&["build", p.to_str().unwrap(), "--out", out.to_str().unwrap()], &out.join("creature.glb"));
         assert_eq!((code.as_str(), at.as_str()), ("recipe.unknownField", path), "{name}");
         assert_eq!(digest(&p), before);
+    }
+}
+
+#[test]
+fn retired_named_tips_are_rejected_at_the_recipe_path_without_writing_an_export() {
+    let tmp = scratch("v3-retired-tips");
+    for name in ["cap", "hoof", "foot", "pad", "claw", "bird_foot", "paw_digitigrade"] {
+        let mut r = bodies::walker("Retired tip");
+        r["limbs"][0]["tip"] = json!({"part": name});
+        let src = save(&tmp, &format!("{name}.json"), &r);
+        let out = tmp.join(format!("{name}_out"));
+        let before = digest(&src);
+        let err = cli(&["build", src.to_str().unwrap(), "--out", out.to_str().unwrap()]).expect_err(name);
+        let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{name}: {err:#}"));
+        assert_eq!(d.code, "recipe.retiredTip");
+        assert_eq!(d.path, "/limbs/0/tip/part");
+        assert!(d.fix.contains("author the tip with `prims`"), "{err:#}");
+        assert!(!out.join("creature.glb").exists());
+        assert_eq!(digest(&src), before);
     }
 }
 

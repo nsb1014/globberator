@@ -548,8 +548,13 @@ mod tests {
         std::fs::write(&path,serde_json::to_vec(&recipe).unwrap()).unwrap();
         let args=json!({"action":"resolve","recipe":path});
         let graph=gb_tools::cmd::dispatch(&to_argv("rig",&args)).unwrap();
-        for (tip,valid) in [("hoof",true),("hand_pincer",false)] {
-            let args=json!({"action":"resolve","recipe":path,"limb":"fore","tip":tip,"revision":graph["revision"]});
+        let u=recipe["limbs"][0]["radii"].as_array().unwrap().last().unwrap().as_f64().unwrap();
+        let tip=json!({"part":"prims","params":{"shapes":[{"type":"cone","a":([0.0,0.2,0.0].map(|x|x*u)),"b":([0.0,-0.9,0.25].map(|x|x*u)),"r":([1.0,1.25].map(|x|x*u))}],
+            "contacts":{"heel":([0.0,-2.0,-0.35].map(|x|x*u)),"toe":([0.0,-2.0,0.85].map(|x|x*u))}}});
+        let tip_path=path.with_extension("tip.json");
+        std::fs::write(&tip_path,tip.to_string()).unwrap();
+        for (arg,valid) in [(json!(&tip_path),true),(json!("hand_pincer"),false),(json!("hoof"),false)] {
+            let args=json!({"action":"resolve","recipe":path,"limb":"fore","tip":arg,"revision":graph["revision"]});
             let cli=gb_tools::cmd::dispatch(&to_argv("rig",&args));
             let mcp=call("rig",&args);
             assert_eq!(mcp["isError"],!valid);
@@ -560,12 +565,14 @@ mod tests {
                 assert_eq!(error, crate::error_json(&cli.unwrap_err()));
                 assert_eq!(error["diagnostic"]["code"], "rig.unknownTip");
                 assert_eq!(error["diagnostic"]["path"], "/limbs/0/tip/part");
+                assert_eq!(error["diagnostic"]["fix"], "author the tip with `prims`");
             }
         }
+        std::fs::remove_file(tip_path).unwrap();
         let ops = path.with_extension("ops.json");
         let out = path.with_extension("candidate.json");
         let args = json!({"action":"resolve","recipe":path,"revision":graph["revision"],"ops":ops,"out":out});
-        for (part, valid) in [("hand_pincer", false), ("hoof", true)] {
+        for (part, valid) in [(json!("hand_pincer"), false), (json!({"part":"hoof"}),false), (tip, true)] {
             let edits = json!([{"op":"swapTip","uid":"fore","tip":part}]);
             std::fs::write(&ops, edits.to_string()).unwrap();
             let result = call("rig", &args);
@@ -573,7 +580,7 @@ mod tests {
             assert_eq!(out.exists(), valid);
             if valid {
                 let candidate: Value = serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
-                assert_eq!(candidate["limbs"][0]["tip"]["part"], part);
+                assert_eq!(candidate["limbs"][0]["tip"], gb_tools::jsfmt::normalize(part));
                 std::fs::remove_file(&out).unwrap();
             }
         }

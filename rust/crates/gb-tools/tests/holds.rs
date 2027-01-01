@@ -496,7 +496,7 @@ fn firm_turn_holds_do_not_depend_on_which_part_of_the_cycle_starts_the_clip() {
         "body":{"part":"spine_body","params":{"caps":"round","samples":64,"blend":0.06}},
         "limbs":[{"uid":"limb","role":"hindleg","mount":{"bind":["r1","r2",0.15],"theta":-10,"depth":0.55,"frame":"world"},
             "joints":["upper","lower","pastern"],"terminal":"paw","segments":[[0.03,-0.26,0.02],[0,-0.2,-0.28],[0,-0.24,0]],
-            "radii":[0.12,0.095,0.05,0.04],"rootBlend":0.07,"tip":{"part":"paw_digitigrade","params":{"size":0.78},"forward":[0,0,1],"up":[0,1,0]},
+            "radii":[0.12,0.095,0.05,0.04],"rootBlend":0.07,"tip":bodies::walker("phase_terminal")["limbs"][1]["tip"].clone(),
             "articulation":{"first":{"type":"swing","axis":[0,-1,0],"up":[0,0,1],"cone":70,"twist":[-40,40]},
                "joints":[{"bend":[-5,140],"axis":[0.899037,0.356312,-0.254508]},{"bend":[-140,5],"axis":[1,0,0]}],
                "last":{"type":"hinge","axis":[1,0,0],"min":-60,"max":60}}}],"motion":{"clips":{}}});

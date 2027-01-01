@@ -1,4 +1,4 @@
-//! Tips on the exported model: hinges, planted points and the paw's controls.
+//! Authored tips on the exported model: shapes, hinges and planted points.
 #[path = "common/bodies.rs"]
 mod bodies;
 mod common;
@@ -14,22 +14,30 @@ fn walker(tip: Value) -> Recipe {
 }
 
 #[test]
-fn the_paw_takes_its_dewclaw_as_a_number_or_a_boolean() {
-    let count = |dewclaw: Value| {
-        let lay = gb_rig::layout(&walker(json!({"part": "paw_digitigrade", "params": {"dewclaw": dewclaw}}))).unwrap();
-        lay.primitives.iter().filter(|p| p.tag.contains("paw_L")).count()
+fn an_authored_extra_tip_shape_is_added_on_both_sides() {
+    let mut tip=bodies::walker("extra_shape")["limbs"][0]["tip"].clone();
+    let count=|tip:Value| {
+        let lay=gb_rig::layout(&walker(tip)).unwrap();
+        lay.primitives.iter().filter(|p|p.tag=="fore_tip").count()
     };
-    let without = count(json!(0));
-    assert_eq!(without, count(json!(false)));
-    assert_eq!(without + 1, count(json!(1)));
-    assert_eq!(without + 1, count(json!(true)));
+    let without=count(tip.clone());
+    assert_eq!(without,28); // fourteen authored primitives on each side
+    let u=1.15*0.75;
+    tip["params"]["shapes"].as_array_mut().unwrap().push(json!({
+        "type":"cone","a":[-0.04*u,0.03*u,0.],"b":[-0.048*u,0.006*u,0.026*u],
+        "r":[0.013*u,0.01*u],"blend":0.01*u
+    }));
+    assert_eq!(count(tip),without+2);
 }
 
 #[test]
 fn a_contact_mode_the_tip_cannot_meet_is_refused() {
     let shapes = json!({"part": "prims", "params": {"shapes": [{"type": "ellipsoid", "center": [0, 0, 0], "radii": [0.03, 0.03, 0.03]}]}});
+    let paw=bodies::walker("missing_sole")["limbs"][0]["tip"].clone();
+    let mut hoof_no_sole=hoof();
+    hoof_no_sole["params"]["contacts"].as_object_mut().unwrap().remove("sole");
     for (what, tip, mode) in [("unknown mode", shapes.clone(), "unknown"), ("no authored points", shapes, "anatomical"),
-        ("paw", json!({"part": "paw_digitigrade"}), "anatomical"), ("stock tip", json!({"part": "hoof"}), "anatomical")] {
+        ("paw without sole",paw,"anatomical"),("hoof without sole",hoof_no_sole,"anatomical")] {
         let mut r = walker(tip);
         r.0["limbs"][0]["tip"]["contactMode"] = json!(mode);
         let e = gb_rig::layout(&r).err().unwrap_or_else(|| panic!("{what} accepted"));

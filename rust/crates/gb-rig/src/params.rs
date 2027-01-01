@@ -2,9 +2,8 @@
 //! before layout so an unknown key fails at its full JSON Pointer and writes
 //! nothing.
 //!
-//! Covered: limb tip params (`prims` tips and stock presets against the prims
-//! keys and each shape's keys; `paw_digitigrade` against `size` and
-//! `dewclaw`), and part params (`prims` parts as prims tips plus `joints`;
+//! Covered: limb tip params (`prims` keys and each shape's keys),
+//! and part params (`prims` parts as prims tips plus `joints`;
 //! `membrane` parts against the membrane keys and each anchor's). `blob`
 //! params and the structural keys around these blocks are checked in
 //! `gb_core::recipe`. Additional nested blocks (`clay`, `scale`, `sockets`, `body`, `body.params`,
@@ -38,8 +37,6 @@ impl Unknown {
     }
 }
 
-use gb_parts::paw::PAW_KEYS;
-
 fn check(out: &mut Vec<Unknown>, params: &Value, known: &[String], path: &str, id: &str, owner: &str) {
     for key in params.as_object().into_iter().flat_map(|o| o.keys()) {
         if !known.iter().any(|k| k == key) {
@@ -68,10 +65,8 @@ pub fn unknown(recipe: &Value) -> Vec<Unknown> {
         let tip = &limb["tip"];
         let Some(id) = json::s(tip, "part") else { continue };
         let path = format!("/limbs/{i}/tip/params");
-        if id == "prims" || parts::prims::TIP_PRESETS.contains(&id) {
+        if id == "prims" {
             prims(&mut out, &tip["params"], &[], &path, uid, id);
-        } else if id == "paw_digitigrade" {
-            check(&mut out, &tip["params"], &strings(&PAW_KEYS), &path, uid, id);
         }
     }
     for (i, part) in json::arr(recipe, "parts").iter().enumerate() {

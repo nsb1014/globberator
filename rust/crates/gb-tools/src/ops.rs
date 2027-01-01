@@ -2,14 +2,14 @@
 use crate::jsfmt::to_precision;
 use anyhow::{anyhow, bail, ensure, Context, Result};
 use gb_core::{diagnostic::{pointer as json_pointer_seg, Diagnostic}, json as j, math::*, Recipe, Spine};
-use gb_parts::{BODY_IDS, LIMB_IDS, PART_IDS, TIP_IDS};
+use gb_parts::{BODY_IDS, LIMB_IDS, PART_IDS};
 use gb_rig::layout;
 use serde_json::{json, Value};
 
 fn sorted(ids: &[&str]) -> Vec<String> { let mut v: Vec<String> = ids.iter().map(|s| s.to_string()).collect(); v.sort(); v }
 
 pub fn generator_list() -> Value {
-    json!({"body": sorted(BODY_IDS), "limb": sorted(LIMB_IDS), "tip": sorted(TIP_IDS), "part": sorted(PART_IDS)})
+    json!({"body": sorted(BODY_IDS), "limb": sorted(LIMB_IDS), "tip": ["prims"], "part": sorted(PART_IDS)})
 }
 
 /// Short generator cards; the parser-owned field lookup describes arguments.
@@ -131,7 +131,7 @@ pub fn describe_part(id: &str) -> Result<Value> {
         return Ok(card);
     }
     bail!("no generator \"{id}\"; describe one of: {}. Exact shape fields: describe --field parts.params.prims.shapes; import syntax: help import",
-        LIMB_IDS.iter().chain(BODY_IDS).chain(TIP_IDS).chain(PART_IDS).copied().collect::<Vec<_>>().join(", "))
+        LIMB_IDS.iter().chain(BODY_IDS).chain(PART_IDS).copied().collect::<Vec<_>>().join(", "))
 }
 
 fn r4(v: f64) -> f64 { round_dp(v, 4) }
@@ -636,7 +636,7 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                 "swapTip" => {
                     ensure!(revision_checked, "rig.revisionRequired: preview swapTip with rig resolve");
                     let uid = j::s(op, "uid").context("swapTip needs a limb uid")?;
-                    let tip = op.get("tip").context("swapTip needs a tip: a built-in id, a tip object, or null")?;
+                    let tip = op.get("tip").context("swapTip needs an authored tip object or null")?;
                     let before = swap_tip(&mut next, uid, tip)?;
                     changes.push(json!({"op": name, "uid": uid, "before": before, "after": tip}));
                 }
@@ -824,8 +824,7 @@ fn sculpt_op(recipe: &mut Value, op: &Value, name: &str) -> Result<Value> {
     })
 }
 
-/// Replace a limb's tip: a built-in id (`hoof`, `paw_digitigrade`), or a tip
-/// object with its own shapes and hinges. `null` removes it.
+/// Replace a limb's tip with an authored prims object. `null` removes it.
 fn swap_tip(recipe: &mut Value, uid: &str, tip: &Value) -> Result<Value> {
     if !j::arr(recipe, "limbs").iter().any(|l| l["uid"] == uid) {
         if let Some(i) = j::arr(recipe, "parts").iter().position(|p| p["uid"] == uid && p["mount"]["socket"].is_string()) { return swap_seated(recipe, i, uid, tip); }
@@ -834,16 +833,16 @@ fn swap_tip(recipe: &mut Value, uid: &str, tip: &Value) -> Result<Value> {
         .iter_mut().enumerate().find(|(_, l)| l["uid"] == uid)
         .ok_or_else(|| Diagnostic::error("rig.unknownLimb", uid, "/limbs",
             format!("No limb named {uid}"), "Select a UID from rig resolve"))?;
-    let next = match tip { Value::String(id) => json!({"part": id}), Value::Object(_) | Value::Null => tip.clone(), _ => bail!("rig.invalidTip: give a tip id or a tip object") };
-    if !next.is_null() {
-        let id = next["part"].as_str().unwrap_or("");
-        if id != "prims" && !TIP_IDS.contains(&id) && !gb_parts::prims::TIP_PRESETS.contains(&id) {
-            return Err(Diagnostic::error("rig.unknownTip", uid, format!("/limbs/{index}/tip/part"), format!("there is no tip {id:?}"),
-                &format!("Use prims with your own shapes, or {}", [TIP_IDS, gb_parts::prims::TIP_PRESETS].concat().join(", "))).into());
+    if !tip.is_null() {
+        let id = j::s(tip, "part").or(tip.as_str()).unwrap_or("");
+        if !tip.is_object() || id != "prims" {
+            return Err(Diagnostic::error("rig.unknownTip", uid, format!("/limbs/{index}/tip/part"),
+                format!("invalid tip {id:?}: expected an authored prims object"),
+                "author the tip with `prims`").into());
         }
     }
     let before = limb["tip"].clone();
-    if next.is_null() { limb.as_object_mut().unwrap().remove("tip"); } else { limb["tip"] = next; }
+    if tip.is_null() { limb.as_object_mut().unwrap().remove("tip"); } else { limb["tip"] = tip.clone(); }
     Ok(before)
 }
 
@@ -1066,4 +1065,27 @@ mod edit_file_help_tests {
         assert!(file_help("try").is_empty());
         assert!(file_help("rig resolve").is_empty());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn limb_tip_edits_accept_only_authored_geometry_or_removal() {
+    assert_eq!(generator_list()["tip"], json!(["prims"]));
+    let authored = json!({"part":"prims","params":{"shapes":[{"type":"ellipsoid","center":[0,0,0],"radii":[0.03,0.02,0.04]}]}});
+    let mut r = json!({"limbs":[{"uid":"fore"}]});
+    for id in ["cap","hoof","foot","pad","claw","bird_foot","paw_digitigrade"] {
+        assert!(describe_part(id).is_err());
+        for tip in [json!(id), json!({"part":id})] {
+            let err = swap_tip(&mut r, "fore", &tip).unwrap_err();
+            let diag = err.downcast_ref::<Diagnostic>().unwrap();
+            assert_eq!(diag.code, "rig.unknownTip");
+            assert_eq!(diag.path, "/limbs/0/tip/part");
+            assert!(format!("{err:#}").contains("author the tip with `prims`"));
+        }
+    }
+    assert!(swap_tip(&mut r, "fore", &json!("prims")).is_err());
+    assert_eq!(swap_tip(&mut r, "fore", &authored).unwrap(), Value::Null);
+    assert_eq!(r["limbs"][0]["tip"], authored);
+    assert_eq!(swap_tip(&mut r, "fore", &Value::Null).unwrap(), authored);
+    assert!(r["limbs"][0].get("tip").is_none());
 }

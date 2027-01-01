@@ -33,7 +33,7 @@ fn upright_recipe_places_world_limbs_and_front_face() {
     {"uid":"leg","role":"leg","generator":"chain","mirror":true,
      "mount":{"bind":["hips","chest",0.03],"theta":0,"depth":0.7,"frame":"world"},
      "segments":[[0.025,-0.28,0.03],[0,-0.28,-0.03]],"radii":[0.07,0.045,0.035],
-     "tip":{"part":"foot","forward":[0,0,1],"up":[0,1,0]}}
+     "tip":{"part":"prims","params":{"shapes":[{"type":"ellipsoid","center":[0,-0.021,-0.0105],"radii":[0.03150000000000001,0.021,0.03150000000000001]},{"type":"ellipsoid","center":[0,-0.021,0.042],"radii":[0.035,0.021,0.07700000000000001]}],"contacts":{"heel":[0,-0.042,-0.0105],"toe":[0,-0.042,0.098]}},"forward":[0,0,1],"up":[0,1,0]}}
   ],
   "parts": [
     {"uid":"face","part":"prims","orient":"native",

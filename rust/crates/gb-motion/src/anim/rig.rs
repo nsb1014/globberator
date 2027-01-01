@@ -29,6 +29,7 @@ pub struct LimbInfo {
     pub parent_bone: usize,
     pub radii: Vec<f64>,
     pub contacts: Option<Contacts>,
+    /// Optional author-provided label, with no solver behavior.
     pub stance: Option<String>,
     /// Signed [min, max] bend in degrees per inner joint (None = no limit).
     pub joint_limits: Vec<Option<(f64, f64)>>,
@@ -40,7 +41,6 @@ pub struct LimbInfo {
     pub tip_frame: M3,
     pub tip_hinge_frame: M3,
     pub jaws: Vec<Jaw>,
-    pub pad_roll_surface: Option<Vec<V3>>,
     pub knuckle_local: Option<V3>,
     /// Flap and glide in the plane of the rest sweep, lifted clear of the flank.
     pub swept_flight: bool,
@@ -157,16 +157,6 @@ pub fn limb_motion_role(limb: &gb_rig::layout::LimbEntry) -> &'static str {
     }
 }
 
-fn tip_stance(tip: &str) -> Option<&'static str> {
-    match tip {
-        "paw_digitigrade" | "bird_foot" | "pad" => Some("digitigrade"),
-        "hoof" => Some("unguligrade"),
-        "foot" => Some("plantigrade"),
-        "claw" => Some("point"),
-        _ => None,
-    }
-}
-
 /// Resample a per-joint list to `count` joints (the Python _per_joint).
 fn per_joint<T: Clone>(values: &[T], count: usize) -> Vec<T> {
     if values.len() == count || values.is_empty() { return values.to_vec(); }
@@ -274,8 +264,7 @@ impl AnimRig {
                     states.insert(name.clone(), bends);
                 }
             }
-            let stance = j::s(&limb, "stance").map(str::to_string)
-                .or_else(|| tip_stance(tip).map(str::to_string));
+            let stance = j::s(&limb, "stance").map(str::to_string);
             let mirror = side < 0.0;
             let tip_frame = if mirror { M3::diag(-1.0, 1.0, 1.0) } else { I3 };
             let (tip_hinge_frame, jaws) = e.tip_anim.as_ref().map(|a| part_motion(asset, a)).unwrap_or((I3, vec![]));
@@ -298,15 +287,6 @@ impl AnimRig {
                 let (min, max) = band.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[0]), b.max(p[0])));
                 (0.5 * (max - min)).max(0.12 * rlast)
             }.max(0.002 * length);
-            let pad_roll_surface = if e.tip_contacts != TipContacts::Anatomical && stance.as_deref() == Some("digitigrade") && !tip_points.is_empty() && role == "leg" {
-                let mut support = std::collections::BTreeSet::new();
-                for a in (-24..=24).step_by(2) {
-                    let up = rot(RIGHTV, (a as f64).to_radians()).col(1);
-                    let i = tip_points.iter().enumerate().min_by(|x, y| dot(*x.1, up).partial_cmp(&dot(*y.1, up)).unwrap()).map(|x| x.0).unwrap();
-                    support.insert(i);
-                }
-                Some(support.into_iter().map(|i| tip_points[i]).collect())
-            } else { None };
             let walk_sole_z = if e.tip_contacts != TipContacts::TerminalMesh { Some(sole_local[2]) } else if role == "leg" && !tip.is_empty() && !tip_points.is_empty() {
                 let low = tip_points.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min);
                 let band: Vec<&V3> = tip_points.iter().filter(|p| p[1] <= low + 0.002 * length).collect();
@@ -330,7 +310,7 @@ impl AnimRig {
             limbs.push(LimbInfo {
                 uid: e.uid.clone(), key: key.clone(), role: role.clone(), joints, bones, side, u, sole_local, support_radius,
                 parent_bone, spine_bone, lateral, girdle, radii, contacts, stance, joint_limits, joint_any, joint_axes, states, has_states, root_range,
-                tip_frame, tip_hinge_frame, jaws, pad_roll_surface, knuckle_local: None, swept_flight, flank, hinges, authored_poses, has_foot: role == "leg", socket: true,
+                tip_frame, tip_hinge_frame, jaws, knuckle_local: None, swept_flight, flank, hinges, authored_poses, has_foot: role == "leg", socket: true,
                 hand_width, hand_reach, walk_sole_z,
                 membrane_guides: false, finger_guides: false, joint_support: vec![], length,
             });
@@ -479,7 +459,7 @@ fn authored_support(asset:&Asset,table:&gb_rig::joint_limits::JointTable,chain: 
         sole_local, support_radius: spread.max(0.002 * length), parent_bone, spine_bone, lateral: tip.axes[0], girdle: None,
         radii: radii.clone(), contacts: Some(contacts), stance: None, joint_any, joint_limits, joint_axes,
         states: HashMap::new(), has_states: false, root_range: None,
-        tip_frame: if side < 0.0 { M3::diag(-1.0, 1.0, 1.0) } else { I3 }, tip_hinge_frame: I3, jaws: vec![], pad_roll_surface: None,
+        tip_frame: if side < 0.0 { M3::diag(-1.0, 1.0, 1.0) } else { I3 }, tip_hinge_frame: I3, jaws: vec![],
         knuckle_local: None, swept_flight: false, flank: vec![], hinges, authored_poses: false, has_foot: true, socket: true, hand_width: None, hand_reach: 0.0, walk_sole_z: Some(sole_local[2]),
         membrane_guides: false, finger_guides: false, joint_support: vec![], length,
     })
@@ -514,7 +494,6 @@ impl AnimRig {
             if l.joint_axes.iter().any(|a| a.is_some()) { v["joint_axes"] = json!(l.joint_axes); }
             if let Some(c) = &l.contacts { v["contacts"] = json!({"heel": c.heel, "sole": c.sole, "toe": c.toe}); }
             if let Some(s) = &l.stance { v["stance"] = json!(s); }
-            if let Some(p) = &l.pad_roll_surface { v["pad_roll_surface"] = json!(p); }
             if let Some(w) = l.hand_width { v["hand_width"] = json!(w); }
             if l.hand_reach > 0.0 { v["hand_reach"] = json!(l.hand_reach); }
             if let Some(r) = l.root_range { v["root_range"] = json!([r.0, r.1]); }

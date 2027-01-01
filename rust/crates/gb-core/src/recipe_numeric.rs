@@ -46,7 +46,7 @@ const LIMB_ROWS: [AuthoredField; 32] = [
     f("skinSpread", Other, "One number or per-segment list, 0..1.5 (default 0); weight-sharing spread relative to segment length (0 uses the narrow clay.weightFalloff band)."),
     f("joints", Other, "Optional one nonempty bone suffix per segment; defaults to indices 0,1,..."),
     f("terminal", Other, "Suffix of terminal bone; default end."),
-    f("tip", Other, "Optional tip definition; null/omitted leaves the terminal alone. Tip presets are sized from the terminal radius; parts and prims tip fields are described under limbs.tip.params."),
+    f("tip", Other, "Optional authored tip definition; null/omitted leaves the terminal alone. Tip fields are described under limbs.tip.params.prims."),
     f("scale", Number, "Uniform limb geometry factor; default 1."),
     f("rootOffset", Tuple(3), "Whole-limb [x,y,z] displacement in mount frame, recipe units; X outward."),
     f("rootBlend", Number, "Root-to-host blend radius, recipe units; default 0.05."),
@@ -97,11 +97,11 @@ const MOUNT_ROWS: [AuthoredField; 5] = [
     fe("socket", Other, "Name of a resolved core or authored joint socket, instead of axial bind where supported.", r#""arm_0""#),
 ];
 const TIP_ROWS: [AuthoredField; 5] = [
-    f("part", Other, "prims, paw_digitigrade, cap, hoof, foot, pad, claw or bird_foot."),
-    f("params", Other, "Selected tip geometry params; preset tips take prims overrides and size."),
+    f("part", Other, "prims: authored geometry and contact points."),
+    f("params", Other, "Authored prims geometry parameters, in recipe units."),
     f("forward", AutomaticTuple(3), "Optional/null auto [x,y,z] forward vector; tip Z follows it exactly, default +Z. Must not be collinear with up. Tip shape, hinge, contact and params.offset coordinates turn together."),
     f("up", AutomaticTuple(3), "Optional/null auto [x,y,z] up vector, default +Y. Tip Y follows it as closely as possible, perpendicular to forward. Must not be collinear with forward. Params pitch/yaw/roll apply inside this frame."),
-    f("contactMode", Other, "Omitted measures terminal skin. anatomical preserves declared heel/sole/toe; tipMesh gives its own bone, requires >=3 vertices dominated (>0.5 weight) by tip-subtree bones and measures the lowest 15% of their height range. Explicit modes require a leg with prims or shaped preset tip."),
+    f("contactMode", Other, "Omitted measures terminal skin. anatomical preserves declared heel/sole/toe; tipMesh gives its own bone, requires >=3 vertices dominated (>0.5 weight) by tip-subtree bones and measures the lowest 15% of their height range. Explicit modes require a leg with a prims tip."),
 ];
 const BLOB_ROWS: [AuthoredField; 9] = [
     f("offset", Tuple(3), "Local [x,y,z] offset in recipe units; default zero."),
@@ -123,7 +123,7 @@ const PRIMS_ROWS: [AuthoredField; 19] = [
     f("shapes", Other, "Nonempty primitive shape list; each type has its own fields. On a chain shapes without an explicit rigid binding are weighted smoothly along it."),
     f("dynamics", Other, "Spring tuning on explicitly enabled part chains; no automatic movement."),
     fe("contacts", Other, "Map of local contact names to [x,y,z] recipe-unit points. Anatomical leg tip needs heel, sole and toe. For declared floor support, the contact point represents the lowest contacting skin in its grounded pose; a marker above the skin gives a higher measured plant target.", r#"{"heel":[0,-0.02,-0.02],"sole":[0,-0.02,0],"toe":[0,-0.02,0.03]}"#),
-    f("size", Number, "Size multiplier for shaped preset tips; default 1. A prims shape uses its authored coordinates."),
+    f("size", Number, "Accepted shared parameter, default 1; does not scale authored prims shape coordinates."),
     f("cap", Other, "Anatomical capability label; a chainless part with cap has its own bone."),
     f("hinges", Other, "Map of moving pieces named with letters/digits only; each has its own bone UID_NAME for a part or UID_tip_NAME for a limb tip, with _L/_R side suffix if mirrored. Each has pivot, axis, angle, role. A shape with hinge:name binds to that piece."),
     f("joint", Other, "Boolean; true gives a chainless part a bone at its origin. Not combined with chain."),
@@ -198,15 +198,8 @@ const PART_VARIANTS: [FieldFact; 6] = [
     FieldFact::new("membrane", "Thin direct mesh held by two anchor rails."),
     FieldFact::new("volume", "Swept clay volume along anchor path, no new bones."),
 ];
-const TIP_VARIANTS: [FieldFact; 8] = [
+const TIP_VARIANTS: [FieldFact; 1] = [
     FieldFact::new("prims", "Explicit authored shapes and contacts."),
-    FieldFact::new("paw_digitigrade", "Digitigrade paw params."),
-    FieldFact::new("cap", "Tip preset, prims params override its default surface."),
-    FieldFact::new("hoof", "Tip preset, prims params override its default surface."),
-    FieldFact::new("foot", "Tip preset, prims params override its default surface."),
-    FieldFact::new("pad", "Tip preset, prims params override its default surface."),
-    FieldFact::new("claw", "Tip preset, prims params override its default surface."),
-    FieldFact::new("bird_foot", "Tip preset, prims params override its default surface."),
 ];
 const SHAPE_VARIANTS: [FieldFact; 6] = [
     FieldFact::new("ellipsoid", "Rounded ellipsoid."),
@@ -279,12 +272,6 @@ pub(crate) fn field_aliases() -> Vec<FieldAlias> {
     let mut aliases = vec![
         FieldAlias::new("parts.mount", "limbs.mount"),
         FieldAlias::new("parts.params.drop_ear.trace", "parts.params.profile_head.trace"),
-        FieldAlias::new("limbs.tip.params.cap", "limbs.tip.params.prims"),
-        FieldAlias::new("limbs.tip.params.hoof", "limbs.tip.params.prims"),
-        FieldAlias::new("limbs.tip.params.foot", "limbs.tip.params.prims"),
-        FieldAlias::new("limbs.tip.params.pad", "limbs.tip.params.prims"),
-        FieldAlias::new("limbs.tip.params.claw", "limbs.tip.params.prims"),
-        FieldAlias::new("limbs.tip.params.bird_foot", "limbs.tip.params.prims"),
         FieldAlias::new("limbs.tip.params.prims.shapes", "parts.params.prims.shapes").rows(),
     ];
     macro_rules! alias_variants {
@@ -464,10 +451,8 @@ pub fn validate(recipe: &Value, name: &str) -> Result<(), Diagnostic> {
         let tip = &limb["tip"];
         let at = format!("{path}/tip");
         numeric::fields(tip, id, &at, &TIPS)?;
-        if let Some(part) = tip["part"].as_str() {
-            let params = format!("{at}/params");
-            if part == "paw_digitigrade" { numeric::field(&tip["params"], id, &params, "size", Number)?; }
-            else { prims(&tip["params"], id, &params)?; }
+        if tip["part"].is_string() {
+            prims(&tip["params"], id, &format!("{at}/params"))?;
         }
     }
     for (i, part) in json::arr(recipe, "parts").iter().enumerate() {

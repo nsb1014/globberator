@@ -108,7 +108,7 @@ fn every_structural_number_in_representative_recipes_rejects_a_quote_at_its_path
 #[test]
 fn wrong_types_on_scalars_and_members_and_valid_unions_and_null_disables() {
     let r = walker();
-    for at in ["/clay/voxel", "/clay/smoothing", "/limbs/0/mount/bind/2", "/limbs/0/tip/params/size", "/parts/0/params/radii/0"] {
+    for at in ["/clay/voxel", "/clay/smoothing", "/limbs/0/mount/bind/2", "/limbs/0/tip/params/shapes/0/rings/0/3", "/parts/0/params/radii/0"] {
         for bad in [Value::Null, json!(true), json!([0.1])] { bad_at(&r, at, bad); }
     }
     let r = forms();
@@ -122,7 +122,7 @@ fn wrong_types_on_scalars_and_members_and_valid_unions_and_null_disables() {
     check(forms).unwrap();
     let mut auto = walker();
     auto["limbs"][0]["sections"] = json!([{ "at": -0.45, "front": 0.11, "back": 0.13, "out": 0.07 },{ "at": 0.2, "front": 0.08, "back": 0.07, "out": 0.06 },{ "at": 1, "front": 0.05, "back": 0.04, "out": 0.05 }]);
-    auto["limbs"][0]["tip"] = json!({"part":"foot","params":{"size":0.75},"forward":null,"up":null});
+    auto["limbs"][0]["tip"] = json!({"part":"prims","params":{"shapes":[{"type":"ellipsoid","center":[0,-0.01458,-0.00729],"radii":[0.02187,0.01458,0.02187]},{"type":"ellipsoid","center":[0,-0.01458,0.02916],"radii":[0.0243,0.01458,0.05346]}],"contacts":{"heel":[0,-0.02916,-0.00729],"toe":[0,-0.02916,0.06803999999999999]}},"forward":null,"up":null});
     auto["limbs"][0]["sectionsFront"] = Value::Null;
     check(auto.clone()).unwrap(); // explicit reset to automatic axes
     auto["limbs"][0]["sectionsFront"] = json!([0,0,1]);

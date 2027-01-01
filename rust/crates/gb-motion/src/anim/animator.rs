@@ -30,7 +30,6 @@ pub struct St {
     pub u: f64,
     pub sole_local: V3,
     pub tip_frame: M3,
-    pub pad_roll_surface: Option<Vec<V3>>,
     pub knuckle_local: Option<V3>,
     pub knuckle_level: Option<M3>,
     pub bend_ref: Vec<Option<V3>>,
@@ -140,7 +139,7 @@ impl Animator {
             let length = lengths.iter().sum();
             let mut st = St {
                 l: li, bones: l.bones.clone(), rest_j: jj.clone(), lengths, length, side: l.side, u: l.u, sole_local: l.sole_local,
-                tip_frame: l.tip_frame, pad_roll_surface: l.pad_roll_surface.clone(),
+                tip_frame: l.tip_frame,
                 knuckle_local: l.knuckle_local, knuckle_level: None,  bend_ref: vec![], reach: 0.0,
                 contacts: l.contacts.clone(), pivot: None,
                 clear: None,

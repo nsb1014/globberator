@@ -315,7 +315,7 @@ pub(super) fn report(
             "schedule": if phase.iter().all(|s| matches!(s, Phase::Unknown)) {"unknown"}
                 else if j::arr(meta, "events").iter().any(|e| e["foot"] == foot.key) {"exported events"}
                 else {"stationary assumption"},
-            "markers":contacts.iter().map(|&k| &rest[k].name).collect::<Vec<_>>(),
+            "markers":contacts.iter().map(|&k| &rest[k].name).collect::<Vec<_>>(), "sole":rest[foot.sole].name,
             "peakHorizontalSlip":slip,"peakGroundPenetration":penetration,
             "minSwingClearance":min_clearance,"peakSwingClearance":peak_clearance}));
     }

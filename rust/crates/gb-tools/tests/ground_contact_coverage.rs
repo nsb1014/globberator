@@ -115,7 +115,12 @@ fn anatomical_host_proxy_measures_two_real_foot_shapes_without_replacing_markers
             let limit=0.01*(hi[1]-lo[1]).max(0.5*(hi[0]-lo[0]).max(hi[2]-lo[2])).max(1e-6);
             let idle=&ground["clips"]["idle"][&key];
             let sink=&ground["clips"]["sink"][&key];
-            assert!(idle["slide"].as_f64().unwrap()<=limit && idle["sink"].as_f64().unwrap()<=limit,"{idle}");
+            // Missing plant intervals are not zero slide; a grounded idle
+            // still has a measured sink and an independently measured skin.
+            assert_eq!(idle["groundSampled"],true,"{idle}");
+            assert!(idle["sink"].as_f64().unwrap()<=limit,"{idle}");
+            assert!(idle["slide"].as_f64().is_some_and(|v|v<=limit) ||
+                (idle["slide"].is_null() && idle["slideTime"].is_null() && idle["note"].is_string()),"{idle}");
             assert!(sink["slide"].as_f64().is_some_and(|v|v>limit) || sink["sink"].as_f64().is_some_and(|v|v>limit),"{sink}");
             let floor=gb_tools::floor_measurements::measure(&glb,None).unwrap();
             for row in floor["clips"].as_array().unwrap() {

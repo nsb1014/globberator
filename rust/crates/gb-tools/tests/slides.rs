@@ -67,11 +67,11 @@ fn a_range_longer_than_the_part_comes_off_and_a_key_past_the_limit_is_refused() 
     for p in quiet["parts"].as_array_mut().unwrap() { p.as_object_mut().unwrap().remove("connect"); }
     let b = build(quiet.clone()).unwrap();
     assert_eq!(b.report["connections"]["gated"], json!([]));
-    let recipe=Recipe::from_value(quiet).unwrap();
+    let parsed=Recipe::from_value(quiet).unwrap();
     let views=gb_tools::pipeline::connection_views(&b.asset,&b.lods,false);
     let scale=gb_gltf::Glb::parse(&b.glb).unwrap().json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
-    let tolerance=recipe.get("clay")["voxel"].as_f64().unwrap_or(0.008)*scale;
-    let measured=gb_tools::connections::report(&b.asset,&recipe,&views,&b.clips,&b.report["membranes"],tolerance);
+    let tolerance=parsed.get("clay")["voxel"].as_f64().unwrap_or(0.008)*scale;
+    let measured=gb_tools::connections::report(&b.asset,&parsed,&views,&b.clips,&b.report["membranes"],tolerance);
     let detached=measured["connections"].as_array().unwrap().iter().filter(|c|c["declared"]==false)
         .filter_map(|c|c["faults"].as_array()?.iter().find(|f|f["code"]=="attachment.detached"&&f["clip"].is_string()).map(|f|(&c["name"],&f["clip"]))).collect::<Vec<_>>();
     assert_eq!(detached,[(&json!("outer_L"),&json!("out")),(&json!("outer_R"),&json!("out"))]);

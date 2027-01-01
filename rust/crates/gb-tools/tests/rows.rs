@@ -51,7 +51,10 @@ fn measurements(d:&std::path::Path, r:&Value)->Value {
     let scale=gb_gltf::Glb::parse(&b.glb).unwrap().json["scenes"][0]["extras"]["globberator"]["metersPerUnit"].as_f64().unwrap();
     let seat=recipe.get("clay")["voxel"].as_f64().unwrap_or(0.008)*scale;
     let mut report=b.report.clone();
-    report["connections"]=gb_tools::connections::report(&b.asset,&recipe,&views,&b.clips,&b.report["membranes"],seat);
+    // The built asset has expanded row instance UIDs; use the same expanded
+    // recipe for the explicit connection observations, as normal build did.
+    let expanded=recipe.expanded().unwrap();
+    report["connections"]=gb_tools::connections::report(&b.asset,&*expanded,&views,&b.clips,&b.report["membranes"],seat);
     report["buried"]=json!(gb_tools::connections::buried(&b.asset,&views[0],&b.clips));
     std::fs::create_dir_all(d.join("out")).unwrap();
     std::fs::write(d.join("out/rows.glb"),&b.glb).unwrap();

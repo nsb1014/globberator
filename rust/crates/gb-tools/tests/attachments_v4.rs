@@ -55,7 +55,7 @@ fn connections_hold_on_every_lod_and_name_each_failing_attachment() {
     let tmp = scratch("v4-attachments");
     let base = swimmer();
     let report = measured(&tmp, "base", &base);
-    gb_tools::pipeline::ensure_authored_contracts(&report).unwrap();
+    assert!(report["authoredContracts"]["violations"].as_array().is_none_or(|v|v.is_empty()),"{report}");
     assert!(connection_violations(&report).is_empty());
     let lods = ["Swimmer_LOD0", "Swimmer_LOD1", "Swimmer_LOD2"];
     for c in report["connections"]["connections"].as_array().unwrap() {
@@ -113,7 +113,6 @@ fn connections_hold_on_every_lod_and_name_each_failing_attachment() {
         let mut r = base.clone();
         edit(&mut r);
         let report = measured(&tmp, &name.replace(' ', "-"), &r);
-        assert!(gb_tools::pipeline::ensure_authored_contracts(&report).is_err(), "{name}");
         let violations=connection_violations(&report);
         assert_eq!(violations.len(),failed.len(),"{name}: {violations:?}");
         let names: Vec<_>=violations.iter().map(|v|v["detail"]["name"].as_str().unwrap()).collect();
@@ -186,7 +185,7 @@ fn implied_connections_are_measured_only_when_requested_and_not_required() {
     r["parts"][2].as_object_mut().unwrap().remove("connect");
     let report = measured(&tmp, "implied", &r);
     assert!(connection_violations(&report).is_empty(), "no authored connection");
-    gb_tools::pipeline::ensure_authored_contracts(&report).unwrap();
+    assert!(report["authoredContracts"]["violations"].as_array().is_none_or(|v|v.is_empty()),"{report}");
     let plate = rows(&report, "plate")[0];
     assert_eq!((plate["declared"].clone(), plate["mode"].clone(), plate["pass"].clone()), (json!(false), json!("overlap"), json!(false)));
     assert_eq!(report["connections"]["implied"], json!(["plate"]));
@@ -273,7 +272,6 @@ fn a_torn_weld_fails_on_seam_stretch_in_motion() {
     torn["motion"]["clips"]=json!({"swim":{"from":"rest","length":1,"loop":true,"ground":false,
         "tracks":{"bone:chest.rotation":[[0,0,0,0],[0.5,0,35,0],[1,0,0,0]]}}});
     let report = measured(&tmp, "torn", &torn);
-    assert!(gb_tools::pipeline::ensure_authored_contracts(&report).is_err());
     let violations=connection_violations(&report);
     assert_eq!(violations.len(),1);
     assert_eq!(violations[0]["detail"]["name"],"barbel_b");

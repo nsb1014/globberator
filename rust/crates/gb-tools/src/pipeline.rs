@@ -526,14 +526,6 @@ fn authored_contracts(recipe: &Recipe, opts: &BuildOptions, asset: &Asset, clips
     out
 }
 
-/// Publication refuses measured violations of exact authored contracts.
-/// Unknown or deliberately omitted measurements are not success verdicts.
-pub fn ensure_authored_contracts(report: &Value) -> Result<()> {
-    let failures=j::arr(&report["authoredContracts"],"violations");
-    anyhow::ensure!(failures.is_empty(),"authored contract violation: {}",json!(failures));
-    Ok(())
-}
-
 /// The most mixes of shapes that detail levels are made for.
 const MIXES: usize = 16;
 

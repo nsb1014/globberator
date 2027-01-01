@@ -134,23 +134,26 @@ fn deformation_recipe(p:&Project)->Value {
 fn rules(report:&Value)->&Vec<Value>{report["authoredContracts"]["deformations"]["rules"].as_array().unwrap()}
 
 #[test]
-fn declared_deformation_rules_are_measured_in_scope_and_enforced_before_publication() {
+fn declared_deformation_rules_are_measured_in_scope_and_visible_on_export() {
     let p=Project::new("declared");
     let at=p.0.join("r.json");let mut r=deformation_recipe(&p);
     let declared=r["expectations"]["deformations"].as_array_mut().unwrap();
     declared.push(json!({"clip":"nod","bone":"chest","kind":"compression","region":{"center":[0,0,0],"radius":50},"limit":0.99}));
     declared.push(json!({"clip":"nod","bone":"chest","kind":"fold","region":{"center":[0,0,0],"radius":50},"limit":1.0}));
     std::fs::write(&at,r.to_string()).unwrap();
-    // The underlying native report still has exact authored measurements,
-    // even though a publishing command must refuse a violated limit.
+    // The underlying native report retains exact authored measurements.
+    // A publishing command produces the same observations for review.
     let raw=gb_tools::build_asset(&gb_core::Recipe::load(&at).unwrap(),&gb_tools::BuildOptions{
         triangles:vec![600,300],texture:64,..Default::default()}).unwrap();
     let measured=rules(&raw.report);
     assert!(measured[..2].iter().any(|r|r["status"]=="failed"),"{measured:?}");
     assert_eq!(measured[2]["status"],"passed");assert_eq!(measured[3]["status"],"passed");
     assert!(!measured[3]["samples"].is_null());
-    let bad=p.run(&["build","r.json","--lods","600,300","--texture","64","--out","bad"]).unwrap_err();
-    assert!(bad.contains("deformation")||bad.contains("stretch"),"{bad}");assert!(!p.0.join("bad").exists());
+    let observed=p.build("observed",&[]);
+    let report=p.report(&observed);
+    assert_eq!(rules(&report),measured);
+    assert!(report["authoredContracts"]["violations"].as_array().unwrap().iter()
+        .any(|v|v.to_string().contains("stretch")));
     let declared=r["expectations"]["deformations"].as_array_mut().unwrap();
     for rule in &mut declared[..2] {rule["limit"]=json!(100.0);}
     declared.push(json!({"clip":"sway","bone":"chest","kind":"compression","region":{"center":[0,0,0],"radius":50},"limit":0.99}));
@@ -166,12 +169,17 @@ fn declared_deformation_rules_are_measured_in_scope_and_enforced_before_publicat
 }
 
 #[test]
-fn keeping_an_omitted_limit_does_not_publish_the_failing_scope() {
+fn keeping_an_omitted_limit_does_not_claim_a_previous_miss_was_repaired() {
     let p=Project::new("kept-scoped");
     let r=deformation_recipe(&p);std::fs::write(p.0.join("r.json"),r.to_string()).unwrap();
     let keep_args=&["keep","r.json","--lods","600,300","--texture","64"];
-    let failure=p.run(keep_args).unwrap_err();assert!(failure.contains("stretch")||failure.contains("deformation"),"{failure}");
+    let first=p.run(keep_args).unwrap();
+    assert_eq!(first["artifactReady"],true);
+    let failed=p.report(&json!({"report":first["files"]["report"]}));
+    assert!(rules(&failed).iter().any(|r|r["status"]=="failed"));
+    let before=std::fs::read(p.0.join(first["files"]["report"].as_str().unwrap())).unwrap();
     let next=p.run(&[&keep_args[..],&["--clips","sway"]].concat()).unwrap();
+    assert_eq!(std::fs::read(p.0.join(first["files"]["report"].as_str().unwrap())).unwrap(),before);
     assert_eq!(next["artifactReady"],true);assert!(next.get("pass").is_none());
     let report=p.report(&json!({"report":next["files"]["report"]}));
     let omitted=rules(&report);assert_eq!(omitted.len(),2);

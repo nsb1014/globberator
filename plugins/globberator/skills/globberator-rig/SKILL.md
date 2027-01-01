@@ -1,6 +1,6 @@
 ---
 name: globberator-rig
-description: Author or edit skeleton topology, pivots, joint ranges, bone influence, target reach and declared markers.
+description: Author or edit skeleton topology, pivots, joint ranges, bone influence, target reach and declared markers. Use when building or refining bones, joint limits, contact markers, pivots or skin weights.
 ---
 
 # Rig

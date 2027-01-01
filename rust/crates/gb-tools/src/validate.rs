@@ -143,6 +143,18 @@ fn reference_errors(doc: &Value) -> Vec<String> {
             if p.get("indices").is_some_and(|v| !within(v,"accessors")) {
                 issues.push(format!("mesh {i} primitive {k}: indices reference is outside accessors"));
             }
+            // Additional influences are valid when both attributes of each
+            // set exist. A lone JOINTS_n or WEIGHTS_n is a malformed
+            // association, independently of the four-influence reader limit.
+            if let Some(attrs)=p["attributes"].as_object() {
+                for name in attrs.keys() {
+                    let other=name.strip_prefix("JOINTS_").map(|n|format!("WEIGHTS_{n}"))
+                        .or_else(||name.strip_prefix("WEIGHTS_").map(|n|format!("JOINTS_{n}")));
+                    if let Some(other)=other.filter(|a|!attrs.contains_key(a)) {
+                        issues.push(format!("mesh {i} primitive {k}: {name} has no matching {other} attribute"));
+                    }
+                }
+            }
             for attrs in std::iter::once(&p["attributes"]).chain(list(p,"targets").iter()) {
                 for (key,v) in attrs.as_object().into_iter().flatten() {
                     if !within(v,"accessors") { issues.push(format!("mesh {i} primitive {k}: {key} reference is outside accessors")); }
@@ -582,7 +594,7 @@ fn required_clips(glb: &Glb, expected: &[String]) -> (Vec<String>, Vec<Value>, V
         let mut candidates = animations.iter().filter(|a| a["name"].as_str()==Some(name.as_str()));
         let Some(clip) = candidates.next() else { missing.push(name.clone()); continue; };
         let reason = if candidates.next().is_some() { Some("more than one animation has this name".into()) }
-            else { unplayable(&glb.json,clip).or_else(||glb.playback_clip(clip).err().map(|e|e.to_string())) };
+            else { self::unplayable(&glb.json,clip).or_else(||glb.playback_clip(clip).err().map(|e|e.to_string())) };
         if let Some(why) = reason {
             unplayable.push(json!({"clip":name,"why":why}));
         } else { readable.push(name.clone()); }
@@ -747,3 +759,22 @@ mod contract_validation_tests {
         assert_eq!(socket_findings_doc(&doc)[0]["code"],"export.ambiguousSocket");
     }
 }
+
+// BEGIN RESULT FACTS
+pub(crate) fn result_facts(command: &str) -> &'static [(&'static str,&'static str)] {
+    match command {
+        "validate" => &[
+            ("valid", "No file-format errors found in the stated validation coverage."),
+            ("validation", "Validator scope, counts and diagnostic messages, independent of artistic quality."),
+            ("readCompatibility", "Native reader support or the reason it could not be assessed."),
+            ("requiredClipsReadable", "Whether every explicitly requested clip was found and readable."),
+            ("missingRequiredClips", "Explicit names absent from the file."),
+            ("unplayableRequiredClips", "Explicit names found but not readable, with a reason."),
+            ("readableRequiredClips", "Explicit names whose playback data the reader could inspect."),
+            ("unmeasuredRequiredClips", "Explicit names not assessed due to validity or reader limits."),
+            ("unmeasuredAccessors", "Accessor or geometry data outside the inspected coverage."),
+        ],
+        _ => &[],
+    }
+}
+// END RESULT FACTS

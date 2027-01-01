@@ -60,7 +60,7 @@ pub(crate) fn show_args(command: &str, a: &Args) -> Result<Option<crate::show::S
         need(a.kv.get(name).is_none_or(|v| v.len() <= 1), &format!("{command}: --{name} can be specified only once"))?;
     }
     need(a.get("clip").is_none_or(|c| !c.is_empty()), "--clip needs a nonempty name")?;
-    need(["stretch", "overlap", "floor", "pieces"].contains(&mode), "--show must be stretch, overlap, floor or pieces")?;
+    need(["stretch", "overlap", "floor", "pieces"].contains(&mode), &format!("--show must be stretch, overlap, floor or pieces, got {mode}"))?;
     let time = a.num("time")?;
     if let Some(t) = time {
         need(t.is_finite() && t >= 0.0, "--time must be a finite nonnegative number of seconds")?;
@@ -150,10 +150,9 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
     publish_build(res, out, base, textures)
 }
 
-/// Validate the existing build measurements before creating any output.
+/// Validate structural file integrity before creating any output.
 fn publish_build(res: crate::BuildResult, out: &Path, base: &str, textures: bool) -> Result<Value> {
     crate::validate::ensure_valid(&res.report["validation"])?;
-    crate::pipeline::ensure_authored_contracts(&res.report)?;
     gb_core::file_access::create_dir_all(out)?;
     let glb_path = out.join(format!("{base}.glb"));
     gb_core::file_access::write(&glb_path, &res.glb)?;
@@ -171,6 +170,7 @@ fn publish_build(res: crate::BuildResult, out: &Path, base: &str, textures: bool
         "seconds": res.report["timings"]["build"].as_f64().unwrap_or(0.0) / 1000.0,
     });
     if let Some(v) = report["timings"].get("buildCache") { summary["buildCache"] = v.clone(); }
+    if let Some(v) = report.get("authoredContracts") { summary["authoredContracts"] = v.clone(); }
     if let Some(v) = report.get("anatomy") { summary["anatomy"] = v.clone(); }
     if let Some(v) = report.get("skinRings") { summary["skinRings"] = v.clone(); }
     let gaps: serde_json::Map<String, Value> = held(&report).iter().filter(|h| h["surfaceGapM"].is_number())

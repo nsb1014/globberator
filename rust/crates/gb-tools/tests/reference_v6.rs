@@ -632,7 +632,7 @@ fn check_availability_follows_source_authority_and_text_proportions_reach_delive
     assert_eq!(gate_bad["checks"]["pass"], false, "{gate_bad}");
     assert!(gate_bad["checks"]["failed"].as_array().unwrap().iter().any(|f| f["name"] == name.as_str() && f["required"] == true), "{gate_bad}");
     let delivered=gate_ok;
-    assert_eq!(delivered["design"]["measuredOn"], "the delivered build, before export scaling", "{}", delivered["design"]);
+    assert_eq!(delivered["design"]["measuredOn"], "the saved build, before export scaling", "{}", delivered["design"]);
     assert_eq!(delivered["design"]["proportions"][0]["actual"].as_f64().unwrap(), (ratio * 1e6).round() / 1e6);
     eprintln!("evidence: a missing generated image with a check marked required is unevaluated and advisory, so the comparison passes; a required text proportion {name} = {ratio:.4} matches the declared target on delivery, not at target {:.4}",
         ratio + 0.5);

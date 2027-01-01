@@ -7,9 +7,10 @@ use common::{cli,scratch,write_json};
 use gb_render::{Image,scene::GlbAsset};
 use serde_json::{json,Value};
 use std::path::Path;
-fn build(d:&Path,r:&Value)->Value{
+fn build(d:&Path,r:&Value)->Value{build_lods(d,r,"6000,2500,1200")}
+fn build_lods(d:&Path,r:&Value,lods:&str)->Value{
     let p=d.join("recipe.json");write_json(&p,r);
-    cli(&["build",p.to_str().unwrap(),"--lods","6000,2500,1200","--texture","128","--ao-rays","4",
+    cli(&["build",p.to_str().unwrap(),"--lods",lods,"--texture","128","--ao-rays","4",
         "--out",d.join("built").to_str().unwrap()]).unwrap()
 }
 fn show(d:&Path,name:&str,b:&Value,mode:&str,clip:&str,time:Option<f64>,pair:Option<&str>,lod:usize)->Value{
@@ -110,7 +111,7 @@ fn intended_press_does_not_hide_the_actual_visible_overlap() {
     let raw=show(&d,"raw",&b,"overlap","crossed",Some(0.5),Some("body,fore_R"),0);
     assert!(depth(&raw)>0.,"{raw}");picture(&raw,false);
     let touch=cli(&["motion","touch",b["glb"].as_str().unwrap(),"--recipe",d.join("recipe.json").to_str().unwrap(),
-        "--between","body,fore_R","--clips","crossed","--lod","0"]).unwrap();
+        "--between","body,fore_R","--clips","crossed","--lod","0","--from","0.5","--to","0.5"]).unwrap();
     let worst=&touch["pairs"][0]["worst"];assert_eq!(worst["meant"]["as"],"press");
     assert!(worst.get("wrong").is_none(),"{touch}");
     std::fs::remove_dir_all(d).unwrap();
@@ -143,8 +144,10 @@ fn same_bone_self_fold_has_actual_same_region_witness() {
         "reverse":clip("fore_lower_L",json!([[0,0,0,0],[0.5,-150,0,0],[1,-150,0,0]]))
     }});
     r["expectations"]["clips"]=json!(["reverse"]);
-    let d=scratch("visual-self-fold");let b=build(&d,&r);let g=glb(&b);
-    let r=show(&d,"self",&b,"overlap","reverse",Some(0.5),Some("fore_L,fore_L"),0);
+    let d=scratch("visual-self-fold");let b=build_lods(&d,&r,"20000,8000,3000");let g=glb(&b);
+    // The original inspect searched the entire clip on its default 20k LOD.
+    // Search the same selected surface and interval instead of a guessed half-cycle.
+    let r=show(&d,"self",&b,"overlap","reverse",None,Some("fore_L,fore_L"),0);
     assert!(depth(&r)>0.,"{r}");
     assert_eq!(r["show"]["measurement"]["peakParts"],json!(["fore_L","fore_L"]));witness(&g,"reverse",&r);
     let w=&r["show"]["measurement"]["peakWitness"];

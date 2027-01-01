@@ -127,7 +127,7 @@ fn a_hand_in_the_flank_is_as_deep_as_the_file_says_on_both_sides_at_every_detail
         let want = deepest(&glb, lod, side, t);
         assert!(want > 0.01 * unit, "the fixture does press in: {want}");
         assert!((num(&row["worst"]["depthM"]) - want).abs() < 0.002 * unit, "{side} {lod}: {want} {}", row["worst"]);
-        assert!((t - 0.5).abs() < 0.02 && row["worst"]["wrong"] == "overlap", "{}", row["worst"]);
+        assert!((t - 0.5).abs() < 0.02 && row["worst"]["state"] == "inside" && row["worst"]["wrong"].is_null(), "{}", row["worst"]);
         // It begins and ends where the file does, to within the closest look.
         let span = &row["spans"][0];
         assert_eq!(row["spans"].as_array().unwrap().len(), 1);
@@ -226,14 +226,14 @@ fn what_a_recipe_means_decides_what_is_wrong() {
     };
     let at = [0.45, 0.55];
     let row = |kind: &str, more: Value| { let mut v = json!({"between": ["body", "arm"], "as": kind, "start": at[0], "end": at[1]}); for (k, x) in more.as_object().unwrap() { v[k] = x.clone(); } v };
-    // Outside the time that it is meant, the overlap is still wrong, but less.
+    // Outside the declared interval the raw overlap remains measurable, but is not a declared discrepancy.
     let press = with(json!([row("press", json!({"depth": deep + 0.002}))]));
-    assert!(press["wrong"] == "overlap" && num(&press["byM"]) < deep, "{press}");
+    assert!(press["outsideDeclaredContactWindow"] == true && press["wrong"].is_null() && num(&press["depthM"]) > 0.0 && num(&press["depthM"]) < deep, "{press}");
     let all = json!({"start": 0.0, "end": 1.0});
     let shallow = with(json!([{"between": ["arm", "body"], "as": "press", "depth": 0.5 * deep}]));
     assert!(shallow["wrong"] == "too deep" || shallow["wrong"] == "does not touch", "{shallow}");
     let short = with(json!([row("press", json!({"depth": 0.5 * deep, "clips": ["press"]}))]));
-    assert!(num(&short["byM"]) > 0.4 * deep, "{short}");
+    assert!(short["byM"].as_f64().unwrap_or_else(|| {assert_eq!(short["outsideDeclaredContactWindow"],true);num(&short["depthM"])}) > 0.4 * deep, "{short}");
     assert_eq!(with(json!([row("rest", json!({}))]))["wrong"], "goes in");
     let clear = with(json!([row("clear", json!({"gap": 0.5, "start": 0.0, "end": 0.1}))]));
     assert_eq!(clear["wrong"], "too close", "{clear}");

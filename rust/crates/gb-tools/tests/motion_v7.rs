@@ -59,6 +59,13 @@ fn game(recipe: &Path, out: &Path, root_motion: bool) -> PathBuf {
     let r = cli(&args).unwrap_or_else(|e| panic!("build {}: {e:#}", recipe.display()));
     assert_eq!(r["validation"]["errors"], 0, "{r}");
     let file=PathBuf::from(r["glb"].as_str().unwrap());
+    // A measured hold miss is information about valid exported motion;
+    // it must survive both the concise reply and the complete report.
+    let report=read_json(&file.with_extension("report.json"));
+    let missed:Vec<_>=report["authoredContracts"]["holds"].as_array().into_iter().flatten()
+        .filter(|h|h["reached"]==false).cloned().collect();
+    if missed.is_empty(){assert!(r.get("missedHolds").is_none(),"{r}");}
+    else{same_json_numbers(&r["missedHolds"],&json!(missed),"/missedHolds");}
     if root_motion{return file;}
     let mut glb=gb_render::scene::GlbAsset::load(&std::fs::read(&file).unwrap()).unwrap();
     legacy_motion::legacy_in_place(&mut glb);
@@ -131,6 +138,10 @@ fn plan_discovery_and_bake_share_one_route() {
     // Bake: the clip's dispatch report is the plan's decision.
     let glb = game(&r, &tmp.join("b"), false);
     let report = read_json(&glb.with_extension("report.json"));
+    assert!(glb_animations(&glb).iter().any(|name|name=="walk"));
+    let measured=report["authoredContracts"]["holds"].as_array().unwrap();
+    assert!(measured.iter().any(|h|h["clip"]=="walk"&&h["id"]=="path_middle_L"&&h["reached"]==false&&
+        h["finalTurnErrorDegrees"].is_number()),"the known measured miss remains inspectable on the exported walk");
     let baked = report["clips"].as_array().unwrap().iter().find(|c| c["name"] == "trot").unwrap();
     assert_eq!(baked["engine"], "animator");
     assert_eq!(baked["dispatch"]["reason"],"authored tracks");

@@ -26,7 +26,8 @@ fn ordinary_report(printed:&Value,saved:&Value) {
         assert!(saved.get(key).is_none(),"ordinary report should not contain {key}");
     }
     assert!(saved["restProportions"].is_object(),"{saved}");
-    gb_tools::pipeline::ensure_authored_contracts(saved).unwrap();
+    assert!(saved["authoredContracts"]["violations"].as_array().is_none_or(|v|v.is_empty()),"{saved}");
+    assert_eq!(printed["authoredContracts"],saved["authoredContracts"],"authored observations remain visible in the reply");
 }
 
 fn floor_picture(file:&Path,dir:&Path,clip:&str)->Value{

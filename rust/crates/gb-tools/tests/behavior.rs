@@ -128,7 +128,8 @@ fn exported_walk_detects_seeded_contact_and_loop_faults() {
             fault[key]
         );
         assert!(clean < 0.08 && broken > 0.08, "{key}: {baseline} {fault}");
-        assert!(fault["markers"].as_array().unwrap().contains(&fault[key]["bone"]),"{fault}");
+        assert!(fault["markers"].as_array().unwrap().contains(&fault[key]["bone"]) ||
+            (key=="peakGroundPenetration" && fault["sole"]==fault[key]["bone"]),"{fault}");
         assert!(fault[key]["frame"].as_u64().unwrap()<measured["samples"].as_u64().unwrap(),"{fault}");
         assert_eq!(fault["foot"],"fore_L");
     }
@@ -499,7 +500,8 @@ fn compare_contact_screens_on_exported_controls() {
                 assert!(value > last, "{case} {key} {fraction} {value} <= {last}");
                 last = value;
                 let measured=foot(&report);
-                assert!(measured["markers"].as_array().unwrap().contains(&observed["bone"]),"{observed}");
+                assert!(measured["markers"].as_array().unwrap().contains(&observed["bone"]) ||
+                    (key=="peakGroundPenetration" && measured["sole"]==observed["bone"]),"{observed}");
                 assert!(observed["frame"].as_u64().unwrap()<report["samples"].as_u64().unwrap(),"{observed}");
                 let other=if key=="peakHorizontalSlip"{"peakGroundPenetration"}else{"peakHorizontalSlip"};
                 assert!(measured[other]["ofLegLength"].as_f64().unwrap()<=0.08,"{measured}");

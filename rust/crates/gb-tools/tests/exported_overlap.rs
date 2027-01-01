@@ -222,8 +222,11 @@ fn declared_press_changes_contract_not_raw_view_or_export() {
         assert_eq!(file(&now).glb.bin,glb.glb.bin);
         let shown=view(&d,&format!("{name}-view"),&now,"overlap",Some("body,fin_L"),Some("press"),Some(time),0);
         assert!((depth(&shown)-deep).abs()<1e-5,"{shown}");
+        // Compare the declared touch at the actual overlap witness time, not a
+        // different time where the named touch may report missing contact.
+        let at=time.to_string();
         let touch=cli(&["motion","touch",now["glb"].as_str().unwrap(),"--recipe",d.join("recipe.json").to_str().unwrap(),
-            "--between","body,fin_L","--clips","press","--lod","0"]).unwrap();
+            "--between","body,fin_L","--clips","press","--lod","0","--from",&at,"--to",&at]).unwrap();
         let worst=&touch["pairs"][0]["worst"];
         assert_eq!(worst["meant"]["as"],"press","{touch}");
         if name=="within"{assert!(worst.get("wrong").is_none(),"{touch}");}

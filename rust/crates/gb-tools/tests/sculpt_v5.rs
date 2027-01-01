@@ -55,7 +55,7 @@ fn write(dir: &Path, name: &str, r: &Value) -> PathBuf {
 
 /// Generate without clips. The test can explicitly measure a sculpt without
 /// imposing that extra measurement on ordinary build. Raw test GLBs allow
-/// checking geometry even when an authored contract prevents publication.
+/// checking the exact geometry and authored measurements.
 fn built(dir: &Path, name: &str, r: &Value, extra: &[&str], measure_repair: bool) -> (PathBuf, Value, Value) {
     write(dir,name,r);
     let recipe=gb_core::Recipe::from_value(r.clone()).unwrap();
@@ -145,7 +145,7 @@ fn ridge_groove_and_smooth_stay_in_their_masks_with_the_web_protected() {
     let tmp = scratch("v5-sculpt-protect");
     let (base_glb, base_report, _) = built(&tmp, "base", &slice_swimmer(), &[], false);
     let (glb, report, contract)=built(&tmp,"sculpted",&sculpted(true),&[],true);
-    gb_tools::pipeline::ensure_authored_contracts(&contract).unwrap();
+    assert!(contract["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty));
     let repair = &report["sculpt"]["repair"];
     assert_eq!(repair["faults"], json!([]));
     assert_eq!(repair["noEffectOps"], json!([]));
@@ -366,7 +366,6 @@ fn a_seam_fault_names_the_operation_and_the_bounds_it_moved() {
     let mut r = slice_swimmer();
     r["sculpt"] = json!({"ops": [{"id": "pinch", "op": "deflate", "mask": {"sphere": [0.37, 0.45, -0.13]}, "radius": 0.035, "falloff": 0.01, "strength": 0.05}]});
     let (_, report, contract)=built(&tmp,"pinched",&r,&[],true);
-    assert!(gb_tools::pipeline::ensure_authored_contracts(&contract).is_err());
     let violations=contract["authoredContracts"]["violations"].as_array().unwrap();
     assert!(violations.iter().any(|v|v["code"]=="connection.declared" && v.to_string().contains("barbel_b")),"{violations:?}");
     // The weld: barbel_b's surface is cut off from the body on every LOD,
@@ -396,11 +395,11 @@ fn a_seam_fault_names_the_operation_and_the_bounds_it_moved() {
     let pinched = r.clone();
     r["sculpt"]["ops"][0]["strength"] = json!(0.01);
     let (_, gentle_report, gentle)=built(&tmp,"gentle",&r,&[],true);
-    gb_tools::pipeline::ensure_authored_contracts(&gentle).unwrap();
+    assert!(gentle["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty));
     assert_eq!(gentle_report["sculpt"]["repair"]["faults"],json!([]));
 
-    // A saved version with an unsatisfied authored connection cannot
-    // publish or deliver an artifact; its predecessor remains exact.
+    // The missed weld is measured on the saved export, not a gate on
+    // publishing. Either version remains available until explicitly rejected.
     let live=write(&tmp,"live",&slice_swimmer());
     let s=live.to_str().unwrap();
     let project=tmp.to_str().unwrap();
@@ -408,16 +407,25 @@ fn a_seam_fault_names_the_operation_and_the_bounds_it_moved() {
     let start=keep(&slice_swimmer()).unwrap();
     assert_eq!(start["artifactReady"],true,"{start}");
     let text=std::fs::read(&live).unwrap();
-    assert!(keep(&pinched).is_err());
-    let bad=cli(&["kept",s,"--id","0002","--project",project]).unwrap();
-    assert_eq!(bad["artifactStatus"],"error","{bad}");
-    assert_eq!(bad["artifactReady"],false,"{bad}");
-    let denied=tmp.join("out");
-    assert!(cli(&["kept",s,"--id","0002","--deliver",denied.to_str().unwrap(),"--no-video","--project",project]).is_err());
+    let previous_bytes=std::fs::read(start["files"]["glb"].as_str().unwrap()).unwrap();
+    let bad=keep(&pinched).unwrap();
+    assert_eq!(bad["artifactStatus"],"ready","{bad}");
+    assert_eq!(bad["artifactReady"],true,"{bad}");
+    let observed=read_json(Path::new(bad["files"]["report"].as_str().unwrap()));
+    assert!(observed["authoredContracts"]["violations"].as_array().unwrap().iter()
+        .any(|v|v["code"]=="connection.declared"&&v.to_string().contains("barbel_b")));
+    let out=tmp.join("out");
+    let delivered=cli(&["kept",s,"--id","0002","--deliver",out.to_str().unwrap(),"--no-video"]).unwrap();
+    assert_eq!(std::fs::read(delivered["files"]["glb"].as_str().unwrap()).unwrap(),
+        std::fs::read(bad["files"]["glb"].as_str().unwrap()).unwrap());
+    cli(&["kept",s,"--id","0002","--reject"]).unwrap();
+    let denied=tmp.join("rejected");
+    assert!(cli(&["kept",s,"--id","0002","--deliver",denied.to_str().unwrap(),"--no-video"]).is_err());
     assert!(!denied.exists());
-    let previous=cli(&["kept",s,"--id","0001","--project",project]).unwrap();
+    let previous=cli(&["kept",s,"--id","0001"]).unwrap();
     assert_eq!(previous["artifactReady"],true,"{previous}");
-    cli(&["kept",s,"--id","0001","--restore","--project",project]).unwrap();
+    assert_eq!(std::fs::read(previous["files"]["glb"].as_str().unwrap()).unwrap(),previous_bytes);
+    cli(&["kept",s,"--id","0001","--restore"]).unwrap();
     assert_eq!(std::fs::read(&live).unwrap(),text,"its own bytes come back");
     assert_eq!(keep(&r).unwrap()["artifactReady"],true);
 }
@@ -454,7 +462,7 @@ fn an_envelope_joins_a_group_into_one_continuous_surface() {
     assert_eq!(before[..2], [3, 3], "the bumps start apart: {before:?}");
     // One continuous surface, and the region is listed on every LOD.
     assert_eq!(after, vec![1, 1, 1], "{after:?}");
-    gb_tools::pipeline::ensure_authored_contracts(&contract).unwrap();
+    assert!(contract["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty));
     let repair=&report["sculpt"]["repair"];
     assert_eq!(repair["faults"],json!([]),"{repair}");
     assert_eq!(repair["regions"].as_object().unwrap().keys().collect::<Vec<_>>(), ["body", "crest"]);
@@ -502,7 +510,7 @@ fn sculpt_faults_fail_at_their_pointer() {
     let mut r = slice_swimmer();
     r["sculpt"] = json!({"ops": [{"id": "buried", "op": "inflate", "frame": {"station": "mid"}, "mask": {"sphere": [0, 0, 0]}, "radius": 0.02, "strength": 0.01}]});
     let (_,report,contract)=built(&tmp,"buried",&r,&[],true);
-    gb_tools::pipeline::ensure_authored_contracts(&contract).unwrap();
+    assert!(contract["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty));
     let repair=&report["sculpt"]["repair"];
     assert_eq!(repair["faults"],json!([]));
     assert_eq!(repair["noEffectOps"][0]["code"],"sculpt.noEffect","{repair}");

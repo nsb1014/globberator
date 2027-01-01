@@ -138,17 +138,18 @@ fn omitted_clip_is_absent_not_repaired_and_remaining_clip_is_compared(){
 }
 
 #[test]
-fn a_missed_required_proportion_refuses_publication(){
+fn a_missed_required_proportion_is_reported_on_valid_publication(){
     let d=dir("anatomy");let mut r=recipe(8.,false);
     r["anatomy"] = json!({"checks":[{"name":"trunk","metric":"distance","bones":["pelvis","chest"],"target":9.0,"tolerance":0.1,"required":true,"source":"test","confidence":"design"}]});
     let recipe=gb_core::Recipe::from_value(r.clone()).unwrap();
     let b=gb_tools::build_asset(&recipe,&gb_tools::BuildOptions{triangles:vec![600,300],texture:64,..Default::default()}).unwrap();
     let row=&b.report["anatomy"]["checks"][0];assert_eq!(row["name"],"trunk");assert_eq!(row["pass"],false);
     assert!(b.report["authoredContracts"]["violations"].as_array().unwrap().iter().any(|v|v["code"]=="anatomy.required"&&v["path"]=="/anatomy/checks/0"));
-    assert!(gb_tools::pipeline::ensure_authored_contracts(&b.report).is_err());
     let p=d.join("off.json");std::fs::write(&p,r.to_string()).unwrap();
-    let out=d.join("empty");std::fs::create_dir(&out).unwrap();
-    let e=dispatch(&["build".to_owned(),p.display().to_string(),"--out".into(),out.display().to_string(),"--lods".into(),"600,300".into(),"--texture".into(),"64".into()]).unwrap_err();
-    assert!(format!("{e:#}").contains("anatomy.required"),"{e:#}");
-    assert!(std::fs::read_dir(&out).unwrap().next().is_none());
+    let out=d.join("published");std::fs::create_dir(&out).unwrap();
+    let exported=dispatch(&["build".to_owned(),p.display().to_string(),"--out".into(),out.display().to_string(),"--lods".into(),"600,300".into(),"--texture".into(),"64".into()]).unwrap();
+    assert_eq!(exported["validation"]["errors"],0);
+    assert!(std::path::Path::new(exported["glb"].as_str().unwrap()).is_file());
+    assert!(exported["authoredContracts"]["violations"].as_array().unwrap().iter().any(|v|v["code"]=="anatomy.required"&&v["path"]=="/anatomy/checks/0"));
+    assert_eq!(exported["anatomy"]["checks"][0]["pass"],false);
 }

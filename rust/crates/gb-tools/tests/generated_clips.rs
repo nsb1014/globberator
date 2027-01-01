@@ -176,7 +176,18 @@ fn a_dip_one_key_long_is_seen() {
         let (_,feet,limit)=stance(r);(feet,limit)
     };
     let ((dip,dip_limit),(still,still_limit))=(go(0.1),go(0.0));
-    assert!(still.as_object().unwrap().values().all(|f| f["sink"].as_f64().is_some_and(|n|n<=still_limit) && f["slide"].as_f64().is_some_and(|n|n<=still_limit)) && dip["leg0_L"]["sink"].as_f64().is_some_and(|n|n>dip_limit),"{dip}\n{still}");
+    // This track-based clip declares a ground interval but no plant windows.
+    // Main measured sink at every key while leaving slide null; passing its
+    // old aggregate gate was not evidence of a measured zero slide.
+    for f in still.as_object().unwrap().values() {
+        assert_eq!(f["groundSampled"],true,"{f}");
+        assert!(f["sink"].as_f64().is_some_and(|n|n<=still_limit),"{f}");
+        assert!(f["slide"].as_f64().is_some_and(|n|n<=still_limit) ||
+            (f["slide"].is_null() && f["slideTime"].is_null() && f["note"].is_string()),"{f}");
+    }
+    assert_eq!(dip["leg0_L"]["groundSampled"],true);
+    assert!(dip["leg0_L"]["slide"].is_null() && dip["leg0_L"]["slideTime"].is_null());
+    assert!(dip["leg0_L"]["sink"].as_f64().is_some_and(|n|n>dip_limit),"{dip}\n{still}");
     let at = dip.as_object().unwrap().values().map(|f| (f["sink"].as_f64().unwrap(), f["sinkTime"].as_f64().unwrap())).max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
     assert!((at.1 - 0.5 - 1.0 / 240.0).abs() < 1e-3 && at.0 > 0.05, "{at:?}");
 }

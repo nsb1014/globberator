@@ -172,7 +172,7 @@ fn an_envelope_does_not_excuse_other_damage() {
     write(&tmp,"alone",&r);
     let alone=measured_repair(&Recipe::from_value(r.clone()).unwrap(),None,SculptMode::Bounded);
     assert_eq!(alone["faults"],json!([]),"{alone}");
-    gb_tools::pipeline::ensure_authored_contracts(&measured_build(&r).report).unwrap();
+    assert!(measured_build(&r).report["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty));
     r["sculpt"]["ops"].as_array_mut().unwrap().push(pinch);
     write(&tmp,"both",&r);
     let both=measured_repair(&Recipe::from_value(r.clone()).unwrap(),None,SculptMode::Bounded);
@@ -182,10 +182,10 @@ fn an_envelope_does_not_excuse_other_damage() {
     eprintln!("evidence: envelope alone has no measured faults; envelope + pinch changes topology at /sculpt/ops/1 (pieces {})", topo[0]["pieces"]);
 }
 
-/// A sculpt can preserve its own mask/topology measurements yet violate the
-/// plate's declared connection. That explicit requirement prevents publishing.
+/// A sculpt can preserve its own mask/topology measurements while missing
+/// the plate's declared connection. The exported observation stays visible.
 #[test]
-fn a_seam_only_failure_is_not_promoted() {
+fn a_seam_only_miss_is_visible_in_the_saved_artifact() {
     let tmp = scratch("v5-review-seam");
     let start = slice_swimmer();
     let lay = gb_rig::layout(&Recipe::from_value(start.clone()).unwrap()).unwrap();
@@ -200,20 +200,25 @@ fn a_seam_only_failure_is_not_promoted() {
     let built=measured_build(&r);
     let v=built.report["authoredContracts"]["violations"].as_array().unwrap();
     assert!(v.iter().any(|g|g["code"]=="connection.declared" && g.to_string().contains("plate")),"{v:?}");
-    assert!(gb_tools::pipeline::ensure_authored_contracts(&built.report).is_err());
-    let denied=tmp.join("denied");
-    assert!(cli(&["build",&s(&bad),"--out",&s(&denied),"--no-anim","--lods","40000,1600,700"]).is_err());
-    assert!(!denied.exists());
-    // A failed save cannot replace the previous exact artifact.
-    let live = write(&tmp, "live", &start);
-    let keep = |r: &Value| { write(&tmp,"live",r); cli(&["keep",&s(&live),"--no-anim","--lods","40000,1600,700","--project",&s(&tmp)]) };
+    let out=tmp.join("observed");
+    let exported=cli(&["build",&s(&bad),"--out",&s(&out),"--no-anim","--lods","40000,1600,700"]).unwrap();
+    let report=read_json(Path::new(exported["report"].as_str().unwrap()));
+    assert!(report["authoredContracts"]["violations"].as_array().unwrap().iter()
+        .any(|g|g["code"]=="connection.declared"&&g.to_string().contains("plate")));
+    // The miss remains a measurable property of its own artifact, never
+    // an approval verdict or an edit to the previous saved bytes.
+    let live=write(&tmp,"live",&start);
+    let keep=|r:&Value| {write(&tmp,"live",r);cli(&["keep",&s(&live),"--no-anim","--lods","40000,1600,700","--project",&s(&tmp)])};
     let first=keep(&start).unwrap();
     assert_eq!(first["artifactReady"],true,"{first}");
-    assert!(keep(&r).is_err());
-    let failed=cli(&["kept",&s(&live),"--id","0002","--project",&s(&tmp)]).unwrap();
-    assert_eq!(failed["artifactStatus"],"error","{failed}");
-    assert_eq!(failed["artifactReady"],false,"{failed}");
-    let good=cli(&["kept",&s(&live),"--id","0001","--project",&s(&tmp)]).unwrap();
-    assert_eq!(good["artifactReady"],true,"{good}");
-    assert_eq!(good["id"],first["id"],"the saved artifact identity is unchanged");
+    let before=std::fs::read(first["files"]["glb"].as_str().unwrap()).unwrap();
+    let next=keep(&r).unwrap();
+    assert_eq!(next["artifactReady"],true,"{next}");
+    let saved=read_json(Path::new(next["files"]["report"].as_str().unwrap()));
+    assert!(saved["authoredContracts"]["violations"].as_array().unwrap().iter()
+        .any(|g|g["code"]=="connection.declared"&&g.to_string().contains("plate")));
+    let prior=cli(&["kept",&s(&live),"--id","0001"]).unwrap();
+    assert_eq!(prior["artifactReady"],true,"{prior}");
+    assert_eq!(prior["id"],first["id"]);
+    assert_eq!(std::fs::read(prior["files"]["glb"].as_str().unwrap()).unwrap(),before);
 }

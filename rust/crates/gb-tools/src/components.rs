@@ -294,7 +294,7 @@ pub fn apply(recipe: &Recipe, preset: &Value, uid: Option<&str>, given: &Value) 
 }
 
 /// Build three individual input values, without clips. Each result reports
-/// actual build availability and measured geometry; no continuous fit or
+/// actual build availability, measured geometry and authored observations; no continuous fit or
 /// quality range is inferred from these points.
 pub fn sample(recipe: &Recipe, preset: &Value, uid: Option<&str>, triangles: &[usize]) -> Result<(Value, Vec<Value>)> {
     let mut out = preset.clone();
@@ -315,10 +315,9 @@ pub fn sample(recipe: &Recipe, preset: &Value, uid: Option<&str>, triangles: &[u
                     let opts=crate::pipeline::BuildOptions{anim:false,triangles:triangles.to_vec(),..Default::default()};
                     match crate::pipeline::build_asset(&r,&opts) {
                         Err(e)=>json!({"input":k,"value":v,"built":false,"error":format!("{e:#}")}),
-                        Ok(res)=>match crate::validate::ensure_valid(&res.report["validation"])
-                            .and_then(|()|crate::pipeline::ensure_authored_contracts(&res.report)) {
+                        Ok(res)=>match crate::validate::ensure_valid(&res.report["validation"]) {
                             Err(e)=>json!({"input":k,"value":v,"built":false,"error":format!("{e:#}")}),
-                            Ok(())=>json!({"input":k,"value":v,"built":true,"lods":res.sidecar["lods"]}),
+                            Ok(())=>json!({"input":k,"value":v,"built":true,"lods":res.sidecar["lods"],"authoredContracts":res.report["authoredContracts"]}),
                         }
                     }
                 }

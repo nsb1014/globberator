@@ -1,8 +1,8 @@
 //! Membrane tests: the phase 4 row
 //! of the swimmer integration slice (an anchored, mirrored web between the
 //! branched fin's tips, exported and reimported on every game LOD at rest,
-//! folded and extended) and the membrane and anchor faults, which fail at
-//! their pointer and write nothing.
+//! folded and extended), measured anchor/fold observations, and invalid
+//! structural declarations, which fail at their pointer and write nothing.
 mod common;
 use common::*;
 use gb_core::math::*;
@@ -234,18 +234,19 @@ fn folding_a_web_past_its_rails_is_reported_with_its_time() {
     assert_eq!(membranes.iter().filter(|m|m["pass"]==false).map(|m|m["name"].as_str().unwrap()).collect::<Vec<_>>(),vec!["web_L","web_R"]);
     let root_gap=membranes.iter().any(|m|m["clips"]["spread"]["faults"].as_array().unwrap().iter().any(|f|f["code"]=="membrane.rootGap"));
     assert_eq!(!membrane_violations(&report).is_empty(),root_gap,"{report}");
-    assert_eq!(gb_tools::pipeline::ensure_authored_contracts(&report).is_err(),root_gap);
     // Declaring that folding is forbidden makes the same measured geometry a
     // requirement; it doesn't change the underlying fold.
     let mut declared=read_json(&recipe);
     let part = declared["parts"].as_array_mut().unwrap().iter_mut().find(|p|p["uid"]=="web").unwrap();
     part["params"]["folds"]=json!(false);
     let path=save(&tmp,"unfolded-required.json",&declared);
-    let denied=tmp.join("declared-output");
+    let published=tmp.join("declared-output");
     let explicit=measured_lods(&path);
     assert!(!membrane_violations(&explicit).is_empty());
-    assert!(cli(&["build",path.to_str().unwrap(),"--lods",LODS,"--out",denied.to_str().unwrap()]).is_err());
-    assert!(!denied.exists());
+    let built=cli(&["build",path.to_str().unwrap(),"--lods",LODS,"--out",published.to_str().unwrap()]).unwrap();
+    assert_eq!(built["validation"]["errors"],0);
+    assert!(Path::new(built["glb"].as_str().unwrap()).is_file());
+    assert!(!membrane_violations(&built).is_empty(),"the explicit fold observation survives valid publication");
 }
 
 /// The same fold passes once the recipe says the sheet closes there, and only
@@ -265,7 +266,7 @@ fn a_web_that_is_meant_to_fold_may_close_but_not_come_off() {
     let undeclared_faults = report["membranes"][0]["clips"]["spread"]["faults"].clone();
     assert!(!undeclared_faults.as_array().unwrap().is_empty());
     assert!(membrane_violations(&report).is_empty(),"an undeclared fold is an observation, not a required limit");
-    gb_tools::pipeline::ensure_authored_contracts(&report).unwrap();
+    assert!(report["authoredContracts"]["violations"].as_array().is_none_or(|v|v.is_empty()),"{report}");
     r["parts"][k]["params"]["folds"] = json!(true);
     let recipe = with_spread(&tmp, "folds.json", &mut r, 70.0);
     let (_, report) = build_lods(&recipe, &tmp.join("folds"));
@@ -296,7 +297,6 @@ fn a_web_that_is_meant_to_fold_may_close_but_not_come_off() {
     let report=measured_lods(&off);
     let violations=membrane_violations(&report);
     assert!(!violations.is_empty() && violations.iter().any(|v|v.to_string().contains("membrane.rootGap")),"{violations:?}");
-    assert!(gb_tools::pipeline::ensure_authored_contracts(&report).is_err());
 }
 
 fn size(key: &Value) -> f64 { key.as_array().unwrap()[1..].iter().filter_map(Value::as_f64).map(f64::abs).sum() }
@@ -342,10 +342,11 @@ fn a_sheet_pulled_off_its_anchors_fails_on_its_root_gap() {
     }
     let violations=membrane_violations(&report);
     assert!(violations.iter().any(|v|v.to_string().contains("web_L")) && violations.iter().any(|v|v.to_string().contains("web_R")),"{violations:?}");
-    assert!(gb_tools::pipeline::ensure_authored_contracts(&report).is_err());
-    let denied=tmp.join("publication");
-    assert!(cli(&["build",recipe.to_str().unwrap(),"--lods",LODS,"--out",denied.to_str().unwrap()]).is_err());
-    assert!(!denied.exists());
+    let published=tmp.join("publication");
+    let built=cli(&["build",recipe.to_str().unwrap(),"--lods",LODS,"--out",published.to_str().unwrap()]).unwrap();
+    assert_eq!(built["validation"]["errors"],0);
+    assert!(Path::new(built["glb"].as_str().unwrap()).is_file());
+    assert!(membrane_violations(&built).iter().any(|v|v.to_string().contains("membrane.rootGap")));
 }
 
 /// The code and pointer of a failing build, and proof it wrote nothing.

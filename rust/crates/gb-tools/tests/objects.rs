@@ -109,13 +109,16 @@ fn an_object_may_stand_apart_but_must_hold_together() {
     let mut r = worm();
     // Off to one side, touching nothing.
     r["parts"][0]["offset"] = json!([1.0, 0, 0]);
-    assert_eq!(pieces(&r, "apart"), "passed");
+    let apart=pieces(&r,"apart");
+    assert!(apart.iter().all(|&n|n==2),"the worm and its shell: {apart:?}");
     let mut fused = r.clone();
     fused["parts"][0]["surface"] = json!("independent");
     fused["parts"][0]["params"]["joint"] = json!(true);
-    assert_eq!(pieces(&fused, "plain"), "failed");
+    let plain=pieces(&fused,"plain");
+    assert!(plain.iter().all(|&n|n==2),"still two pieces when neither is an object: {plain:?}");
     r["parts"][0]["params"]["shapes"].as_array_mut().unwrap().push(json!({"type": "ellipsoid", "center": [0.8, 0, 0], "radii": [0.1, 0.1, 0.1]}));
-    assert_eq!(pieces(&r, "loose"), "failed");
+    let loose=pieces(&r,"loose");
+    assert!(loose.iter().all(|&n|n==3),"{loose:?}");
 }
 
 #[test]

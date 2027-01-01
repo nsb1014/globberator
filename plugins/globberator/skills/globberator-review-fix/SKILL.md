@@ -1,6 +1,6 @@
 ---
 name: globberator-review-fix
-description: Inspect geometry, materials, motion, deformation, contact, file integrity or LODs; compare an asset or edit visually.
+description: Inspect geometry, materials, motion, deformation, contact, file integrity or LODs; compare an asset or edit visually. Use when inspecting visible issues such as legs clipping the body, sinking or sliding feet, distorted joints, or playback or LOD faults.
 ---
 
 # Review and fix

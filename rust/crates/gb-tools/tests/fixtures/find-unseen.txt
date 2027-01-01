@@ -11,7 +11,7 @@ the spine should ripple like a snake|motion.clips.ops,motion.drivers
 file is too heavy for a phone|build
 where do its legs bend from|rig inspect,skeleton,rig edit
 grab a pole with its fingers|motion.clips.ops.hold
-is anything broken in this export|check
+is anything broken in this export|validate
 the wing skin tears at the armpit|motion deform,rig pose,limbs.skinSpread
 short coat of fur|material,help build
 long shaggy hair groom|help build

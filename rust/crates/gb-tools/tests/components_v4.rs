@@ -49,7 +49,6 @@ fn build(recipe: &Path, out: &Path) -> Value {
     let opts=gb_tools::BuildOptions{triangles:vec![4000,1600,700],..Default::default()};
     let b=gb_tools::build_asset(&r,&opts).unwrap();
     gb_tools::validate::ensure_valid(&b.report["validation"]).unwrap();
-    gb_tools::pipeline::ensure_authored_contracts(&b.report).unwrap();
     std::fs::create_dir_all(out).unwrap();
     std::fs::write(out.join(format!("{}.glb",gb_tools::cmd::base_name(&r))),&b.glb).unwrap();
     // These tests deliberately inspect actual implied attachment geometry;
@@ -189,17 +188,19 @@ fn sampling_records_actual_built_points_and_search_uses_declared_ranges() {
     let forward=&res["inputs"]["forward"]["sampled"];
     let points=|input:&Value|input["points"].as_array().unwrap().iter()
         .map(|s|(s["value"].as_f64().unwrap(),s["built"].as_bool().unwrap())).collect::<Vec<_>>();
-    assert_eq!(points(forward),[(0.0,false),(0.1,true),(0.2,true)],"{res}");
+    assert_eq!(points(forward),[(0.0,true),(0.1,true),(0.2,true)],"{res}");
     assert_eq!(points(&res["inputs"]["spread"]["sampled"]),[(0.03,true),(0.055,true),(0.08,true)],"{res}");
     assert!(forward.get("range").is_none(),"samples must not imply that unmeasured in-between values were tested");
     for row in res["samples"].as_array().unwrap() {
+        assert_eq!(row["built"],true,"{row}");
+        assert!(row["lods"].as_array().is_some_and(|lods|lods.len()==3),"{row}");
+        let measured=row["authoredContracts"]["violations"].as_array();
         if row["input"]=="forward" && row["value"]==0.0 {
-            assert_eq!(row["built"],false,"{row}");
-            let why=row["error"].as_str().unwrap();
-            assert!(why.contains("connection.declared") && why.contains("pec_"),"{row}");
+            assert!(measured.is_some_and(|v|v.iter().any(|f|f["code"]=="connection.declared" &&
+                f["detail"]["name"].as_str().is_some_and(|n|n.starts_with("pec_")))),"{row}");
+            assert!(row.get("error").is_none(),"a measurable attachment observation is not a build error: {row}");
         } else {
-            assert_eq!(row["built"],true,"{row}");
-            assert!(row["lods"].as_array().is_some_and(|lods|lods.len()==3),"{row}");
+            assert!(measured.is_none_or(|v|v.is_empty()),"{row}");
         }
         assert!(row.get("pass").is_none() && row.get("connections").is_none(),"no creative approval: {row}");
     }

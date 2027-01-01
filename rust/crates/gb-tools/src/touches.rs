@@ -446,6 +446,7 @@ fn tell(s: &Shown, l: &Level, pair: &Pair, names: [&str; 2], judge: &Judge, clip
     let mut v = json!({"time": r(m.t), "state": match judge.state(m) { State::Apart => "apart", State::Touching => "touching", State::Inside => "inside" }, "depthM": r(m.r.depth)});
     if let Some(g) = m.r.gap { v["gapM"] = json!(r(g)); }
     if let Some(i) = m.meant { v["meant"] = json!({"as": judge.meant[i].kind.name(), "limitM": r(if judge.meant[i].kind == Kind::Clear { judge.meant[i].gap * judge.unit } else { judge.allowed(m) }), "path": judge.meant[i].path}); }
+    else if judge.meant.iter().any(|w|w.clips.is_empty()||w.clips.iter().any(|c|c==clip)) {v["outsideDeclaredContactWindow"]=json!(true);}
     if let Some((what, by)) = judge.declared_wrong(m) { v["wrong"] = json!(what); v["byM"] = json!(r(by)); }
     if m.r.set > 0.0 { v["setInM"] = json!(r(m.r.set)); }
     if m.r.seat > judge.enough { v["seatM"] = json!(r(m.r.seat)); }
@@ -521,7 +522,10 @@ impl Track {
                 None => self.spans.push(Span { from: m.t, to: m.t, last: i, peak: now }),
             }
         }
-        let worse = self.worst.as_ref().is_none_or(|w| by(&wrong).total_cmp(&by(&judge.declared_wrong(w))).then(m.r.depth.total_cmp(&w.r.depth)).then(gap(w).total_cmp(&gap(&m))).is_gt());
+        // Preserve the original selected peak: a raw overlap outside a declared contact
+        // window is still measured, but is not labelled an intent violation.
+        let select = |w:&Moment| judge.wrong(w).map_or(0.0,|w|w.1);
+        let worse = self.worst.as_ref().is_none_or(|w| select(&m).total_cmp(&select(w)).then(m.r.depth.total_cmp(&w.r.depth)).then(gap(w).total_cmp(&gap(&m))).is_gt());
         if worse { self.worst = Some(m); }
     }
 }
@@ -881,7 +885,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
     });
     let mut report = json!({"file": path.display().to_string(), "units": {"length": "m", "time": "s"}, "toleranceM": r(enough), "lods": lods,
         "pairs": found.iter().filter(|f| !scan || !f.estimated).map(|f| f.row.clone()).collect::<Vec<_>>(),
-        "note": "Only sampled times under coverage; no continuous clearance. toleranceM defaults to 0.001 of each LOD height (top-level: last measured LOD). depthM is inside distance, gapM excludes joined seats, byM is deviation only from an actual declared contact, atRestM is rest overlap, setInM is mounting seat depth. Joint degrees are linear single-joint displacement estimates ignoring limits; >45 degrees omitted."});
+        "note": "Only sampled times under coverage; no continuous clearance. toleranceM defaults to 0.001 of each LOD height (top-level: last measured LOD). depthM is inside distance, gapM excludes joined seats, byM is the intent violation only for an actual declared contact, atRestM is rest overlap above tolerance, setInM is mounting seat depth. Joint degrees are linear single-joint displacement estimates ignoring limits; >45 degrees omitted."});
     if j::arr(&report, "lods").iter().any(|l| j::arr(l, "coverage").iter().any(|c| c.get("rigidPairs").is_some())) {
         report["rigidNote"] = json!("rigidSamples/rigidPairs: three agreeing real samples on constant relative rigid geometry; each depth agrees with the first within 0.00001 m. Not a separate measurement at every frame; named pairs use full sampling.");
     }
@@ -946,7 +950,7 @@ fn row(s: &Shown, l: &Level, two: &Two, clip: &str, track: Track, cover: &Cover,
         if still.get().is_none() { let _ = still.set(s.pose(l.index, None)?); }
         let was = pair.measure_touch(&l.mesh, still.get().unwrap(), judge.enough);
         let rest_depth=if worst.meant.is_some() {was.depth.max(was.set)} else {was.depth};
-        out["atRestM"]=json!(r(rest_depth));
+        if rest_depth > judge.enough {out["atRestM"]=json!(r(rest_depth));}
         if was.doubt.is_none() && worst.r.doubt.is_none() {
             out["depthChangeFromRestM"]=json!(r(judge.depth(worst)-rest_depth));
         }
@@ -975,7 +979,7 @@ fn compare(s: &Shown, l: &Level, patches: &Patches, said: &Said, a: &Args, befor
         if w["meant"].is_object() && !w["wrong"].is_null(){v["wrong"]=w["wrong"].clone();}
         v
     };
-    let intent = |w: &Value| w["meant"]["as"].as_str().map_or("nothing".to_string(), |k| format!("{k} {}", w["meant"]["limitM"]));
+    let same_intent = |a:&Value,b:&Value| a["meant"]["as"]==b["meant"]["as"] && a["meant"]["limitM"].as_f64()==b["meant"]["limitM"].as_f64();
     let old = before["lods"].as_array().into_iter().flatten().find(|b| b["lod"] == l.index);
     let looked = |lod: Option<&Value>, clip: &str| lod.and_then(|b| j::arr(b, "coverage").iter().find(|c| c["clip"] == clip)).cloned().unwrap_or(Value::Null);
     for p in receipt_pairs(before).filter(|p| p["lod"] == l.index) {
@@ -989,7 +993,7 @@ fn compare(s: &Shown, l: &Level, patches: &Patches, said: &Said, a: &Args, befor
         let pose = s.pose(l.index, Some((clip, t)))?;
         let after = tell(s, l, &pair, [x, y], &judge, clip, &look(l, &pair, &judge, clip, t, &pose, false))?;
         let (was, is) = (brief(&p["worst"]), brief(&after));
-        let metric=|a:&Value,b:&Value| if a["meant"].is_object() && intent(a)==intent(b) {"byM"} else {"depthM"};
+        let metric=|a:&Value,b:&Value| if a["meant"].is_object() && same_intent(a,b) {"byM"} else {"depthM"};
         let field=metric(&was,&is);
         let value=|v:&Value,k:&str|v[k].as_f64().unwrap_or(0.0);
         v["changeM"]=json!(r(value(&is,field)-value(&was,field)));
@@ -1004,7 +1008,7 @@ fn compare(s: &Shown, l: &Level, patches: &Patches, said: &Said, a: &Args, befor
             let folded = [p, &f.row].map(|p| p["seatFold"]["seatM"].as_f64().unwrap_or(0.0));
             if folded != [0.0; 2] { v["seatFoldM"] = json!({"before": folded[0], "now": folded[1]}); }
         }
-        if intent(&p["worst"]) != intent(&after) { v["intentChanged"] = json!({"before": p["worst"]["meant"], "now": after["meant"]}); }
+        if !same_intent(&p["worst"],&after) { v["intentChanged"] = json!({"before": p["worst"]["meant"], "now": after["meant"]}); }
         let (c, d) = (looked(old, clip), looked(Some(now), clip));
         if ["from", "to", "keysAndMiddles"].iter().any(|k| c[k].as_f64() != d[k].as_f64()) { v["coverageChanged"] = json!({"before": c, "now": d}); }
         // A triangle's number means nothing on another mesh.
@@ -1170,7 +1174,8 @@ mod tests {
 pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
     match command {
         "motion touch" => &[
-            ("atRestM", "At-rest overlap depth in metres; includes full mount set-in when intent is declared."),
+            ("atRestM", "At-rest overlap depth above tolerance in metres; includes full mount set-in when intent is declared."),
+            ("outsideDeclaredContactWindow", "This sampled time is outside a declared contact's applicable interval in this clip; raw overlap is measured without an intent violation."),
             ("byM", "Magnitude of disagreement with contact intent, in metres."),
             ("changeM", "Measured change at the earlier report's selected time (m): raw depth unless the same contact intent is declared."),
             ("comparisonMetric", "Quantity used for changeM: depthM or declared byM."),

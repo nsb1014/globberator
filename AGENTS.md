@@ -9,7 +9,7 @@ make the creative choices.
 ## What we build
 
 - **Tools, not answers.** No stock parts, preset gaits, or anything else that picks the
-  design or movement. A tool may solve an explicitly authored constraint.
+  design or movement. Even as an option, agents settle for it. A tool may solve an explicitly authored constraint.
 - **For any creature and any agent.** Try a change on at least three different bodies.
   Don't tune it to one asset or AI model.
 - **Based on how it really works.** Look up the anatomy, compare a few methods before
@@ -21,11 +21,13 @@ make the creative choices.
 
 ## Visual review and validity
 
+- Review in color from useful angles and during motion.
 - Review tools display actual geometry, poses, measurements and their coverage. A
   selected overlay shows the affected region and sample time; it has no overall
   creative verdict. Ordinary previews do not scan for issues.
-- File integrity and explicit author-declared requirements are enforced before
-  export. Keep them distinct from visual evaluation and compatibility limitations.
+- File integrity is enforced before export. Report unmet explicit author-declared
+  targets as measured evidence, so the author can inspect and refine the export.
+- Refuse only what the tool can't do, never over taste or quality.
 - Do not turn generic design preferences into a gate, warning or required workflow.
 
 ## Documentation

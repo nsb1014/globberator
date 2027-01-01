@@ -1,4 +1,4 @@
-//! A real authored compression rule remains enforced on build. A selected
+//! A real authored compression rule is measured on a valid exported build. A selected
 //! overlap picture is not an evaluation of that unrelated declaration.
 mod common;
 #[path="common/bodies.rs"]
@@ -7,7 +7,7 @@ use common::{scratch,write_json,cli};
 use serde_json::{json,Value};
 
 #[test]
-fn authored_compression_is_enforced_but_overlap_view_does_not_claim_it() {
+fn authored_compression_is_reported_but_overlap_view_does_not_claim_it() {
     let dir = scratch("deformation-coverage");
     let mut r = bodies::walker("compression rule coverage");
     r["motion"]["include"] = json!(["walk"]);
@@ -37,11 +37,19 @@ fn authored_compression_is_enforced_but_overlap_view_does_not_claim_it() {
     assert_eq!(rule["clip"],"walk");assert_eq!(rule["bone"],"fore_upper_L");
     assert!(summary["events"].as_array().unwrap().iter().any(|e|e["declaration"]["index"]==0 &&
         e["declaration"]["measured"].as_f64().unwrap()>0.25),"{summary}");
-    assert!(gb_tools::pipeline::ensure_authored_contracts(&built.report).is_err());
-    let out=dir.join("refused");
-    assert!(cli(&["build",path.to_str().unwrap(),"--lods","6000,2500,1200","--texture","256",
-        "--out",out.to_str().unwrap()]).is_err());
-    assert!(!out.exists()||std::fs::read_dir(&out).unwrap().next().is_none(),"failed authored contract must not publish an export");
+    assert!(built.report["authoredContracts"]["violations"].as_array().unwrap().iter().any(|v|
+        v["code"]=="deformation.declared"&&v["path"]=="/expectations/deformations/0"));
+    let out=dir.join("published");
+    let exported=cli(&["build",path.to_str().unwrap(),"--lods","6000,2500,1200","--texture","256","--ao-rays","4",
+        "--out",out.to_str().unwrap()]).unwrap();
+    assert_eq!(exported["validation"]["errors"],0);
+    assert!(std::path::Path::new(exported["glb"].as_str().unwrap()).is_file());
+    let printed=&exported["authoredContracts"]["deformations"];
+    assert_eq!(printed["rules"][0]["status"],"failed");
+    assert!(printed["events"].as_array().unwrap().iter().any(|e|e["declaration"]["index"]==0&&
+        e["declaration"]["measured"].as_f64().unwrap()>0.25));
+    let full=common::read_json(std::path::Path::new(exported["report"].as_str().unwrap()));
+    assert_eq!(printed, &full["authoredContracts"]["deformations"]);
     // Omitted clip measurements remain explicitly untested in the authored
     // report; a requested different clip cannot resolve this rule.
     r["motion"]["include"]=json!(["walk","idle"]);

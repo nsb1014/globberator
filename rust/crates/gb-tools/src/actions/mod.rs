@@ -268,6 +268,7 @@ type ResultFact = (&'static str, &'static str);
 type ResultReader = fn(&str) -> &'static [ResultFact];
 const RESULT_READERS: &[ResultReader] = &[
     crate::pipeline::result_facts,
+    crate::validate::result_facts,
     crate::deformations::result_facts,
     crate::keep::result_facts,
     crate::try_edit::result_facts,
@@ -393,7 +394,7 @@ const RETIRED_KIND: &str = "find --kind check has been removed. Use --kind measu
 
 fn retired_option(command: &str, name: &str) -> Option<&'static str> {
     match (command,name) {
-        ("build"|"keep","check") => Some("--check has been removed. File integrity and declared requirements are automatic; use try or render --show, motion touch or motion audit for visual and motion evidence."),
+        ("build"|"keep","check") => Some("--check has been removed. File integrity is automatic; use try or render --show, motion touch or motion audit for visual and motion evidence."),
         ("keep"|"kept","wait") => Some("--wait has been removed. keep saves the export directly; kept reports the artifact identity and availability."),
         ("kept","override") => Some("--override has been removed. kept delivers the exact saved artifact; no quality verdict is recorded."),
         _ => None,
@@ -1016,6 +1017,9 @@ mod tests {
             "motion audit" => &[
                 include_str!("../motion_audit.rs"),
                 include_str!("../pipeline.rs"),
+            ],
+            "validate" => &[
+                include_str!("../validate.rs"),
             ],
             "motion balance" => &[
                 include_str!("../touches/balance.rs"),

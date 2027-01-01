@@ -1,4 +1,4 @@
-//! Explicit connection contracts stay enforced; independent components can
+//! Explicit connection measurements stay factual; independent components can
 //! be viewed on the actual immutable exported file without automatic grades.
 use serde_json::{json, Value};
 use std::{fs, path::{Path, PathBuf}, process::Command};
@@ -53,24 +53,20 @@ fn many_pieces(count: usize) -> Value {
 
 
 #[test]
-fn declared_attachment_is_enforced_but_independent_piece_is_visual_evidence() {
+fn declared_attachment_and_independent_piece_are_visual_evidence() {
     let d=Temp::new("many");
-    let mut recipe=many_pieces(16);
+    let recipe=many_pieces(16);
     fs::write(d.path("r.json"),recipe.to_string()).unwrap();
-    // The old pieces gate found the explicitly declared overlap on "loose".
-    // Now ordinary build refuses this authored violation before any output.
-    let bad=Command::new(BIN).current_dir(&d.0).args([&["build","r.json","--out","invalid"][..],&OPTIONS].concat()).output().unwrap();
-    assert!(!bad.status.success());
-    assert!(String::from_utf8_lossy(&bad.stderr).contains("loose"),"{}",String::from_utf8_lossy(&bad.stderr));
-    assert!(!d.path("invalid").exists());
-    // A loose independent piece with no declared attachment is valid art.
-    recipe["parts"][1].as_object_mut().unwrap().remove("connect");
-    fs::write(d.path("r.json"),recipe.to_string()).unwrap();
+    // A declared connection miss remains an observation on a valid export.
+    // Both the intended hidden overlap and the loose counterexample are visible.
     let plain=run(&d,&[&["build","r.json","--out","build"][..],&OPTIONS].concat());
     let b=report(&d,&plain["report"]);
     let rows=b["connections"]["connections"].as_array().unwrap();
-    assert_eq!(rows.len(),1,"{b}");
+    assert_eq!(rows.len(),2,"{b}");
     assert!(rows.iter().any(|c|c["name"]=="hidden"&&c["pass"]==true));
+    assert!(rows.iter().any(|c|c["name"]=="loose"&&c["pass"]==false));
+    assert!(b["authoredContracts"]["violations"].as_array().unwrap().iter()
+        .any(|v|v["code"]=="connection.declared"&&v.to_string().contains("loose")));
     assert!(b["buried"].is_null());assert!(b.get("gates").is_none());assert!(b.get("flags").is_none());
     assert!(b["timings"]["buried"].as_u64().unwrap_or(0)==0);
     let bytes=file(&d,&plain["glb"]);

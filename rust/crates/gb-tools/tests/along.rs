@@ -99,8 +99,15 @@ fn a_repeating_path_runs_down_the_chain_and_closes_its_loop() {
         last = now;
     }
     let half = build(recipe(json!([{"op": "along", "chain": "tail", "path": wave, "repeat": true, "cycles": 0.5}]), json!({}))).unwrap();
-    let (a,b)=(half.chain("tail","",0.),half.chain("tail","",2.));
-    assert!(a.iter().zip(&b).any(|(p,q)|len(sub(*p,*q))>1e-3), "half-cycle endpoints should differ: {a:?} {b:?}");
+    // Exported looping clips close at the last sample even if the authored
+    // traversal isn't a whole number of wave periods. Compare an interior
+    // sample, then the actual exported last pose, rather than expecting an
+    // unclosed endpoint from a loop.
+    let (a,mid,b)=(half.chain("tail","",0.),half.chain("tail","",1.),half.chain("tail","",2.));
+    assert_eq!(a.len(),mid.len());
+    assert_eq!(a.len(),b.len());
+    assert!(a.iter().zip(&mid).any(|(p,q)|len(sub(*p,*q))>1e-3), "half-cycle traversal should move: {a:?} {mid:?}");
+    for (p,q) in a.iter().zip(&b) { assert!(len(sub(*p,*q))<1e-4,"loop endpoint: {p:?} {q:?}"); }
 }
 
 #[test]

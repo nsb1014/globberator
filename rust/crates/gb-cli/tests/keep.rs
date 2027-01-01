@@ -171,19 +171,19 @@ fn selected_pictures_never_change_a_frozen_export_or_create_approval() {
 }
 
 #[test]
-fn a_required_proportion_is_enforced_before_publication() {
+fn a_required_proportion_is_measured_on_a_deliverable_artifact() {
     let d=dir("anatomy");let path=d.join("r.json");let r=path.to_str().unwrap();
     let mut recipe:Value=serde_json::from_str(&text(8.)).unwrap();
     recipe["anatomy"]=json!({"checks":[{"name":"trunk","metric":"distance","bones":["pelvis","chest"],"target":9.0,
         "tolerance":0.1,"required":true,"source":"test","confidence":"design"}]});
     std::fs::write(&path,recipe.to_string()).unwrap();
-    let err=run(&[&["keep",r],&SMALL[..]].concat()).unwrap_err();
-    assert!(err.contains("trunk"),"{err}");
-    let folder=d.join("kept/r/0001");
-    assert!(!folder.join("export").exists(),"invalid required contract wrote an export");
-    let artifact:Value=serde_json::from_slice(&std::fs::read(folder.join("artifact.json")).unwrap()).unwrap();
-    assert_eq!(artifact["status"],"error");
-    assert_eq!(ok(&["kept",r,"--id","0001"])["artifactReady"],false);
+    let first=keep(&path,&[]);ready(&first);
+    let report:Value=serde_json::from_slice(&std::fs::read(saved(&first,"report")).unwrap()).unwrap();
+    let violations=report["authoredContracts"]["violations"].as_array().unwrap();
+    assert!(violations.iter().any(|v|v["code"]=="anatomy.required" && v.to_string().contains("trunk")),"{violations:?}");
+    let delivered=ok(&["kept",r,"--deliver",d.join("out").to_str().unwrap(),"--no-video"]);
+    assert_eq!(delivered["artifactReady"],true);
+    assert_eq!(std::fs::read(saved(&delivered,"report")).unwrap(),std::fs::read(saved(&first,"report")).unwrap());
 }
 
 #[test]

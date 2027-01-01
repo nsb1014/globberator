@@ -147,7 +147,7 @@ fn standalone_and_export_share_unscaled_observations_and_pin_only_explicit_targe
         assert!(res.get("diagnostics").is_none() && res.get("observationsInReport").is_none());
         assert!(res["report"].is_string());
         assert!(report.get("gates").is_none() && report.get("diagnostics").is_none());
-        assert!(report["authoredContracts"]["violations"].as_array().unwrap().is_empty());
+        assert!(report["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty));
         // A deliberate legacy lock on a well-defined baseline still has
         // authority. Also make an exact joint-pair lock on the actual rig.
         let ratio=expected["ratios"]["body_depth"]["ratio"].as_f64().unwrap();
@@ -170,16 +170,17 @@ fn standalone_and_export_share_unscaled_observations_and_pin_only_explicit_targe
             same_measurements(&report["restProportions"],&expected);
             same_measurements(&report["anatomy"]["checks"],&obs["checks"]);
             let required=obs["pass"].as_bool().unwrap();
-            assert_eq!(gb_tools::pipeline::ensure_authored_contracts(report).is_ok(),required);
+            assert_eq!(report["authoredContracts"]["violations"].as_array().is_none_or(Vec::is_empty),required);
             assert_eq!(obs["checks"][1]["pass"],true);
-            let published=cli(&["build",path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"]);
-            if required {
-                let v=published.unwrap();
-                assert!(std::path::Path::new(v["glb"].as_str().unwrap()).is_file());
-            } else {
-                let violations=report["authoredContracts"]["violations"].as_array().unwrap();
+            let published=cli(&["build",path.to_str().unwrap(),"--out",out.to_str().unwrap(),"--no-anim","--lods","3000","--texture","64"]).unwrap();
+            assert!(std::path::Path::new(published["glb"].as_str().unwrap()).is_file());
+            let saved=read_json(std::path::Path::new(published["report"].as_str().unwrap()));
+            same_measurements(&saved["restProportions"],&expected);
+            same_measurements(&saved["anatomy"]["checks"],&obs["checks"]);
+            assert_eq!(saved["authoredContracts"]["violations"],report["authoredContracts"]["violations"]);
+            if !required {
+                let violations=saved["authoredContracts"]["violations"].as_array().unwrap();
                 assert!(violations.iter().any(|v|v["code"]=="anatomy.required" && v.to_string().contains("fixed depth")),"{violations:?}");
-                assert!(published.is_err() && !out.exists(),"an authored depth requirement must prevent publication");
             }
             required
         };

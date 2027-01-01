@@ -989,7 +989,6 @@ pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static s
             ("p01Compression", "First percentile of sqrt(posed triangle area/rest area) by owning bone at GLB keys, dimensionless; 1 unchanged, <1 compression."),
             ("p99Stretch", "99th percentile of sqrt(posed triangle area/rest area) by owning bone at keys, dimensionless; 1 unchanged, >1 stretch (not directional edge strain)."),
             ("weightChange", "With --against, rest-position matching of LOD vertices; changed count if sum of absolute bone-weight differences >0.001; bone totals of differences >0.001."),
-            ("likely", "With --diagnose, strongest heuristic indicator among geometry, weights, motion; not proven causal or a gate."),
             ("maxTimeShift", "With --like, largest absolute time difference (seconds) between earlier diagnosis keys and matched current samples."),
         ],
         _ => &[],

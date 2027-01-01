@@ -14,7 +14,7 @@ and `globberator describe --field PATH` for exact recipe facts.
 `globberator skills NAME` reads one. Skill hosts can register the same folders in
 `plugins/globberator/skills`.
 
-Selected `try` or `render --show` overlays color measured geometry. Ordinary previews do not scan for issues. File integrity and declared requirements are enforced before export; `validate --glb FILE` inspects an existing file.
+Selected `try` or `render --show` overlays color measured geometry. Ordinary previews do not scan for issues. File integrity is enforced before export. Unmet declared targets are reported as measurements; `validate --glb FILE` inspects an existing file.
 
 ## Runtime and MCP
 

@@ -59,14 +59,14 @@ fn invalid_padding_is_refused_early() {
 }
 
 #[test]
-fn keep_freezes_padding_and_deliver_copies_the_checked_bytes() {
+fn keep_freezes_padding_and_deliver_copies_the_saved_bytes() {
     let tmp = scratch("texture-padding-keep");
     let recipe = tmp.join("r.json");
     let r = recipe.to_str().unwrap();
     cli(&["new", "--out", r]).unwrap();
     let home = tmp.join("kept");
     let h = home.to_str().unwrap();
-    let keep = |padding| cli(&["keep",r,"--out",h,"--wait","--no-anim","--voxel","0.025",
+    let keep = |padding| cli(&["keep",r,"--out",h,"--no-anim","--voxel","0.025",
         "--lods","2000","--texture","256","--texture-padding",padding]).unwrap();
     let a = keep("1");
     let b = keep("2");

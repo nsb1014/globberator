@@ -25,7 +25,7 @@ fn built(dir: &Path, name: &str, r: &Value) -> (PathBuf, Value) {
     let recipe=gb_core::Recipe::load(&path).unwrap();
     let opts=gb_tools::BuildOptions { triangles:LODS.split(',').map(|n|n.parse().unwrap()).collect(), ..Default::default() };
     let built=gb_tools::build_asset(&recipe,&opts).unwrap();
-    gb_tools::pipeline::ensure_authored_contracts(&built.report).unwrap();
+    assert!(built.report["authoredContracts"]["violations"].as_array().is_none_or(|v|v.is_empty()),"{:?}",built.report["authoredContracts"]);
     assert_eq!(built.report["validation"]["errors"],0);
     let mut report=built.report.clone();
     // Explicitly measure implied as well as authored connections for this

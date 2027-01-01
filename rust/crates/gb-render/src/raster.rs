@@ -176,7 +176,7 @@ impl ShadowMap {
         for (mi, m) in meshes.iter().enumerate() {
             for (ti, t) in m.indices.chunks_exact(3).enumerate() {
                 let (a, b, c) = (proj[mi][t[0] as usize], proj[mi][t[1] as usize], proj[mi][t[2] as usize]);
-                if signed_area(a, b, c) >= 0.0 { continue; }
+                if !DIAGNOSTIC && signed_area(a, b, c) >= 0.0 { continue; }
                 let (lo, hi) = (a[1].min(b[1]).min(c[1]) - fy, a[1].max(b[1]).max(c[1]) - fy);
                 if hi < 0.0 || lo > rh as f64 { continue; }
                 let b0 = (lo.max(0.0) as usize / band).min(nb - 1);
@@ -436,7 +436,32 @@ pub fn render_orthographic(meshes: &[RenderMesh], cam: &Camera, opts: &Options, 
 #[cfg(test)]
 thread_local! { static FAIL_DRAW_BAND: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
 
+/// Draw a diagnostic using literal per-face colors. The ordinary raster path
+/// still uses its original shading/culling, statically dispatched below.
+pub fn render_face_colors(meshes: &[RenderMesh], cam: &Camera, opts: &Options,
+    face_colors: &[Vec<[u8; 3]>]) -> anyhow::Result<Image> {
+    crate::picture_size::raster(opts.width,opts.height,opts.supersample.max(1))?;
+    anyhow::ensure!(meshes.len() == face_colors.len() && meshes.len() < u16::MAX as usize,
+        "diagnostic face colors do not match rendered meshes");
+    for (m,c) in meshes.iter().zip(face_colors) {
+        anyhow::ensure!(m.indices.len() % 3 == 0 && m.indices.len()/3 == c.len(),
+            "diagnostic face colors do not match rendered triangle indices");
+        anyhow::ensure!(m.positions.len()%3==0 && m.indices.iter().all(|&v| (v as usize)<m.positions.len()/3),
+            "diagnostic mesh has an invalid triangle index");
+    }
+    let linear: Vec<Vec<[f32;3]>> = face_colors.iter().map(|r|r.iter()
+        .map(|&c| c.map(srgb_to_lin)).collect()).collect();
+    Ok(render_projection_impl::<true>(meshes, cam,
+        &Options { shadows:false, wire:false, ground:false, ..opts.clone() },
+        None, SHEET_DRAW_TARGET, Backdrop::Still, &linear))
+}
+
 fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho: Option<f64>, target: usize, backdrop: Backdrop) -> Image {
+    render_projection_impl::<false>(meshes,cam,opts,ortho,target,backdrop,&[])
+}
+
+fn render_projection_impl<const DIAGNOSTIC:bool>(meshes: &[RenderMesh], cam: &Camera, opts: &Options,
+    ortho: Option<f64>, target: usize, backdrop: Backdrop, face_colors: &[Vec<[f32;3]>]) -> Image {
     let ss = opts.supersample.max(1);
     let (w, h) = (opts.width * ss, opts.height * ss);
     let View { aspect, f, fwd, right, up } = View::new(cam, opts, ortho);
@@ -479,6 +504,7 @@ fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho:
     let still = if matches!(backdrop, Backdrop::Still) { background(cam, w, h, opts, &sample) } else { None };
     let bgs: Option<&[Bg]> = match backdrop { Backdrop::Still => still.as_ref().map(|b| &b[..]), Backdrop::Video(b) => b };
     let shade_mesh = |p: GPix| -> [f32; 3] {
+        if DIAGNOSTIC { return face_colors[p.mesh as usize][p.tri as usize]; }
         let m = &meshes[p.mesh as usize];
         let t = &m.indices[3 * p.tri as usize..3 * p.tri as usize + 3];
         let bw = p.bary().map(|v| v as f64);
@@ -789,5 +815,23 @@ mod sampler_review_tests {
         assert_eq!(map.wrapped(-0.25,1.75,[33071,33071]),2);
         assert_eq!(map.wrapped(1.,1.,[33071,33071]),3);
         assert_eq!(map.wrapped(1.25,-0.75,[10497,33071]),0);
+    }
+}
+
+#[cfg(test)]
+mod face_color_tests {
+    use super::*;
+    #[test]
+    fn literal_face_color_not_shaded_and_reverse_face_visible() {
+        let mesh=RenderMesh { positions:vec![-1.,-1.,0.,1.,-1.,0.,0.,1.,0.],
+            indices:vec![0,2,1], ..Default::default() };
+        let cam=Camera { eye:[0.,0.,4.],target:[0.,0.,0.],
+            fov_deg:30.,near:0.04,far:40. };
+        let opts=Options { width:100,height:100,supersample:2,..Default::default() };
+        let col=[230,30,40];
+        let img=render_face_colors(std::slice::from_ref(&mesh),&cam,&opts,&[vec![col]]).unwrap();
+        let pixel=img.get(50,50);
+        assert!((0..3).all(|k| u8::abs_diff(pixel[k], col[k])<=1),"{pixel:?}");
+        assert!(render_face_colors(&[mesh],&cam,&opts,&[vec![]]).is_err());
     }
 }

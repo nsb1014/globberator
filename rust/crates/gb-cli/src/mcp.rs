@@ -432,6 +432,66 @@ mod tests {
         assert_eq!(handle(&json!({"jsonrpc": "2.0", "id": 4, "method": "bogus"})).unwrap()["error"]["code"], -32601);
     }
     #[test]
+    fn opt_in_show_returns_an_actual_picture_and_invalid_options_write_nothing() {
+        let dir = gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let path = dir.path().join("source.json");
+        let mut recipe = crate::bodies::walker("overlay");
+        recipe["clay"]["voxel"] = json!(0.04);
+        std::fs::write(&path, recipe.to_string()).unwrap();
+        for (tool, mode, sheet_key) in [("try", "pieces", "sheet"), ("render", "floor", "contactSheet")] {
+            let out = dir.path().join(tool);
+            let args = json!({"recipe":path,"out":out,"size":"320x240","show":mode});
+            let answer = call(tool, &args);
+            assert_eq!(answer["isError"], false, "{answer}");
+            let content = answer["content"].as_array().unwrap();
+            let report: Value = serde_json::from_str(content[0]["text"].as_str().unwrap()).unwrap();
+            assert_eq!(report["show"]["metric"], mode, "{report}");
+            assert!(std::path::Path::new(report[sheet_key].as_str().unwrap()).is_file(), "{report}");
+            assert!(content.iter().any(|c| c["type"] == "image" && c["mimeType"]=="image/png"), "{tool} did not return its picture");
+        }
+        let no_file = dir.path().join("not-opened.json");
+        for (tool, mut args) in [
+            ("try", json!({"show":"overlap","between":"one"})),
+            ("render", json!({"show":"floor","time":1})),
+            ("try", json!({"show":"stretch","compare":true})),
+            ("render", json!({"show":"pieces","wire":true}))] {
+            let out = dir.path().join("refused");
+            args["recipe"] = json!(no_file);
+            args["out"] = json!(out);
+            let answer = call(tool, &args);
+            assert_eq!(answer["isError"], true, "{answer}");
+            assert!(!out.exists(), "{answer}");
+            assert!(!answer["content"][0]["text"].as_str().unwrap().contains("not-opened.json"), "{answer}");
+        }
+    }
+
+    #[test]
+    fn validate_cli_mcp_routes_are_read_only() {
+        let dir = gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let path = dir.path().join("malformed.glb");
+        let bytes = b"not a GLB";
+        std::fs::write(&path, bytes).unwrap();
+        let args = json!({"glb":path, "clips":"idle"});
+        let cli = gb_tools::cmd::dispatch(&to_argv("validate", &args));
+        let mcp = call("validate", &args);
+        match cli {
+            Ok(cli) => {
+                assert_eq!(mcp["isError"], false, "{mcp}");
+                let result: Value = serde_json::from_str(mcp["content"][0]["text"].as_str().unwrap()).unwrap();
+                assert_eq!(result["validation"], cli["validation"]);
+                assert!(result["validation"]["errors"].as_u64().is_some_and(|n| n>0), "{result}");
+            }
+            Err(e) => {
+                assert_eq!(mcp["isError"], true, "{mcp}");
+                let reported: Value = serde_json::from_str(mcp["content"][0]["text"].as_str().unwrap()).unwrap();
+                assert!(reported["error"].as_str().unwrap().contains(&format!("{e}")), "{mcp}");
+            }
+        }
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
     fn held_fluid_is_refused_by_mcp() {
         let args = json!({"action":"swing","recipe":"not-opened.json","clip":"idle",
             "held":"hinge","medium":"water","density":0});

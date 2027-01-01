@@ -376,7 +376,7 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool,
     }
     // Keep the existing portable validator filename.
     let validation_name = crate::portable_name::names(&[name.clone()], ".glb", 210).remove(0);
-    let validation = crate::validate::validate_bytes(&glb, &validation_name);
+    let validation = crate::validate::validate_export_bytes(&glb, &validation_name);
     let export_ms = t_export.elapsed().as_millis() as u64;
     let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
     let names: Vec<String> = clips.iter().map(|c| c.name.clone()).collect();

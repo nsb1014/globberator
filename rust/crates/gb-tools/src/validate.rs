@@ -6,36 +6,162 @@ use std::path::{Path, PathBuf};
 
 /// Structural checks every GLB we write must pass.
 pub fn structural(bytes: &[u8]) -> Vec<String> {
-    let mut issues = vec![];
     let glb = match Glb::parse(bytes) { Ok(g) => g, Err(e) => return vec![e.to_string()] };
+    structural_glb(&glb, false).0
+}
+
+/// The native writer has no external or extension-only accessor storage.
+/// When inspecting another tool's file, distinguish data outside this reader's
+/// coverage from malformed embedded data. Khronos validation remains separate.
+fn structural_glb(glb: &Glb, outside: bool) -> (Vec<String>, Vec<String>) {
+    let mut issues = vec![];
+    let mut unmeasured = vec![];
+    let mut unavailable = std::collections::HashSet::new();
     let acc = glb.json["accessors"].as_array().map(|a| a.len()).unwrap_or(0);
+    let compressed = glb.json["extensionsRequired"].as_array().is_some_and(|a|
+        a.iter().any(|e| matches!(e.as_str(), Some("KHR_draco_mesh_compression" | "EXT_meshopt_compression"))));
     for i in 0..acc {
+        let a = &glb.json["accessors"][i];
+        let unsupported_matrix = matches!(a["type"].as_str(), Some("MAT2" | "MAT3"));
+        let storage_absent = a.get("bufferView").is_none() && a.get("sparse").is_none();
+        if outside && (unsupported_matrix || compressed && storage_absent) {
+            unavailable.insert(i);
+            unmeasured.push(format!("accessor {i}: {} is outside this embedded accessor reader's coverage",
+                if unsupported_matrix { "matrix layout" } else { "compressed storage" }));
+            continue;
+        }
         match glb.read(i) {
             Ok((values, components)) => {
                 if let Some(k) = values.iter().position(|v| !v.is_finite()) {
                     issues.push(format!("accessor {i}: nonfinite value at element {}, component {}", k / components, k % components));
                 }
             }
-            Err(e) => issues.push(format!("accessor {i}: {e}")),
+            Err(e) => {
+                // A GLB may reference an external buffer; no reader or
+                // validator callback here follows file or network URIs.
+                let why = e.to_string();
+                if outside && (why.contains("stored outside the GLB") || why.contains("conventional fallback buffer")) {
+                    unavailable.insert(i);
+                    unmeasured.push(format!("accessor {i}: {why}"));
+                } else { issues.push(format!("accessor {i}: {why}")); }
+            }
         }
     }
     for (mi, m) in glb.json["meshes"].as_array().into_iter().flatten().enumerate() {
         for p in m["primitives"].as_array().into_iter().flatten() {
             let n = p["attributes"]["POSITION"].as_u64().map(|a| glb.json["accessors"][a as usize]["count"].as_u64().unwrap_or(0)).unwrap_or(0);
             if let Some(ia) = p["indices"].as_u64() {
-                if let Ok((idx, _)) = glb.read(ia as usize) {
-                    if idx.iter().any(|&i| i as u64 >= n) { issues.push(format!("mesh {mi}: index out of range")); }
-                    if idx.len() % 3 != 0 { issues.push(format!("mesh {mi}: index count not a multiple of 3")); }
-                }
-            }
-            if let Some(wa) = p["attributes"]["WEIGHTS_0"].as_u64() {
-                if let Ok((w, _)) = glb.read(wa as usize) {
-                    if let Some(k) = w.iter().position(|v| *v < 0.0) {
-                        issues.push(format!("mesh {mi}: negative skin weight at vertex {}, influence {}", k / 4, k % 4));
+                let id = ia as usize;
+                if !unavailable.contains(&id) {
+                    if let Ok((idx, components)) = glb.read(id) {
+                        if components != 1 || glb.require_unsigned(id, "indices").is_err() {
+                            issues.push(format!("mesh {mi}: expected unsigned scalar indices"));
+                        }
+                        if idx.iter().any(|&i| !i.is_finite() || i < 0. || i as u64 >= n) { issues.push(format!("mesh {mi}: index out of range")); }
+                        // Index triples apply only to triangle-list primitives.
+                        if p["mode"].as_u64().unwrap_or(4) == 4 && idx.len() % 3 != 0 { issues.push(format!("mesh {mi}: index count not a multiple of 3")); }
                     }
-                    if w.chunks(4).any(|c| (c.iter().sum::<f64>() - 1.0).abs() > 2e-3) { issues.push(format!("mesh {mi}: weights not normalised")); }
                 }
             }
+            // More than four influences are valid GLTF even though native
+            // review uses four. Sum over all authored WEIGHTS_n attributes.
+            let weights: Vec<_> = p["attributes"].as_object().into_iter().flat_map(|a|a.iter())
+                .filter(|(k,_)| k.starts_with("WEIGHTS_")).filter_map(|(_,v)|v.as_u64().map(|i|i as usize)).collect();
+            if weights.iter().any(|i|unavailable.contains(i)) {
+                unmeasured.push(format!("mesh {mi}: weight normalization involves unmeasured accessors"));
+                continue;
+            }
+            let single = weights.len() == 1;
+            let mut total: Option<Vec<f64>> = None;
+            let mut complete = true;
+            for wa in weights {
+                match glb.read(wa) {
+                    Ok((w, components)) => {
+                        if components != 4 || w.len() as u64 / 4 != n {
+                            issues.push(format!("mesh {mi}: expected four skin weights per vertex in each weight set"));
+                            complete = false;
+                            continue;
+                        }
+                        if let Some(k) = w.iter().position(|v| *v < 0.0) {
+                            issues.push(format!("mesh {mi}: negative skin weight at vertex {}, influence {}", k / 4, k % 4));
+                        }
+                        if single {
+                            if w.chunks_exact(4).any(|c| (c.iter().sum::<f64>() - 1.0).abs() > 2e-3) {
+                                issues.push(format!("mesh {mi}: weights not normalised"));
+                            }
+                        } else if let Some(sums) = &mut total {
+                            for (sum, c) in sums.iter_mut().zip(w.chunks_exact(4)) { *sum += c.iter().sum::<f64>(); }
+                        } else { total = Some(w.chunks_exact(4).map(|c| c.iter().sum::<f64>()).collect()); }
+                    }
+                    Err(_) => { complete = false; }
+                }
+            }
+            if complete && total.is_some_and(|sums|sums.iter().any(|v| (*v - 1.0).abs() > 2e-3)) {
+                issues.push(format!("mesh {mi}: weights not normalised"));
+            }
+        }
+    }
+    (issues, unmeasured)
+}
+
+/// Stored associations checked independently of whether the renderer can
+/// draw the declared geometry. This is not whole-spec glTF validation.
+fn reference_errors(doc: &Value) -> Vec<String> {
+    use crate::import::list;
+    let mut issues = vec![];
+    if doc["asset"]["version"] != "2.0" { issues.push("asset.version is not glTF 2.0".into()); }
+    if let Err(e) = gb_gltf::hierarchy(doc, None) { issues.push(e.to_string()); }
+    let within = |v: &Value, table: &str| v.as_u64().and_then(|n|usize::try_from(n).ok()).is_some_and(|n|n<list(doc,table).len());
+    for (i,n) in list(doc,"nodes").iter().enumerate() {
+        for (key, table) in [("mesh","meshes"),("skin","skins"),("camera","cameras")] {
+            if n.get(key).is_some_and(|v| !within(v,table)) {
+                issues.push(format!("node {i}: {key} reference is outside {table}"));
+            }
+        }
+    }
+    if doc.get("scene").is_some_and(|v| !within(v,"scenes")) {
+        issues.push("default scene reference is outside scenes".into());
+    }
+    for (i,scene) in list(doc,"scenes").iter().enumerate() {
+        for n in list(scene,"nodes") {
+            if !within(n,"nodes") { issues.push(format!("scene {i}: root node reference is outside nodes")); }
+        }
+    }
+    for (i,s) in list(doc,"skins").iter().enumerate() {
+        for v in list(s,"joints") {
+            if !within(v,"nodes") { issues.push(format!("skin {i}: joint reference is outside nodes")); }
+        }
+        for (key,table) in [("skeleton","nodes"),("inverseBindMatrices","accessors")] {
+            if s.get(key).is_some_and(|v| !within(v,table)) { issues.push(format!("skin {i}: {key} reference is outside {table}")); }
+        }
+    }
+    for (i,m) in list(doc,"meshes").iter().enumerate() {
+        for (k,p) in list(m,"primitives").iter().enumerate() {
+            if p.get("indices").is_some_and(|v| !within(v,"accessors")) {
+                issues.push(format!("mesh {i} primitive {k}: indices reference is outside accessors"));
+            }
+            for attrs in std::iter::once(&p["attributes"]).chain(list(p,"targets").iter()) {
+                for (key,v) in attrs.as_object().into_iter().flatten() {
+                    if !within(v,"accessors") { issues.push(format!("mesh {i} primitive {k}: {key} reference is outside accessors")); }
+                }
+            }
+        }
+    }
+    // Preserve the actual frozen socket parent/name contract, not an inferred
+    // expectation about independent meshes or which bone dominates vertices.
+    let nodes = list(doc,"nodes");
+    let scene = doc["scene"].as_u64().unwrap_or(0) as usize;
+    let metadata = &doc["scenes"][scene]["extras"]["globberator"];
+    for socket in list(metadata,"sockets") {
+        let (Some(name),Some(host)) = (socket["name"].as_str(),socket["bone"].as_str()) else { continue };
+        let found:Vec<_> = nodes.iter().enumerate().filter(|(_,n)| n["name"]==name).map(|(i,_)| i).collect();
+        match found.as_slice() {
+            [] => issues.push(format!("export.missingSocket: {name}, expected parent {host}")),
+            [node] if !nodes.iter().any(|p|p["name"]==host &&
+                list(p,"children").iter().any(|c|c.as_u64()==Some(*node as u64))) =>
+                issues.push(format!("export.socketHost: {name}, expected parent {host}")),
+            [_] => {},
+            _ => issues.push(format!("export.ambiguousSocket: {name}, expected parent {host}")),
         }
     }
     issues
@@ -107,6 +233,70 @@ mod tests {
         fs::remove_file(deps.join("package.json")).unwrap();
         assert!(configured(&tools).unwrap_err().contains("missing installed gltf-validator"));
     }
+
+    #[test]
+    fn valid_non_triangle_geometry_is_not_an_invalid_glb() {
+        let mut glb = Glb::parse(&triangle().to_glb().unwrap()).unwrap();
+        glb.json["asset"]["generator"] = json!("outside");
+        // Three points are valid glTF, but not triangle geometry that this
+        // native review can faithfully measure.
+        glb.json["meshes"][0]["primitives"][0]["mode"] = json!(0);
+        assert!(structural_glb(&glb,true).0.is_empty());
+        assert!(reference_errors(&glb.json).is_empty());
+        let read = reader_preflight(glb,&[]);
+        assert_eq!(read["status"],"unsupported","{read}");
+        assert!(read["reason"].as_str().unwrap().contains("points"),"{read}");
+    }
+
+    #[test]
+    fn validity_preserves_actual_socket_and_hierarchy_contracts() {
+        let mut glb = Glb::parse(&triangle().to_glb().unwrap()).unwrap();
+        glb.json["scenes"][0]["extras"] = json!({"globberator":{"sockets":[{"name":"socket_X","bone":"root"}]}});
+        assert!(reference_errors(&glb.json).iter().any(|e|e.contains("export.missingSocket")));
+        glb.json["nodes"][0]["children"] = json!([0]);
+        assert!(reference_errors(&glb.json).iter().any(|e|e.contains("cycle")));
+    }
+
+    #[test]
+    fn explicit_required_clip_names_are_not_a_global_motion_gate() {
+        use gb_gltf::{Animation, Channel, Track};
+        let mut doc=triangle();
+        doc.animations.push(Animation{name:"move".into(),weights:None,extras:None,
+            tracks:vec![Track{joint:0,times:vec![0.,1.],channel:Channel::Translation(vec![[0.;3],[1.,0.,0.]])}]});
+        let mut glb=Glb::parse(&doc.to_glb().unwrap()).unwrap();
+        let mut other=glb.json["animations"][0].clone();
+        other["name"]=json!("bad");
+        other["channels"][0]["target"]["path"]=json!("weights");
+        glb.json["animations"].as_array_mut().unwrap().push(other);
+        let names=["move".to_owned(),"bad".to_owned(),"missing".to_owned()];
+        let (missing,blocked,readable)=required_clips(&glb,&names);
+        assert_eq!(missing,vec!["missing".to_owned()]);
+        assert_eq!(blocked[0]["clip"],"bad");
+        assert_eq!(readable,vec!["move".to_owned()]);
+        assert_eq!(reader_preflight(glb,&readable)["status"],"supported");
+    }
+
+    #[test]
+    fn standalone_validity_reports_missing_and_invalid_without_writing() {
+        let scratch=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let path=scratch.path().join("input.glb");
+        let bytes=triangle().to_glb().unwrap();
+        std::fs::write(&path,&bytes).unwrap();
+        let expected=vec!["missing".into()];
+        let result=validate_file(&path,&expected).unwrap();
+        assert_eq!(result["validation"]["errors"],0,"{result}");
+        assert_eq!(result["missingRequiredClips"],json!(["missing"]));
+        assert_eq!(result["readCompatibility"]["status"],"supported","{result}");
+        assert_eq!(std::fs::read(&path).unwrap(),bytes);
+        std::fs::write(&path,b"not a glb").unwrap();
+        let bad=validate_file(&path,&expected).unwrap();
+        assert!(bad["validation"]["errors"].as_u64().unwrap()>0,"{bad}");
+        assert_eq!(bad["readCompatibility"]["status"],"not assessed");
+        assert_eq!(bad["unmeasuredRequiredClips"],json!(["missing"]));
+        assert!(ensure_valid(&bad["validation"]).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(),b"not a glb");
+    }
+
 
     #[test]
     fn rejects_nonfinite_components_and_negative_normalised_weights() {
@@ -214,7 +404,139 @@ fn run_khronos(dir: &Path, path: &Path) -> Option<Value> {
 
 /// Validate bytes: structural always, Khronos if available.
 pub fn validate_bytes(bytes: &[u8], name: &str) -> Value {
-    let issues = structural(bytes);
+    validation_report(bytes, name, structural(bytes))
+}
+
+/// One native export prepublication report. No quality or pose scan.
+/// Reuse the parsed container for the native reader's structural preflight.
+pub fn validate_export_bytes(bytes: &[u8], name: &str) -> Value {
+    let issues = match Glb::parse(bytes) {
+        Err(e) => vec![e.to_string()],
+        Ok(glb) => {
+            let mut issues = structural_glb(&glb, false).0;
+            issues.extend(reference_errors(&glb.json));
+            if issues.is_empty() {
+                // Every clip we actually serialized must be readable. This
+                // is not a declaration that unselected recipe clips must exist.
+                for clip in crate::import::list(&glb.json,"animations") {
+                    if let Err(e) = glb.playback_clip(clip) { issues.push(e.to_string()); }
+                }
+                if issues.is_empty() {
+                    // Keep previously checked native object/skin associations,
+                    // including separately stored meshes and shape channels.
+                    if let Err(e) = gb_render::GlbAsset::from_glb(glb) {
+                        issues.push(format!("exported GLB cannot be read: {e:#}"));
+                    }
+                }
+            }
+            issues
+        }
+    };
+    validation_report(bytes, name, issues)
+}
+
+/// Refuse an invalid generated file before any artifact is published.
+pub fn ensure_valid(report: &Value) -> anyhow::Result<()> {
+    let errors = report["errors"].as_u64();
+    anyhow::ensure!(errors == Some(0),
+        "invalid exported GLB ({} errors): {}", errors.map_or_else(|| "unknown".into(),|n| n.to_string()), report["messages"]);
+    Ok(())
+}
+
+fn required_clips(glb: &Glb, expected: &[String]) -> (Vec<String>, Vec<Value>, Vec<String>) {
+    let mut missing = vec![];
+    let mut unplayable = vec![];
+    let mut readable = vec![];
+    let animations = crate::import::list(&glb.json,"animations");
+    for name in expected {
+        let mut candidates = animations.iter().filter(|a| a["name"].as_str()==Some(name.as_str()));
+        let Some(clip) = candidates.next() else { missing.push(name.clone()); continue; };
+        let reason = if candidates.next().is_some() { Some("more than one animation has this name".into()) }
+            else { crate::check_file::unplayable(&glb.json,clip).or_else(||glb.playback_clip(clip).err().map(|e|e.to_string())) };
+        if let Some(why) = reason {
+            unplayable.push(json!({"clip":name,"why":why}));
+        } else { readable.push(name.clone()); }
+    }
+    (missing, unplayable, readable)
+}
+
+/// Opt-in validation of a file without rebuilding, changing, or posing it.
+/// The file-format report is separate from native reader compatibility and
+/// explicitly requested playback names; artistic quality is not a verdict.
+pub fn validate_file(path: &Path, expected: &[String]) -> anyhow::Result<Value> {
+    use anyhow::Context;
+    let bytes = gb_core::asset_io::read(path,gb_core::asset_io::GLB_BYTES)
+        .with_context(||path.display().to_string())?;
+    let file = path.file_name().and_then(|x|x.to_str()).unwrap_or("file.glb").to_owned();
+    let name = crate::portable_name::names(&[file],"",210).remove(0);
+    let scope = "Embedded GLB data and stored references; Khronos when available. Reader compatibility concerns geometry and chosen clip data, not a rendered frame, external resources, or motion quality.";
+    let glb = match Glb::parse(&bytes) {
+        Ok(glb) => glb,
+        Err(e) => {
+            let validation = validation_report(&bytes,&name,vec![e.to_string()]);
+            return Ok(json!({"glb":path.display().to_string(),"validation":validation,
+                "readCompatibility":{"status":"not assessed","reason":"invalid GLB container"},
+                "expectedClips":expected,"missingRequiredClips":[],"unplayableRequiredClips":[],
+                "readableRequiredClips":[],"unmeasuredRequiredClips":expected,
+                "unmeasuredAccessors":[],"coverage":scope}));
+        }
+    };
+    let (mut issues, mut unmeasured) = structural_glb(&glb,true);
+    issues.extend(reference_errors(&glb.json));
+    // The canonical native geometry preflight checks referenced attribute
+    // widths/counts, skin joint indices and other conventional associations.
+    // It accepts non-triangle primitive modes and additional influence sets.
+    let compressed = crate::import::list(&glb.json,"extensionsRequired").iter().any(|e|
+        matches!(e.as_str(),Some("KHR_draco_mesh_compression"|"EXT_meshopt_compression")));
+    if issues.is_empty() {
+        if !unmeasured.is_empty() || compressed {
+            unmeasured.push("native geometry association checks omitted because some data is outside embedded conventional reader coverage".into());
+        } else if let Err(e)=glb.playback_geometry() { issues.push(e.to_string()); }
+    }
+    let validation = validation_report(&bytes,&name,issues);
+    let (missing, unplayable, readable) = required_clips(&glb,expected);
+    let (compatibility, measured, unmeasured_clips) = if validation["errors"] != 0 {
+        (json!({"status":"not assessed","reason":"file validation reported errors"}),vec![],readable)
+    } else {
+        // Only test selected named motion. Native object gathering may inspect
+        // shape channels: unrelated/unsupported clips must not block the rest.
+        let compatibility = reader_preflight(glb,&readable);
+        if compatibility["status"] == "supported" {
+            (compatibility,readable,vec![])
+        } else { (compatibility,vec![],readable) }
+    };
+    Ok(json!({"glb":path.display().to_string(),"validation":validation,
+        "readCompatibility":compatibility,"expectedClips":expected,"missingRequiredClips":missing,
+        "unplayableRequiredClips":unplayable,"readableRequiredClips":measured,
+        "unmeasuredRequiredClips":unmeasured_clips,
+        "unmeasuredAccessors":unmeasured,"coverage":scope}))
+}
+
+fn reader_preflight(mut glb: Glb, requested: &[String]) -> Value {
+    // Existing review support restrictions are deliberately not file errors.
+    let rejected = |why: String| json!({"status":"unsupported","reason":why});
+    if let Err(e) = crate::check_file::readable(&glb) { return rejected(e.to_string()); }
+    // Foreign geometry review accepts conventional triangles, with the
+    // explicitly supported material extension. Native LODs use native rules.
+    let doc=&glb.json;
+    let native = doc["asset"]["generator"]=="globberator" ||
+        crate::import::list(doc,"scenes").iter().any(|s|s["extras"]["globberator"].is_object()) ||
+        crate::import::list(doc,"nodes").iter().any(|n|n["extras"]["globberator"]["lod"].is_u64());
+    if !native {
+        if let Some(extension) = crate::import::list(doc,"extensionsRequired").iter().find(|v|**v!="KHR_materials_pbrSpecularGlossiness") {
+            return rejected(format!("native review does not support required extension {extension}"));
+        }
+    }
+    if let Some(a)=glb.json["animations"].as_array_mut() {
+        a.retain(|c|c["name"].as_str().is_some_and(|n|requested.iter().any(|r|r==n)));
+    }
+    match gb_render::GlbAsset::from_glb(glb) {
+        Ok(asset) => json!({"status":"supported","limitations":asset.render_limitations_for(&requested.iter().map(String::as_str).collect::<Vec<_>>()).unwrap_or_default()}),
+        Err(e) => rejected(format!("{e:#}"))
+    }
+}
+
+fn validation_report(bytes: &[u8], name: &str, issues: Vec<String>) -> Value {
     // No scratch export is needed when only structural validation runs.
     let tools = tools_dir();
     let kh = tools.as_ref().ok().and_then(|tools| {

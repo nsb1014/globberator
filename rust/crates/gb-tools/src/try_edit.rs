@@ -17,14 +17,16 @@ pub struct TryArgs { pub views: Vec<String>, pub clip: Option<String>, pub frame
     /// A bone kept still in a picture of paths.
     pub hold_still: Option<String>,
     /// Match compared versions by seconds, and not by the fraction of the clip.
-    pub clock: bool, pub width: usize, pub height: usize, pub voxel: Option<f64> }
+    pub clock: bool,
+    /// Optional actual-geometry visual overlay, independent of ordinary tries.
+    pub show: Option<crate::show::ShowArgs>, pub width: usize, pub height: usize, pub voxel: Option<f64> }
 impl Default for TryArgs {
-    fn default() -> Self { TryArgs { views: vec!["side".into(), "three_quarter".into()], clip: None, frames: 4, paths: vec![], hold_still: None, clock: false, width: 600, height: 400, voxel: None } }
+    fn default() -> Self { TryArgs { views: vec!["side".into(), "three_quarter".into()], clip: None, frames: 4, paths: vec![], hold_still: None, clock: false, show: None, width: 600, height: 400, voxel: None } }
 }
 
 impl TryArgs {
     fn validate_views(&self) -> Result<()> {
-        anyhow::ensure!(!self.views.is_empty(), "--views needs at least one view");
+        anyhow::ensure!(self.show.is_some() || !self.views.is_empty(), "--views needs at least one view");
         for view in &self.views { crate::render::validate_view(view, "try")?; }
         Ok(())
     }
@@ -107,6 +109,19 @@ impl Bench {
 
     fn draw_at(&mut self, before: Option<&Value>, after: &Value, a: &TryArgs, fine: bool) -> Result<Drawing> {
         a.validate_views()?;
+        if let Some(show)=&a.show {
+            anyhow::ensure!(before.is_none() && a.paths.is_empty() && a.hold_still.is_none() && !a.clock,
+                "--show draws one diagnostic asset at one sample; use separate explicit times for comparison");
+            let t0=Instant::now();
+            let size=voxel(after,a,fine);
+            let (src,reused)=self.source(after,size,a.clip.as_deref())?;
+            let build=t0.elapsed().as_secs_f64();
+            let ra=RenderArgs { views:a.views.clone(), width:a.width,height:a.height,clip:a.clip.clone(),..Default::default() };
+            let drawing=crate::show::draw(&src,&ra,show)?;
+            let sheet=crate::show::sheet(&drawing.tiles,false)?;
+            return Ok(Drawing { sheet, report:json!({"voxel":size,"reusedCreature":reused,
+                "seconds":{"build":build,"total":t0.elapsed().as_secs_f64()},"show":drawing.report}) });
+        }
         gb_render::picture_size::raster(a.width,a.height,2)?;
         anyhow::ensure!(a.frames>0,"--frames requested 0 frames; supply at least one");
         let count=if a.clip.is_some()&&a.paths.is_empty(){a.frames}else{1};

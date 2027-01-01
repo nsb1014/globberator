@@ -62,6 +62,20 @@ fn owners(asset: &Asset, carried: &[Option<usize>]) -> Vec<Option<usize>> {
     }).collect()
 }
 
+/// The same per-face object partition used by the exporter. Review keeps
+/// explicitly separate objects distinct when welding positional seams.
+fn face_owners(indices: &[u32], region: &[u32], owner: &[Option<usize>]) -> Vec<Option<usize>> {
+    indices.chunks_exact(3).map(|t| {
+        let [a, b, c] = [0, 1, 2].map(|k| owner[region[t[k] as usize] as usize]);
+        if b == c { b } else { a }
+    }).collect()
+}
+
+pub(crate) fn review_face_owners(asset: &Asset) -> Vec<Option<usize>> {
+    if asset.layout.objects.is_empty() { return vec![None; asset.indices.len() / 3]; }
+    face_owners(&asset.indices, &asset.region, &owners(asset, &carried(asset)))
+}
+
 /// Take each object out of its detail level: the creature's meshes first, in
 /// order, then every object's. Every triangle goes to one of them. Also says
 /// how much of each object there is, and what else moves its skin.
@@ -75,10 +89,7 @@ pub fn split(asset: &Asset, meshes: Vec<MeshData>) -> (Vec<MeshData>, Value) {
     let (mut out, mut apart) = (vec![], vec![]);
     for (lod, m) in meshes.into_iter().enumerate() {
         let region = m.regions.as_ref().unwrap();
-        let whose: Vec<Option<usize>> = m.indices.chunks_exact(3).map(|t| {
-            let [a, b, c] = [0, 1, 2].map(|k| owner[region[t[k] as usize] as usize]);
-            if b == c { b } else { a }
-        }).collect();
+        let whose = face_owners(&m.indices, region, &owner);
         for (i, o) in objects.iter().enumerate() {
             let mine: Vec<bool> = whose.iter().map(|x| *x == Some(i)).collect();
             let count = mine.iter().filter(|x| **x).count();

@@ -461,6 +461,35 @@ pub struct Reading {
     pub doubt: Option<&'static str>,
 }
 
+/// A local depth actually sampled on the source skin, with the nearest
+/// point on the receiving skin. Unlike the pair-wide sheet-through estimate,
+/// this is a depth at these two specific barycentric locations.
+#[derive(Clone, Copy, Debug)]
+pub struct DepthSample {
+    pub source: Spot,
+    pub target: Spot,
+    pub depth: f64,
+    pub source_point: V3,
+    pub target_point: V3,
+    pub estimated: bool,
+}
+
+// A measured corner also belongs to other triangles of its own patch.
+// Carry that same witness to each such face (never another patch); consumers
+// still verify the actual posed barycentric point in case a rest seam split.
+fn emit_depth(record: &mut dyn FnMut(DepthSample), mesh: &Mesh, patch: &Patch, v: Option<u32>, sample: DepthSample) {
+    let Some(v)=v else { record(sample);return; };
+    let mut emitted=false;
+    for &face in &mesh.around[v as usize] {
+        if !patch.has(face) { continue; }
+        let Some(k)=(0..3).find(|&k|mesh.place[mesh.indices[3*face as usize+k] as usize]==v) else {continue};
+        let mut share=[0.;3];share[k]=1.;
+        record(DepthSample {source:Spot{face:face as usize,share},..sample});
+        emitted=true;
+    }
+    if !emitted { record(sample); }
+}
+
 /// The places of each part that are in the other, in one pose.
 pub struct Inside([Vec<(V3, Spot)>; 2]);
 
@@ -595,28 +624,35 @@ impl Pair {
     }
 
     /// Measure one pose. Less than `enough` is touching.
-    pub fn measure(&self, mesh: &Mesh, pose: &Posed, enough: f64) -> Reading { self.look(mesh, pose, enough, true, None) }
+    pub fn measure(&self, mesh: &Mesh, pose: &Posed, enough: f64) -> Reading { self.look(mesh, pose, enough, true, None, None) }
 
     /// The same, but parts that are clear of each other don't say how far.
-    pub fn measure_touch(&self, mesh: &Mesh, pose: &Posed, enough: f64) -> Reading { self.look(mesh, pose, enough, false, None) }
+    pub fn measure_touch(&self, mesh: &Mesh, pose: &Posed, enough: f64) -> Reading { self.look(mesh, pose, enough, false, None, None) }
+
+    /// The same surface sampling as touch, with opt-in local depth witnesses.
+    /// Rest/intent filtering is deliberately absent. A joined seat and a
+    /// sheet-through estimate remain separate measurements, not local depths.
+    pub fn measure_depths(&self, mesh: &Mesh, pose: &Posed, enough: f64, record: &mut dyn FnMut(DepthSample)) -> Reading {
+        self.look(mesh, pose, enough, false, None, Some(record))
+    }
 
     /// Precisely which points of this pair were already buried at rest.
     pub fn review_rest(&self, mesh: &Mesh, pose: &Posed, enough: f64) -> ReviewRest {
         let capture = std::cell::RefCell::new(ReviewRest::default());
-        self.look(mesh, pose, enough, false, Some(&Review { floor: None, rest: None, capture: Some(&capture), allowed: None }));
+        self.look(mesh, pose, enough, false, Some(&Review { floor: None, rest: None, capture: Some(&capture), allowed: None }), None);
         capture.into_inner()
     }
 
     /// Ordinary clip overlap: same contact geometry, but only newly buried
     /// skin, with per-point intention and qualifying rest-area support.
     pub fn measure_review(&self, mesh: &Mesh, pose: &Posed, enough: f64, floor: f64, rest: &ReviewRest, allowed: Option<&dyn Fn([Spot; 2]) -> Option<f64>>) -> Reading {
-        self.look(mesh, pose, enough, false, Some(&Review { floor: Some(floor), rest: Some(rest), capture: None, allowed }))
+        self.look(mesh, pose, enough, false, Some(&Review { floor: Some(floor), rest: Some(rest), capture: None, allowed }), None)
     }
 
-    fn look(&self, mesh: &Mesh, pose: &Posed, enough: f64, far: bool, review: Option<&Review<'_>>) -> Reading {
+    fn look(&self, mesh: &Mesh, pose: &Posed, enough: f64, far: bool, review: Option<&Review<'_>>, mut depths: Option<&mut dyn FnMut(DepthSample)>) -> Reading {
         let floor = review.and_then(|r| r.floor);
         if let Some(sides) = &self.shared {
-            let mut r = self.folded(mesh, pose, sides, enough, review);
+            let mut r = self.folded(mesh, pose, sides, enough, review, depths);
             if let Some(b) = self.b.as_ref().filter(|_| far && r.depth <= 0.0) { self.apart(mesh, &pose.p, (&pose.tree(&self.a), &pose.tree(b)), enough, &mut r); }
             return r;
         }
@@ -665,6 +701,10 @@ impl Pair {
                 } else { None };
                 if let (Some(floor), Some((_, weight)), Some(v)) = (floor, area, v) {
                     if h.t >= floor { covered += weight.get(&v).copied().unwrap_or(0.); }
+                }
+                if let Some(record) = depths.as_mut().filter(|_| h.t > 0.0) {
+                    emit_depth(&mut **record, mesh, from, v, DepthSample { source: spot(), target: mesh.on(to.faces[h.face] as usize, p, h.point),
+                        depth: h.t, source_point: q, target_point: h.point, estimated: w < 0.7 });
                 }
                 if worse(h.t, limit, best.depth, best.limit) {
                     // Out through the nearest skin.
@@ -741,6 +781,9 @@ impl Pair {
                     if limit.is_some_and(|n| h.t <= n + enough) { continue; }
                     limit
                 } else { None };
+                if let Some(record) = depths.as_mut() {
+                    record(DepthSample { source: here, target: there, depth: h.t, source_point: q, target_point: h.point, estimated: w < 0.7 });
+                }
                 if worse(h.t, limit, best.depth, best.limit) {
                     let way = scale(sub(h.point, q), 1.0 / h.t);
                     best = if side == 0 { Best { depth: h.t, spots: Some(spots), points: [q, h.point], out: way, wraps: w, limit } }
@@ -937,7 +980,7 @@ impl Pair {
     /// goes through. So this starts from those lines, leaves out the ones where a
     /// fold only meets what is next to it, and follows the buried skin from there.
     /// How deep it is, is how far back to the skin it went through.
-    fn folded(&self, mesh: &Mesh, pose: &Posed, sides: &[u8], enough: f64, review: Option<&Review<'_>>) -> Reading {
+    fn folded(&self, mesh: &Mesh, pose: &Posed, sides: &[u8], enough: f64, review: Option<&Review<'_>>, mut depths: Option<&mut dyn FnMut(DepthSample)>) -> Reading {
         let floor = review.and_then(|r| r.floor);
         let mut r = Reading { gap: None, depth: 0.0, crosses: false, spots: None, points: [[0.0; 3]; 2], out: [0.0; 3], inside: 0, affected_share: 0., touch_limit: None, within: None, seat: 0.0, fold: None, set: 0.0, doubt: None };
         if self.a.is_empty() || self.other().is_empty() { return r; }
@@ -1041,6 +1084,10 @@ impl Pair {
                 } else { None };
                 if let (Some(floor), Some((_, weight)), Some(v)) = (floor, area, v) {
                     if h.t >= floor { covered += weight.get(&v).copied().unwrap_or(0.); }
+                }
+                if let Some(record) = depths.as_mut().filter(|_| h.t > 0.0) {
+                    emit_depth(&mut **record, mesh, from, v, DepthSample { source: spot, target: mesh.on(h.face, p, h.point),
+                        depth: h.t, source_point: q, target_point: h.point, estimated: true });
                 }
                 if worse(h.t, limit, r.depth, r.touch_limit) {
                     r.touch_limit = limit;
@@ -1459,6 +1506,27 @@ mod tests {
     }
 
     #[test]
+    fn local_depth_samples_reconstruct_actual_source_and_target_points() {
+        let (p, t, own) = join(&[block([0.1, 0.7, 0.0], [0.2, 0.3, 0.2], 3),
+            block([0.0; 3], [1.0, 0.5, 1.0], 6)]);
+        let mesh = Mesh::new(p.clone(), t);
+        let pair = pair_of(&mesh, &|f| own[f] == 0, Some(&|f| own[f] == 1), false);
+        let pose = Posed::new(p.clone(), p.clone());
+        let plain = pair.measure_touch(&mesh, &pose, 1e-3);
+        let mut shown = Vec::new();
+        let reading = pair.measure_depths(&mesh, &pose, 1e-3, &mut |s| shown.push(s));
+        assert_eq!(plain.depth, reading.depth);
+        assert_eq!(plain.spots, reading.spots);
+        let peak = shown.iter().max_by(|a,b| a.depth.total_cmp(&b.depth)).unwrap();
+        assert!(near(peak.depth, 0.1) && !peak.estimated);
+        for s in shown {
+            let [a,b] = [s.source, s.target].map(|spot| mesh.at(&p,spot));
+            assert_ne!(own[s.source.face], own[s.target.face]);
+            assert!(near(len(sub(a,b)), s.depth), "{s:?}");
+        }
+    }
+
+    #[test]
     fn a_long_open_rim_sliding_into_a_solid_measures_the_sheet_not_its_thickness() {
         // At y=0.1 the solid reaches 0.4/0.6 past the sheet, but its rim
         // slides only 0.05 into the side. No sheet corner or quarter-grid
@@ -1488,6 +1556,12 @@ mod tests {
         let pair = pair_of(&mesh, &|f| own[f] == 0, Some(&|f| own[f] == 1), false);
         let pose = Posed::new(p.clone(), p.clone());
         let uncached = pair.measure(&mesh, &pose, 1e-3);
+        let mut samples = vec![];
+        let local = pair.measure_depths(&mesh, &pose, 1e-3, &mut |s| samples.push(s));
+        assert!(near(local.depth, 0.05), "{local:?}");
+        let peak = samples.iter().max_by(|a,b| a.depth.total_cmp(&b.depth)).unwrap();
+        assert!(near(peak.depth, 0.05) && own[peak.source.face] == 0 && own[peak.target.face] == 1);
+        assert!(near(mesh.at(&p,peak.source)[2], 0.15) && near(mesh.at(&p,peak.target)[2], 0.2));
         pose.cross_all(&mesh);
         let cached = pair.measure(&mesh, &pose, 1e-3);
         assert_eq!(cached.depth, uncached.depth);

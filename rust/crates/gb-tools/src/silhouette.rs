@@ -153,6 +153,20 @@ struct Mask {
     threshold: Option<u8>,
 }
 
+const MEASURE_EXAMPLE: &str = r#"{"image":"side.png","view":"side","mask":{"mode":"dark","threshold":128},"landmarks":{"a":[10,5],"b":[74,5],"c":[10,37]},"baseline":["a","b"],"ratios":{"body_depth":["a","c"]}}"#;
+
+/// Strict measurement input schema, separate from recipe fields.
+pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
+    if command != "reference measure" { return vec![]; }
+    vec![("", format!(r#"--spec MEASURE.json object (unknown keys refused).
+image: required PNG path relative to the spec file (absolute also works).
+view: required side/front/top; axes screen right/down: side [-Z,-Y], front [X,-Y], top [X,Z].
+flipX: optional bool default false; reverses the 32-strip profile left-to-right, not landmark coordinates.
+mask: optional {{mode,threshold?}}. mode alpha/dark/light. threshold integer 0..255 default 128: alpha >= threshold; dark/light use nontransparent pixels with luma < threshold / >= threshold. Luma is 0.2126 R + 0.7152 G + 0.0722 B, rounded to nearest byte. Default alpha when image has alpha and a pixel with alpha <128, otherwise dark. Alpha mode needs alpha channel. Mask must have foreground and background.
+landmarks: optional map nonempty name -> [x,y] pixel coordinate, origin top-left; each coordinate within image bounds including edges. baseline: optional [two landmark names] of nonzero distance; required with ratios. ratios: optional map nonempty name -> [two landmark names] of nonzero distance; each Euclidean pixel length divided by baselinePixels. Default maps empty.
+profile: 64 values, top/bottom envelope in 32 equal-width strips of foreground bounds, distances divided by silhouette width; empty strips [-1,-1]. No perspective correction or automatic landmark detection.
+Example: {}"#, MEASURE_EXAMPLE))]
+}
 fn distance(landmarks: &BTreeMap<String, Point>, pair: &[String; 2]) -> Result<f64> {
     let get = |n: &str| {
         landmarks
@@ -275,6 +289,20 @@ pub fn measure(spec: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn documented_measure_file_parses_with_actual_strict_schema() {
+        let spec: Spec=serde_json::from_str(MEASURE_EXAMPLE).unwrap();
+        assert_eq!(spec.view,"side");
+        assert_eq!(spec.mask.unwrap().threshold,Some(128));
+        assert_eq!(distance(&spec.landmarks,&spec.baseline.unwrap()).unwrap(),64.);
+        let mut bad: Value=serde_json::from_str(MEASURE_EXAMPLE).unwrap();
+        bad["mask"]["threshold"]=json!(256);
+        assert!(serde_json::from_value::<Spec>(bad).is_err());
+        assert!(file_help("reference measure")[0].1.len()<4000);
+        assert!(file_help("reference lock").is_empty());
+    }
+
 
     #[test]
     fn measure_checks_shared_pixel_budget_with_filename() {

@@ -309,6 +309,26 @@ pub(crate) fn orphaned_bindings(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec
     found
 }
 
+pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
+    if command != "rig resolve" { return vec![]; }
+    let mut sections=vec![("",String::from(r#"No sidecar unless editing. Initial rig resolve returns revision for this recipe and engine. --ops FILE is a JSON array of one or more edit objects; revision is passed separately with --revision SHA, not inside JSON. Or --limb UID --tip ID|TIP.json --revision SHA is one swapTip; tip file is same value as tip below. Preview returns candidate, anatomy/binding changes, diagnostics and applicability. --out writes only applicable candidate with matching current source revision.
+Each row has op:
+addPair: item limb declaration, mirror omitted or true (set true); optional index, defaults append.
+swapTip: uid limb UID, tip built-in id, full tip object, or null to remove.
+swapCore: body object {part,params}; optional spine stations and rigSpine bindings (axial core needs >=2 stations). Radial core removes spine and rig.spine. Optional mounts map directly core-mounted item UID to replacement mount object. No automatic remapping.
+Also joint operations insertJoint, branch, splitJoint, reparent, mirrorJoint, detachJoint, removeJoint: see help rig resolve joints.
+Ordinary recipe edits set, scale, add, remove, rename and sculpt operations are also accepted in the same array; their exact fields are in help apply (and help apply sculpt). All rows processed in order, preview refuses invalid bindings or motion; nothing written until validated.
+Example: [{"op":"swapTip","uid":"leg","tip":"foot"}]"#))];
+    sections.extend(crate::topology::file_help(command));
+    sections
+}
+#[cfg(test)]
+#[test]
+fn file_help_resolve_uses_exact_sections() {
+    let sections=file_help("rig resolve");
+    assert_eq!(sections.iter().map(|s|s.0).collect::<Vec<_>>(),vec!["","joints"]);
+    assert!(sections.iter().all(|s|s.1.chars().count()<4000));
+}
 pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Value> {
     ensure!(
         expected == revision(recipe)?,

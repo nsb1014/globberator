@@ -39,6 +39,7 @@ fn describe_field_is_exact_short_and_discoverable() {
         ("format", "format"),
         ("limbs[2].radii", "limbs.radii"),
         ("/limbs/0/radii", "limbs.radii"),
+        ("/limbs/0/segments/1/2", "limbs.segments"),
         ("/parts/0/params/shapes/2/rings", "parts.params.prims.shapes.loft.rings"),
         ("/parts/0/params/shapes/2/mesh/vertices", "parts.params.prims.shapes.mesh.mesh.vertices"),
         ("motion.clips.walk.rootMotion", "motion.clips.rootMotion"),
@@ -83,6 +84,10 @@ fn describe_field_is_exact_short_and_discoverable() {
     assert_eq!(f["found"].as_array().unwrap().len(),1);
     assert_eq!(f["found"][0]["run"],format!("globberator describe --field {leaf}"));
     assert_eq!(f["found"][0]["call"],json!({"tool":"describe","arguments":{"field":leaf}}));
+    let blend=run(&["describe","--field","parts.params.prims.shapes.blend"]);
+    assert!(blend.status.success(), "{}", String::from_utf8_lossy(&blend.stderr));
+    let blend:Value=serde_json::from_slice(&blend.stdout).unwrap();
+    assert!(blend["fact"].as_str().unwrap().contains("0 for intersect:true"), "{blend}");
     let structural=run(&["find","/limbs/2/radii","--json"]);
     assert!(structural.status.success(),"{}",String::from_utf8_lossy(&structural.stderr));
     let v:Value=serde_json::from_slice(&structural.stdout).unwrap();

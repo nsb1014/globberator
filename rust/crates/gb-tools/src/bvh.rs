@@ -280,3 +280,31 @@ pub fn observations(path:&Path,map:&Path,out:&Path)->Result<Value>{
     let (obs,report)=convert(&b,&m)?;
     capture::write_observations(path,map,out,obs,report)
 }
+
+const MAP_EXTRA_FIELDS: &[capture::FileField] = &[
+    ("positionChannels", "absolute (channel includes axis OFFSET) or relative (added to OFFSET); required if translated axis has nonzero OFFSET, else relative default."),
+    ("frames", "Inclusive zero-based [start,end]; at least two, default complete capture."),
+];
+const SOURCE_ID_FIELD: &[capture::FileField] = &[
+    ("joint", "Zero-based BVH joint/End Site ID from inspect."),
+];
+
+pub(crate) fn file_help() -> String {
+    capture::map_help(
+        "BVH joint-pivot observations from ordered translation/rotation channels (degrees); inspect numeric joint IDs with motion bvh-inspect. Not Euler retargeting. 32 MiB source cap, 512 nodes/depth 64/8M channel values.",
+        MAP_EXTRA_FIELDS,
+        SOURCE_ID_FIELD,
+    )
+}
+
+#[cfg(test)]
+mod file_help_tests {
+    use super::*;
+
+    #[test]
+    fn help_matches_mapping_parser() {
+        capture::assert_file_fields::<Map>(&[capture::MAP_FIELDS, MAP_EXTRA_FIELDS]);
+        capture::assert_file_fields::<Mapping>(&[capture::MAPPING_FIELDS, SOURCE_ID_FIELD]);
+        assert!(file_help().len() < 4000);
+    }
+}

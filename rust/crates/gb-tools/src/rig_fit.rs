@@ -31,6 +31,22 @@ struct View {
     note: Option<String>,
 }
 
+const FIT_EXAMPLE: &str = r#"{"mode":"pivot","views":[{"measurement":"side.json","baseline":["pelvis","head"],"targets":{"knee_L":"knee"}}]}"#;
+const MEASURE_EXAMPLE: &str = r#"{"image":"side.png","view":"side","landmarks":{"a":[20,50],"b":[220,50],"knee":[100,150]},"baseline":["a","b"]}"#;
+
+pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
+    if command != "rig fit" { return vec![]; }
+    vec![("", format!("--spec JSON object (strict keys):\nmode: required construct (move construction geometry with joint) or pivot (absolute rig.pivots). Construct requires no existing absolute pivots.\nmirror: Boolean default false; contribute reflected paired bone targets.\nassembled: Boolean default false; additionally measure fitted actual assembly, without changing candidate.\nviews: array of {{measurement,baseline,targets,note?}}. measurement path relative to spec; saved reference measure output (see fields below). baseline two exact nonroot bone names in same order as measurement baseline landmarks, sets translation/scale. targets nonempty map exact nonroot bone -> landmark name. note optional text.\nstudy: optional relative path to study spec, compare before/after.\nMeasurement file: image nonblank source string; size optional [width,height] decoded pixels for overlay; view front|side|top; flipX Boolean default false; landmarks map name -> [horizontal,vertical] pixels; baseline two landmark names with nonzero projected span. Extra reference-measure output fields accepted. Unseen axes retain layout, observations from views averaged.\nFit example: {FIT_EXAMPLE}\nMeasurement example: {MEASURE_EXAMPLE}"))]
+}
+#[cfg(test)]
+#[test]
+fn file_help_fit_examples_match_readers() {
+    let f:Fit=serde_json::from_str(FIT_EXAMPLE).unwrap();
+    assert_eq!(f.mode,"pivot"); assert_eq!(f.views.len(),1);
+    let m:Measurement=serde_json::from_str(MEASURE_EXAMPLE).unwrap();
+    assert_eq!(m.baseline,["a".to_string(),"b".to_string()]);
+    assert!(file_help("rig fit")[0].1.chars().count()<4000);
+}
 // Accept saved reference measure output, including its mask and profile.
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -285,6 +285,10 @@ impl Registry {
             };
             match found {
                 Some((key, count)) => { at = key; i += count; }
+                // A pointer to a number inside a plain value, such as /limbs/0/segments/1/2:
+                // the field that holds it is the one to look up.
+                None if pointer && words[i..].iter().all(Word::index) && self.facts.contains_key(&at)
+                    && !self.children.contains_key(schema) && depth == 0 => return Some(Written::Known(at)),
                 None => {
                     let tail = words[i..].iter().map(Word::key).collect::<Option<Vec<_>>>()?.join(".");
                     return Some(Written::Missing { at, tail });
@@ -639,6 +643,23 @@ mod tests {
         assert!(e.contains("ambiguous written path") && e.contains("a.items.one.radius") && e.contains("a.items.two.radius"),"{e}");
         assert!(r.describe("/a/items/0/1/height").is_err());
         assert!(r.describe("a.items.unknown").is_err());
+    }
+
+    #[test]
+    fn numeric_pointer_tails_resolve_the_containing_plain_field() {
+        let r=registry().unwrap();
+        for (path, field) in [
+            ("/limbs/0/segments/1/2", "limbs.segments"),
+            ("/limbs/2/radii/0", "limbs.radii"),
+            ("/motion/clips/walk/rootMotion/0/2", "motion.clips.rootMotion"),
+        ] {
+            assert_eq!(r.describe(path).unwrap(), r.describe(field).unwrap(), "{path}");
+        }
+        for path in ["limbs[0].segments[1][2]", "limbs.0.segments.1.2",
+            "/limbs/0/segments/1/length", "/motion/clips/walk/ops/0/1",
+            "/motion/clips/walk/scene/objects/rock/keys/0/1"] {
+            assert!(r.describe(path).is_err(), "{path}");
+        }
     }
 
     #[test]

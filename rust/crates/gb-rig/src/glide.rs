@@ -139,10 +139,10 @@ impl Host {
 pub struct Scene<'a> { pub bones: &'a mut Vec<BoneSpec>, pub prims: &'a [Prim], pub prim_region: &'a [u32], pub regions: &'a [String], pub voxel: f64, pub falloff: f64 }
 
 use gb_core::field_fact::{FieldFact,FieldGroup,keys};
-const GLIDES: &[FieldFact] = &[FieldFact::new("NAME","Named clay surface glide; adds carrier bone, requires supported axial motion and valid patch; not a direct translation.")];
+const GLIDES: &[FieldFact] = &[FieldFact::new("NAME","Named clay surface glide; adds carrier bone, requires supported axial motion and valid patch; not a direct translation. Incompatible with cages.")];
 const GLIDE_FIELDS: [FieldFact;8] = [
     FieldFact::new("bone","Required exact first bone of limb/part attached to body, not scene root; only one glide per bone."),
-    FieldFact::new("on","Clay region hosting root, default body; cannot move with gliding chain."),
+    FieldFact::new("on","Clay region hosting root, default body; cannot move with the gliding chain or an ancestor moved by a rig link."),
     FieldFact::with_example("along","Required direction and recipe-unit range along surface.",r#"{"way":[0,0,1],"range":[-0.1,0.1]}"#),
     FieldFact::new("across","Optional transverse direction/range; omitted across range zero."),
     FieldFact::new("blend","Positive recipe-unit skin blend distance, default 3*far; minimum 1.6*far (far is hypot of max absolute coordinate ranges)."),

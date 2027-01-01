@@ -364,3 +364,30 @@ pub fn observations(path:&Path,map:&Path,out:&Path)->Result<Value>{
     let (obs,report)=convert(&c,&m)?;
     capture::write_observations(path,map,out,obs,report)
 }
+
+const MAP_EXTRA_FIELDS: &[capture::FileField] = &[
+    ("frames", "Inclusive zero-based stored [start,end]; at least two, default all. Header frame labels are provenance only."),
+];
+const SOURCE_ID_FIELD: &[capture::FileField] = &[
+    ("marker", "Zero-based positional marker ID from inspect; nonposition/unknown point types refused."),
+];
+
+pub(crate) fn file_help() -> String {
+    capture::map_help(
+        "C3D integer16/float32 marker observations, Intel/IEEE little-endian only (64 MiB source limit, standard frames). No analog/event decoding or source root; inspect marker IDs with motion c3d-inspect. Missing packed/NaN points become null; residual is not confidence, valid=1.",
+        MAP_EXTRA_FIELDS,
+        SOURCE_ID_FIELD,
+    )
+}
+
+#[cfg(test)]
+mod file_help_tests {
+    use super::*;
+
+    #[test]
+    fn help_matches_mapping_parser() {
+        capture::assert_file_fields::<Map>(&[capture::MAP_FIELDS, MAP_EXTRA_FIELDS]);
+        capture::assert_file_fields::<Mapping>(&[capture::MAPPING_FIELDS, SOURCE_ID_FIELD]);
+        assert!(file_help().len() < 4000);
+    }
+}

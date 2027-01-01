@@ -363,6 +363,28 @@ fn iterate(body: &Body, pose: &mut Pose, chain: &[usize], target: V3, max: usize
 }
 
 /// Run a reach spec against a recipe.
+pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
+    if command != "rig reach" { return vec![]; }
+    vec![("", String::from(r#"--spec JSON object, angles and/or solve requests:
+angles: optional map exact hinge bone name -> signed angle degrees (including rest reference), "min" or "max". Applied first; clamps declared hinge limits.
+solves: optional array of objects below. Without solves, a single object with target acts as one solve. If both supplied, solves takes precedence.
+Each solve:
+chain: ordered array of at least two exact bone names; every next bone direct child. Alternative from and to: ancestor and descendant names; resolves actual chain.
+target: required finite [x,y,z] in assembled, grounded recipe units, or a bone name (its current posed pivot).
+pole: optional same point/name form, guides bend.
+solver: auto (default), twoLink, iterative. twoLink requires three joints, free root and free/hinge middle; auto chooses it when eligible, otherwise iterative.
+iterations: unsigned integer default 200, clamped 1..10000; iterative only.
+tolerance: recipe-unit endpoint distance default 0.00001, effective minimum 1e-12.
+No joint driven by multiple solves. Targets/poles cannot move with their own chain; cyclic dependency rejected. Declared authority and limits apply, undeclared rotation locked. Measures solved joint angles and residual without writing recipe.
+Example: {"angles":{"elbow":20},"solves":[{"from":"hip","to":"foot","target":[0.15,0.05,0.2],"pole":[0.3,0.1,0],"solver":"iterative"}]}"#))]
+}
+#[cfg(test)]
+#[test]
+fn file_help_reach_lists_read_solver_variants() {
+    let help=&file_help("rig reach")[0].1;
+    for key in ["angles","solves","chain","from","to","target","pole","solver","auto","twoLink","iterative","iterations","tolerance"] { assert!(help.contains(key)); }
+    assert!(help.chars().count()<4000);
+}
 pub fn reach(recipe: &Recipe, spec: &Value) -> Result<Value> {
     // The full assembly, so positions match rig resolve and the exported binds
     // (grounding and volume pivots come from the clay).

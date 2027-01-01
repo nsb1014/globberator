@@ -20,7 +20,7 @@ use gb_core::field_fact::{keys, FieldFact, FieldGroup};
 
 const FIELDS: [FieldFact; 17] = [
     FieldFact::with_example("by", "Required nonempty string array of pressing region/part names; an unsuffixed uid includes both sides. Those regions are excluded from the soft skin.", "[\"fin\"]"),
-    FieldFact::new("depth", "Required maximum compression, recipe units 1e-6..10; actual safe depth also depends on measured thickness."),
+    FieldFact::new("depth", "Required maximum compression, recipe units 1e-6..10; local limit is min(depth,0.4*smoothed thickness) times mask weight. Depth above 0.4 of the 90th percentile thickness at mask weight >0.3 is refused (soft.tooDeep)."),
     FieldFact::new("mask", "Optional spatial mask; default {region:body}. Must cover at least three core clay vertices outside the pressing regions."),
     FieldFact::new("frame", "Optional joint/station/socket anchor for local coordinates. Omitted means origin zero and world axes; pair reflects local X on right."),
     FieldFact::new("radius", "Fallback mask radius, recipe units 1e-6..10; default 2 voxels."),

@@ -91,3 +91,90 @@ pub(crate) fn write_observations(path:&Path,map:&Path,out:&Path,obs:Value,mut re
     report["observations"]=json!(out);
     Ok(report)
 }
+
+pub(crate) type FileField = (&'static str, &'static str);
+pub(crate) const MAP_FIELDS: &[FileField] = &[
+    ("source", "Coordinate convention object below; required."),
+    ("clip", "Existing target direct-rest clip name."),
+    ("length", "Target clip length seconds, (0,60]."),
+    ("rotations", "Distinct nonempty target bone names, ≤48 names; actual fitter ≤48 DOFs."),
+    ("rootTranslation", "Required boolean; select ≥1 rotation or true."),
+    ("landmarks", "Named mapping object, 1–32 entries; names nonempty."),
+    ("every", "Positive integer stride (default 1); final endpoint retained."),
+    ("retime", "Boolean default false; explicit time scaling if span differs (rounding tolerance ≤0.1 sample)."),
+    ("iterations", "Optional integer 1–40; fitter default 24."),
+    ("huberM", "Optional metre Huber cutoff 0.001–10; fitter default 0.04."),
+];
+pub(crate) const SOURCE_FIELDS: &[FileField] = &[
+    ("metersPerUnit", "Positive finite metres per source unit; GLB exactly 1; known C3D unit must match."),
+    ("up", "Signed source axis +X/-X/+Y/-Y/+Z/-Z."),
+    ("forward", "Signed axis distinct from up."),
+    ("handedness", "right or left; source right = up × forward (negate for left)."),
+    ("frame", "world (required GLB/C3D); BVH also rootRelative (subtract source root, forbids rootTranslation)."),
+    ("targetOriginM", "Finite vec3 added after conversion to +Y up/+Z forward recipeWorld metres; default [0,0,0]."),
+];
+pub(crate) const MAPPING_FIELDS: &[FileField] = &[
+    ("bone", "Nonempty target bone name; fitter requires resolved non-root bone."),
+    ("offsetM", "Target bone local offset in metres, vec3 within ±10000, default [0,0,0]."),
+];
+
+/// Compact sidecar facts, not a recipe field lookup.
+pub(crate) fn file_fields(out: &mut String, label: &str, fields: &[FileField]) {
+    use std::fmt::Write;
+    if !label.is_empty() {
+        writeln!(out, "{label}:").expect("String writing cannot fail");
+    }
+    for (key, fact) in fields {
+        writeln!(out, "  {key}: {fact}").expect("String writing cannot fail");
+    }
+}
+
+pub(crate) fn map_help(header: &str, extra: &[FileField], id: &[FileField]) -> String {
+    let mut out = format!("{header}\nStrict JSON map (128 KiB max); unknown keys rejected. Output is a new observation JSON (1 MB max), 2–128 samples; no overwrite.\n");
+    file_fields(&mut out, "Map", MAP_FIELDS);
+    file_fields(&mut out, "", extra);
+    file_fields(&mut out, "source", SOURCE_FIELDS);
+    file_fields(&mut out, "landmarks.<name>", MAPPING_FIELDS);
+    file_fields(&mut out, "", id);
+    out
+}
+
+pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
+    let facts = match command {
+        "motion fit" => return super::landmark_fit::file_help(),
+        "motion bvh-observations" => super::bvh::file_help(),
+        "motion c3d-observations" => super::c3d::file_help(),
+        "motion glb-observations" => super::glb_observations::file_help(),
+        _ => return vec![],
+    };
+    vec![("", facts)]
+}
+
+// Compare parser-generated strict field names with the published facts;
+// this detects missing, stale, duplicate, or misspelled help rows.
+#[cfg(test)]
+pub(crate) fn assert_file_fields<T: DeserializeOwned>(groups: &[&[FileField]]) {
+    let error = serde_json::from_value::<T>(json!({"__field_probe__": null}))
+        .err().expect("strict unknown-field rejection").to_string();
+    assert!(error.contains("unknown field `__field_probe__`"), "{error}");
+    let expected: BTreeSet<_> = error.split('`').skip(3).step_by(2).collect();
+    let count = groups.iter().map(|g| g.len()).sum::<usize>();
+    let actual: BTreeSet<_> = groups.iter().flat_map(|g| g.iter().map(|f| f.0)).collect();
+    assert_eq!(actual.len(), count, "duplicate field facts");
+    assert_eq!(actual, expected, "{error}");
+}
+
+#[cfg(test)]
+mod file_help_tests {
+    use super::*;
+
+    #[test]
+    fn source_help_matches_strict_parser() {
+        assert_file_fields::<Source>(&[SOURCE_FIELDS]);
+        let source: Source = serde_json::from_value(json!({
+            "metersPerUnit":0.01,"up":"+Y","forward":"+Z",
+            "handedness":"right","frame":"world"
+        })).unwrap();
+        assert_eq!((source.vector_converter("help example").unwrap())([100.,0.,0.]), [1.,0.,0.]);
+    }
+}

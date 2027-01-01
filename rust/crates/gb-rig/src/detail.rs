@@ -14,8 +14,8 @@ use serde_json::Value;
 
 use gb_core::field_fact::{keys as fact_keys, FieldFact, FieldGroup};
 const DETAIL_FIELDS: [FieldFact; 8] = [
-    FieldFact::new("on", "Clay region name or array; unsuffixed selects both sides. Exclusive with mask."),
-    FieldFact::with_example("voxel", "Required smaller cell size, 1e-6..10 recipe units. At most eight times finer than base (within 0.1% tolerance); actual refinement is a power of two.", r#"0.002"#),
+    FieldFact::new("on", "Clay region name or array; unsuffixed selects both sides. Region bounds follow sculpted clay; exclusive with mask, whose bounds stay fixed."),
+    FieldFact::with_example("voxel", "Required smaller cell size, 1e-6..10 recipe units. At most eight times finer than base (within 0.1% tolerance); base halves until the requested size is reached or smaller.", r#"0.002"#),
     FieldFact::new("mask", "Finite bounded sculpt mask, exclusive with on."),
     FieldFact::new("frame", "Mask-only local frame; see shared sculpt frame fields."),
     FieldFact::new("radius", "Mask-only radius fallback, default two base cells; 1e-6..10 recipe units."),

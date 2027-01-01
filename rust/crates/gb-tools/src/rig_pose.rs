@@ -27,6 +27,21 @@ struct Spec {
     lod: Option<usize>,
 }
 
+const POSE_EXAMPLE: &str = r#"{"poses":[{"name":"bend","rotations":{"knee_L":[30,0,0]},"mirror":true}],"individual":true,"views":["side","front"]}"#;
+
+pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
+    if command != "rig pose" { return vec![]; }
+    vec![("", format!("--spec JSON object (strict keys):\nposes: nonempty array of {{name,rotations,mirror?}}. Unique nonblank name; rotations nonempty map exact bone names -> [x,y,z] local Euler degrees about bind axes (matrix Ry*Rx*Rz). mirror Boolean default false; _L/_R partner gets [x,-y,-z]; give only one side.\nindividual: Boolean default false; also makes single-control rows if a pose has multiple controls. Rest row always included.\nviews: nonempty array side,front,rear,top,three_quarter; default [side,three_quarter]. Rows times views <=64 including rest.\nglb: optional path to matching native Globberator export (world-aligned bind, one primitive per sampled LOD); relative paths use working directory. Without glb, assembles recipe.\nlod: integer detail index, default 0; requires glb.\nPose test directly rotates joints, not an authored clip; no range projection or springs. Recipe path retains links and rest glides. Measures stretch/pinch, displacement, newly buried vertices, closed-mesh volume change.\nExample: {POSE_EXAMPLE}"))]
+}
+
+#[cfg(test)]
+#[test]
+fn file_help_pose_example_matches_parser() {
+    let spec: Spec=serde_json::from_str(POSE_EXAMPLE).unwrap();
+    assert_eq!(rows(&spec).unwrap().len(),2);
+    assert!(file_help("rig pose")[0].1.chars().count()<4000);
+    assert!(file_help("rig reach").is_empty());
+}
 fn default_views() -> Vec<String> {
     vec!["side".into(), "three_quarter".into()]
 }

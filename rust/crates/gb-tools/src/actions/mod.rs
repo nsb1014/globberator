@@ -223,7 +223,7 @@ fn wrap(text: &str, first: usize, at: usize, wide: usize) -> String {
 
 /// Every command, by what it is for.
 pub fn usage() -> String {
-    let mut out = String::from("usage: globberator <command> [args]\n\n  globberator find WORDS          the tool for a problem, such as find \"feet slide\"\n  globberator help COMMAND        what one command takes\n  globberator guide               a page on each task\n");
+    let mut out = String::from("usage: globberator <command> [args]\n\n  globberator find WORDS          the tool for a problem, such as find \"feet slide\"\n  globberator help COMMAND [SECTION]  what one command takes\n  globberator guide               a page on each task\n");
     for (kind, _, title) in Kind::ALL {
         out += &format!("\n{title}\n");
         for a in ACTIONS.iter().filter(|a| a.kind == kind) { out += &format!("  {}\n      {}\n", wrap(&a.synopsis(), 2, 8, 118), wrap(a.does, 6, 6, 118)); }
@@ -234,12 +234,55 @@ pub fn usage() -> String {
 /// Help for the words after `help`: one action, a command with several, or everything.
 pub fn help(words: &[&str]) -> Result<String> {
     if words.is_empty() { return Ok(usage()); }
-    if let Some((a, _)) = action(words) { return Ok(help_one(a)); }
+    if let Some((a, n)) = action(words) { return help_action(a, &words[n..], file_help(a.name)); }
     let all = of(words[0]);
     if all.is_empty() || words.len() > 1 { bail!("{}", unknown(words)); }
     let mut out = format!("globberator {} ACTION\n\n", words[0]);
     for a in &all { out += &format!("  {:<20} {}\n", a.name, a.does); }
     Ok(out + &format!("\nglobberator help {} says what one takes\n", all[0].name))
+}
+
+/// A parser can supply concise file fields and (if needed) additional sections.
+/// This is still the ordinary command help; no files are opened.
+fn file_help(command: &str) -> Vec<(&'static str, String)> {
+    // Parser-owned accessors, joined here rather than a second field schema.
+    type Reader = fn(&str) -> Vec<(&'static str, String)>;
+    let readers: &[Reader] = &[
+        crate::capture_observations::file_help,
+        crate::rig_pose::file_help,
+        crate::reach::file_help,
+        crate::rig_fit::file_help,
+        crate::optimize::file_help,
+        crate::resolve::file_help,
+        crate::study::file_help,
+        crate::silhouette::file_help,
+        crate::reference::file_help,
+        crate::ops::file_help,
+    ];
+    readers.iter().flat_map(|read| read(command)).collect()
+}
+
+fn help_action(a: &Action, tail: &[&str], sections: Vec<(&'static str, String)>) -> Result<String> {
+    if !tail.is_empty() {
+        if tail.len() == 1 {
+            if let Some((_, text)) = sections.iter().find(|s| !s.0.is_empty() && s.0 == tail[0]) {
+                return Ok(text.clone());
+            }
+        }
+        let topics = sections.iter().filter_map(|(name, _)| (!name.is_empty()).then_some(*name)).collect::<Vec<_>>();
+        if topics.is_empty() { bail!("no help section {:?} for {}. Try globberator help {}", tail.join(" "), a.name, a.name); }
+        bail!("no help section {:?} for {}. Sections: {}. Try globberator help {} {}", tail.join(" "), a.name, topics.join(", "), a.name, topics[0]);
+    }
+    let mut out = help_one(a);
+    if let Some((_, text)) = sections.iter().find(|s| s.0.is_empty()) {
+        out += "\n";
+        out += text.trim_end();
+        out.push('\n');
+    }
+    for (name, _) in sections.iter().filter(|s| !s.0.is_empty()) {
+        out += &format!("  globberator help {} {}\n", a.name, name);
+    }
+    Ok(out + &format!("\nMore: globberator guide {}\n", a.guide))
 }
 
 fn help_one(a: &Action) -> String {
@@ -267,7 +310,7 @@ fn help_one(a: &Action) -> String {
         if a.way_needs(w) != a.needs { also += &format!(". Needs {}", a.way_needs(w)); }
         out += &format!("  globberator {}\n      {}{also}\n", w.run, w.does);
     }
-    out + &format!("\nMore: globberator guide {}\n", a.guide)
+    out
 }
 
 /// What to say about a command or an action that isn't there.
@@ -677,6 +720,46 @@ mod tests {
         }
         assert!(help(&["motion"]).unwrap().contains("motion mend") && help(&["motion", "none"]).unwrap_err().to_string().contains("clear, mend"));
         assert!(help(&["moton"]).unwrap_err().to_string().contains("Perhaps motion"));
+    }
+
+    #[test]
+    fn help_sections_are_exact_and_never_hide_command_arguments() {
+        let (a, _) = action(&["motion", "fit"]).unwrap();
+        let sections = || vec![("", "Observation fields".to_owned()), ("points", "Point fields".to_owned())];
+        let root = help_action(a, &[], sections()).unwrap();
+        assert!(root.contains("--observations") && root.contains("Observation fields"));
+        assert!(root.contains("globberator help motion fit points") && root.contains("globberator guide"));
+        assert!(!root.contains("Point fields"));
+        assert_eq!(help_action(a, &["points"], sections()).unwrap(), "Point fields");
+        for wrong in [&["point"][..], &["points", "extra"][..]] {
+            let e = help_action(a, wrong, sections()).unwrap_err().to_string();
+            assert!(e.contains("Sections: points"), "{e}");
+        }
+        assert!(help(&["motion", "mend", "not-a-section"]).is_err());
+    }
+
+    #[test]
+    fn parser_file_sections_are_short_unique_and_reachable() {
+        for a in ACTIONS {
+            let sections = file_help(a.name);
+            if sections.is_empty() { continue; }
+            assert_eq!(sections.iter().filter(|s| s.0.is_empty()).count(), 1, "{}", a.name);
+            let mut names = BTreeSet::new();
+            let words: Vec<_> = a.name.split_whitespace().collect();
+            let root = help(&words).unwrap();
+            for (name, text) in sections {
+                assert!(names.insert(name) && !name.chars().any(char::is_whitespace), "{} {name}", a.name);
+                assert!(!text.trim().is_empty() && text.chars().count() <= 4000, "{} {name}: {} characters", a.name, text.chars().count());
+                if name.is_empty() {
+                    assert!(root.contains(text.trim_end()), "{}: missing root fields", a.name);
+                } else {
+                    assert!(root.contains(&format!("globberator help {} {name}", a.name)));
+                    let mut full = words.clone();
+                    full.push(name);
+                    assert_eq!(help(&full).unwrap(), text, "{} {name}", a.name);
+                }
+            }
+        }
     }
 
     #[test]

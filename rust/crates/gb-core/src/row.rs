@@ -19,8 +19,8 @@ use std::borrow::Cow;
 /// Fields of a part's `row`.
 use crate::field_fact::{keys as fact_keys, FieldFact, FieldGroup};
 const ROW_FIELDS: [FieldFact; 5] = [
-    FieldFact::with_example("count", "Whole number 1..200; generated pieces are UID_1, UID_2, etc.", r#"8"#),
-    FieldFact::new("to", "Object of edits at final piece or array of {t,...edits}; only existing numeric values may change. The base part is at t=0."),
+    FieldFact::with_example("count", "Whole number 1..200; generated pieces are UID_1, UID_2, etc. A part mounted on a row must name one actual piece, not the base row UID.", r#"8"#),
+    FieldFact::new("to", "Object of edits at final piece or array of {t,...edits}; only existing numeric values may change. Base at t=0; each number interpolates linearly between stops naming it."),
     FieldFact::new("vary", "Map/array matching existing numeric fields, amplitudes varied by deterministic seed; null or 0 leaves array member alone."),
     FieldFact::new("clump", "Group spacing: size and by."),
     FieldFact::new("seed", "Unsigned integer for deterministic variation; default 0."),
@@ -29,7 +29,7 @@ pub const ROW_KEYS: [&str; 5] = fact_keys(&ROW_FIELDS);
 const STOP_TIME: [FieldFact; 1] = [FieldFact::new("t", "Stop fraction strictly increasing above previous stop, from above 0 through 1; base is 0.")];
 const CLUMP_FIELDS: [FieldFact; 2] = [
     FieldFact::new("size", "Required integer pieces per group, at least 2."),
-    FieldFact::new("by", "Clumping strength 0..0.9; default 0.5."),
+    FieldFact::new("by", "Clumping strength 0..0.9; default 0.5. Moves each piece's interpolation fraction toward the group midpoint, affecting every field in to, not just placement."),
 ];
 const CLUMP_KEYS: [&str; 2] = fact_keys(&CLUMP_FIELDS);
 pub(crate) fn field_groups() -> Vec<FieldGroup> {

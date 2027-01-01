@@ -23,8 +23,8 @@ const FIELDS: [FieldFact; 7] = [
     FieldFact::new("frame", "Optional joint/station/socket anchor for local coordinates. Omitted means origin zero and world axes; pair reflects local X on right."),
     FieldFact::with_example("box", "Required opposite corners in cage frame, recipe units: [[x,y,z],[x,y,z]]; each axis span >=1e-6.", "[[-0.1,-0.1,0],[0.1,0.1,0.3]]"),
     FieldFact::with_example("grid", "Three integer control-point counts [nx,ny,nz], each 2..8; default [2,2,2].", "[2,2,3]"),
-    FieldFact::new("points", "Required nonempty ordered edits of selected lattice points. Each row needs by, scale or turn."),
-    FieldFact::new("falloff", "Recipe-unit fade outside the box, 0..10; default max(2*largest point displacement,2 voxels)."),
+    FieldFact::new("points", "Required nonempty ordered edits of selected lattice points; later rows start from earlier point positions. Each row needs by, scale or turn."),
+    FieldFact::new("falloff", "Recipe-unit fade outside the box, 0..10; default max(2*largest point displacement,2 voxels). A resulting fold or tear is refused (cage.folds)."),
     FieldFact::new("mask", "Optional shared spatial mask limiting the cage. Fallback radius 2 voxels; cage box bounds its effect."),
     FieldFact::new("pair", "Boolean default false; true resolves mirrored left/right cages."),
 ];

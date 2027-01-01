@@ -14,6 +14,26 @@ use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Ops handled here.
+pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
+    if command != "rig resolve" { return vec![]; }
+    vec![("joints",String::from(r#"Joint edit rows for rig resolve --ops:
+insertJoint: item required skeleton.joints declaration; optional adopt array of authored child ids moved to new parent preserving world rest.
+branch: from existing joint/bone, joints array of new skeleton.joints items; omitted parent follows prior item (first follows from). No adopt.
+splitJoint: joint authored id, id new unique id, fraction default 0.5 strictly between 0 and 1; insert between parent and joint, preserving world rest of surviving joints.
+reparent: joint authored id, parent authored id or generated bone, keep world (default) or local. No parent cycles.
+detachJoint: joint authored id, to generated parent default root, keep world(default)|local.
+mirrorJoint: joint authored id, value Boolean default true; mirror/unmirror tree root; layout rules apply.
+removeJoint: joint authored id, subtree Boolean default false; false moves children to its parent preserving world rest, true deletes entire subtree.
+All seven accept optional remap object, mapping old resolved bone names to new. replace:true allows replacing colliding reference entries; default false. Remaps actual recipe bindings, not guessed anatomy. Candidate may require repair if orphaned dependencies remain. Except intentional mirror and keep:local, surviving joints must keep world rest on both sides.
+Example [{"op":"reparent","joint":"antenna","parent":"head","keep":"world"}]"#))]
+}
+#[cfg(test)]
+#[test]
+fn file_help_topology_lists_actual_ops() {
+    let text=&file_help("rig resolve")[0].1;
+    assert!(OPS.iter().all(|op|text.contains(op)));
+    assert!(text.chars().count()<4000);
+}
 pub const OPS: [&str; 7] = ["insertJoint", "branch", "splitJoint", "reparent", "mirrorJoint", "detachJoint", "removeJoint"];
 
 fn joints(next: &Value) -> &Vec<Value> {

@@ -36,7 +36,7 @@ const COMMON: &[FieldFact] = &[
     FieldFact::new("id", "Unique op id string; default op plus zero-based row number."),
     FieldFact::new("start", "Start seconds, >=0 and <=end; default 0 (balance: earliest named swing). Plant/release use at."),
     FieldFact::new("end", "End seconds, >=start and <=clip length; default clip length (balance: latest named swing). Plant/release use at."),
-    FieldFact::new("ramp", "Nonnegative fade-in/out duration in seconds; default 0."),
+    FieldFact::new("ramp", "Nonnegative fade-in/out duration in seconds; default 0. A hold with weight <1-1e-9 or no positive full-strength interval is partial, unmeasured. Firm hold boundaries between keys also use the neighboring key on either side unless a rival hold occupies it."),
     FieldFact::new("weight", "Strength 0..1; default 1."),
     FieldFact::new("blend", "exclusive (default), add, or override. Overlapping bone writes need add or higher-priority override; hold/settle require exclusive."),
     FieldFact::new("priority", "Integer override priority; default 0."),
@@ -88,8 +88,8 @@ const SWING: &[FieldFact] = &[
     FieldFact::new("lift", "Fraction of deeper bend; default 0.5."),
 ];
 const CONTACT: &[FieldFact] = &[
-    FieldFact::new("limb", "Required exact leg support key; spineless needs declared heel/toe contacts. Plant/release alternate; these mark and validate contact, not solve it."),
-    FieldFact::new("at", "Required time seconds 0..clip length. Plant marks footdown, release footup; start/end replaced by at."),
+    FieldFact::new("limb", "Required exact leg support key; spineless needs declared heel/toe contacts. Plant/release alternate. Plant verifies the baked support: absolute height <1% of leg length and horizontal drift <=5% of leg length; violation or no sampled keys gives motion.typedContact. This is not a solver."),
+    FieldFact::new("at", "Required time seconds 0..clip length; replaces start/end. Plant lasts until release or clip end (may wrap a loop or cover a cycle). Only verified plant/release produce footdown/footup events; unmarked support is unknown."),
 ];
 const BALANCE: &[FieldFact] = &[
     FieldFact::with_example("swings", "Required nonempty list of swing op ids; all must name actual swing ops.", r#"["swing_L"]"#),
@@ -105,12 +105,12 @@ const ALONG: &[FieldFact] = &[
     FieldFact::new("cycles", "Cycles through path during op interval, default 0; nonzero requires repeat:true. Loop closure needs whole cycles and matching paths."),
 ];
 const HOLD: &[FieldFact] = &[
-    FieldFact::new("limb", "One exact limb key or unambiguous uid; solver moves its chain. Exclusive with bone."),
+    FieldFact::new("limb", "One exact limb key or unambiguous uid; solver moves its chain within joint limits without stretching. Exclusive with bone. Firm position is measured at saved keys, midpoints and firm boundaries; reached means error <=1% of limb length, otherwise missedHolds."),
     FieldFact::new("bone", "One bone name, optional bone: prefix; rigid carry with declared authority, not scene root or native glide/slide actuator. Exclusive with limb."),
-    FieldFact::new("to", "Required scene, scene:NAME, skin, skin:PART, bone:NAME, or unambiguous limb key (terminal). Cannot target descendant moved by held chain."),
-    FieldFact::with_example("at", "Default capture starting place. [x,y,z] or [[seconds,x,y,z],...] in rest-frame recipe units; increasing times within clip. Finite scene:NAME instead requires {face,point}. Smooth bounded interpolation, or linear with ease. Compatible full-weight full-loop paths without explicit ease join through matching endpoints (scene includes travel); looping sliding holds bake at least 65 keys.", "[[0,0,0,0],[1,0.1,0,0]]"),
-    FieldFact::new("point", "Optional rest-frame [x,y,z] grip point in recipe units; default terminal bone place, or sole for leg on skin/finite scene."),
-    FieldFact::new("turn", "Boolean or sole. true keeps target-relative orientation; default sole alignment for a leg on finite scene if no explicit point/turn, otherwise false. sole requires leg on finite scene."),
+    FieldFact::new("to", "Required scene (fixed place), scene:NAME (finite reference object, needs positive metresPerUnit), skin, skin:PART, bone:NAME, or unambiguous limb key (terminal). Cannot target descendant moved by held chain. Dependent holds run in order; cycles refused. Does not prevent clipping or close fingers."),
+    FieldFact::with_example("at", "Default captures starting grip place; bone/limb targets retain the starting offset, not snap to their origin. [x,y,z] or [[seconds,x,y,z],...] in grounded rest-frame recipe units after floor lift; increasing times within clip. Use pre-cage coordinates on skin/bone/limb; they follow cages, while scene stays fixed. Finite scene:NAME instead requires {face,point}. Smooth bounded interpolation, or linear with ease. Compatible full-weight full-loop paths without explicit ease join through matching endpoints (scene includes travel); looping sliding holds bake at least 65 keys.", "[[0,0,0,0],[1,0.1,0,0]]"),
+    FieldFact::new("point", "Optional grounded rest-frame [x,y,z] grip point in recipe units after floor lift, before cages; the point follows cages. Not a bone-local offset. Default terminal or carried bone place, or sole for leg on skin/finite scene."),
+    FieldFact::new("turn", "Boolean or sole. true preserves captured target-relative facing, not a new absolute direction; carried bone always preserves it. Default sole alignment for leg on finite scene if no explicit point/turn, otherwise false. sole requires leg on finite scene. reached is position-only; facingReached is advisory (<=0.01 rad, about 0.57 degrees), null if unmeasured."),
     FieldFact::new("gap", "Finite recipe-unit offset, default 0; skin/skin:PART only."),
 ];
 const SETTLE: &[FieldFact] = &[

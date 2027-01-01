@@ -905,7 +905,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
             coverage.push(json!({"clip": clip, "from": r(span.0), "to": r(span.1), "keysAndMiddles": times.len(), "closerLooks": added, "ranOut": cut}));
             if rigid_count > 0 { coverage.last_mut().unwrap()["rigidPairs"] = json!(rigid_count); }
         }
-        lods.push(json!({"lod": index, "name": l.name, "mesh": l.digest, "triangles": l.part.len(), "coverage": coverage}));
+        lods.push(json!({"lod": index, "name": l.name, "mesh": l.digest, "triangles": l.part.len(), "toleranceM": r(enough), "coverage": coverage}));
         if let Some(before) = like { compare(&shown, &l, &patches, &said, a, before, lods.last().unwrap(), &found, enough, &mut comparison)?; }
         drawn.push(l);
     }
@@ -929,7 +929,10 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
         // Nobody knows while something that is meant wasn't measured.
         "asMeant": if found.iter().any(|f| f.wrong.is_some()) { json!(false) } else if unmeasured.is_empty() { json!(true) } else { Value::Null },
         "pairs": found.iter().filter(|f| !scan || f.review.kind != ReviewKind::Estimate).map(|f| f.row.clone()).collect::<Vec<_>>(),
-        "note": "Read at the times counted under coverage. Nothing is known between them. The degrees under joints are for that joint alone, without its limits, and are where to look and not what to write."});
+        "note": "Only sampled times under coverage; no continuous clearance. toleranceM defaults to 0.001 of each LOD height (top-level: last measured LOD). depthM is inside distance, gapM excludes joined seats, byM is the intent violation, atRestM is existing overlap, setInM is mounting seat depth. asMeant:null means incomplete. Joint degrees are linear single-joint estimates ignoring limits; >45 degrees omitted."});
+    if j::arr(&report, "lods").iter().any(|l| j::arr(l, "coverage").iter().any(|c| c.get("rigidPairs").is_some())) {
+        report["rigidNote"] = json!("rigidSamples/rigidPairs: three agreeing real samples on constant relative rigid geometry; each depth agrees with the first within 0.00001 m. Not a separate measurement at every frame; named pairs use full sampling.");
+    }
     if !unmeasured.is_empty() { report["unmeasured"] = json!(unmeasured); }
     if shown.built.onto.is_none() { report["mounts"] = json!("The file doesn't say which parts were built onto each other, so parts that share no skin and overlap at rest are reported. Build it again with this version to leave out what is mounted there."); }
     if !folds.is_empty() {
@@ -950,6 +953,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
     if let Some(before) = like {
         for p in receipt_pairs(before).filter(|p| !levels.iter().any(|l| p["lod"] == *l)) { comparison.push(json!({"between": p["between"], "clip": p["clip"], "lod": p["lod"], "gone": "that detail level was not measured"})); }
         report["comparison"] = json!(comparison);
+        report["comparisonNote"] = json!("sameTime/changeM compares the old worst time; worstNow/worstChangeM compares each run's worst. Negative change is better. Changed intent/coverage makes readings incomparable as-is; samePlaces is stale if the mesh changed.");
     }
     if let Some(dir) = out {
         gb_core::file_access::create_dir_all(dir)?;

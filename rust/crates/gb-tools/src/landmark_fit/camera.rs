@@ -109,3 +109,28 @@ impl Camera {
         v
     }
 }
+
+pub(super) const CAMERA_FIELDS: &[super::FileField] = &[
+    ("projection", "perspective or orthographic."),
+    ("imageSize", "[width,height] integer pixels 1–32768."),
+    ("originM", "RecipeWorld vec3 metres, finite ±10000."),
+    ("right", "Unit right axis; orthonormal with down/forward tolerance 1e-5."),
+    ("down", "Unit down axis; right × down = forward."),
+    ("forward", "Unit depth axis."),
+    ("cx", "Principal centre x pixels, finite ±1e7."),
+    ("cy", "Principal centre y pixels, finite ±1e7."),
+    ("fx", "Perspective only, positive pixels ≤1e7 (required)."),
+    ("fy", "Perspective only, positive pixels ≤1e7 (required)."),
+    ("pxPerM", "Orthographic only, [x,y] positive pixels/metre ≤1e7 (required)."),
+    ("nearM", "Depth strictly greater than near; 1e-8–10000m, default 0.0001."),
+];
+
+#[cfg(test)]
+mod file_help_tests {
+    use super::*;
+
+    #[test]
+    fn help_matches_strict_parser() {
+        crate::capture_observations::assert_file_fields::<CameraSpec>(&[CAMERA_FIELDS]);
+    }
+}

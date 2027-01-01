@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use gb_core::field_fact::{keys as fact_keys, FieldFact, FieldGroup};
 const SECTION_FIELDS: [FieldFact; 5] = [
-    FieldFact::new("at", "Fractional joint number, -1 through terminal index. 0 first joint, 1 next joint; rows must strictly increase by more than 1e-6."),
+    FieldFact::new("at", "Fractional joint number, -1 through terminal index. 0 first joint, 1 next joint; negative extends opposite first segment. Rows must strictly increase by more than 1e-6."),
     FieldFact::new("front", "Positive extent toward section front in recipe units; absent uses interpolated circular radius."),
     FieldFact::new("back", "Positive extent toward section back in recipe units; absent uses interpolated circular radius."),
     FieldFact::new("out", "Positive extent away from body in section frame, recipe units; absent uses interpolated radius."),

@@ -9,12 +9,12 @@ use gb_core::field_fact::{FieldFact, FieldGroup};
 // These facts describe the strict serde structs below. The coverage test
 // compares them to the serialized types, so adding a field needs a fact.
 const SCENE: &[FieldFact] = &[
-    FieldFact::new("objects", "Required map of 1..32 finite reference objects; nonempty names up to 128 bytes. Not exported nodes."),
+    FieldFact::new("objects", "Required map of 1..32 finite reference objects; nonempty names up to 128 bytes. Direct timed clip with explicit positive length only; cannot copy, mirror, blend or retime a scene clip. Not exported nodes."),
     FieldFact::new("probes", "Optional array of at most 32 measurement probes; defaults empty."),
 ];
 const OBJECT: &[FieldFact] = &[
-    FieldFact::with_example("shape", "Required tagged box or cylinder; dimensions in metres, 0.00001..10000.", r#"{"type":"box","size":[1,0.1,1]}"#),
-    FieldFact::with_example("keys", "Required 1..128 object poses in strictly increasing seconds from 0 to clip length; for moving loop, last at length and same pose as first. Linear position, shortest quaternion rotation.", r#"[{"time":0,"position":[0,0,0]}]"#),
+    FieldFact::with_example("shape", "Required tagged box (centered) or cylinder (capped on local Y); dimensions in metres, 0.00001..10000.", r#"{"type":"box","size":[1,0.1,1]}"#),
+    FieldFact::with_example("keys", "Required 1..128 object poses in strictly increasing seconds from 0 to clip length; for a multi-key loop, last at length and same pose as first. Linear position, shortest quaternion rotation; final pose holds after last key.", r#"[{"time":0,"position":[0,0,0]}]"#),
 ];
 const SHAPE: &[FieldFact] = &[
     FieldFact::new("type", "Required box or cylinder."),
@@ -24,11 +24,11 @@ const SHAPE: &[FieldFact] = &[
 ];
 const KEYS: &[FieldFact] = &[
     FieldFact::new("time", "Required seconds 0..clip length; first key at 0, strictly increasing."),
-    FieldFact::new("position", "Required [x,y,z] metres, finite components with absolute value <=10000."),
-    FieldFact::new("rotation", "Optional Euler [x,y,z] degrees, default [0,0,0]; finite components with absolute value <=10000."),
+    FieldFact::new("position", "Required [x,y,z] world metres after grounding, +Y up and +Z forward; finite components with absolute value <=10000."),
+    FieldFact::new("rotation", "Optional Euler [x,y,z] degrees, applied Z then X then Y; default [0,0,0], finite components with absolute value <=10000."),
 ];
 const FACE: FieldFact = FieldFact::new("face", "Required box +x,-x,+y,-y,+z,-z or cylinder side,+y,-y.");
-const POINT: FieldFact = FieldFact::new("point", "Required [u,v]: box cyclic nonnormal axes in metres within half-size; cylinder cap [x,z] within radius, side [angle radians,height metres] with |angle|<=2π and |height|<=half-height.");
+const POINT: FieldFact = FieldFact::new("point", "Required fixed local point [u,v]: box ±x uses [y,z], ±y [z,x], ±z [x,y], in metres within half-size. Cylinder cap [x,z] within radius; side [angle radians,height metres] with |angle|<=2π and |height|<=half-height. Follows the object pose.");
 const ANCHOR: &[FieldFact] = &[FACE, POINT];
 const PROBE: &[FieldFact] = &[
     FieldFact::new("joint", "Required nonempty joint name to measure."),

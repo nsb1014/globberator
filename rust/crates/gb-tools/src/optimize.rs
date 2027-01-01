@@ -18,6 +18,20 @@ struct Spec {
     rounds: u32,
 }
 
+const SEARCH_EXAMPLE: &str = r#"{"variables":[{"path":"/limbs/0/rootOffset/1","min":-0.05,"max":0.05}],"objectives":[{"metric":"collision","name":"walk","weight":1,"max_error":0.01}],"rounds":2}"#;
+
+pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
+    if command != "optimize" { return vec![]; }
+    vec![("",format!("--spec JSON object (strict keys):\ndraft: Boolean default false; true uses study objectives only, without mesh assembly.\nvariables: 1..16 unique {{path,min,max}} objects. path JSON Pointer to existing numeric recipe control; finite min<max, initial inside. Anatomy references, clay.voxel/smoothing, motion.fps, version and final bone/samples/iterations fields fixed.\nobjectives: nonempty array {{metric,name?,target?,weight?,max_error?}}. target positive for ratio, zero (default) otherwise. weight default 1, >=0; zero requires max_error. max_error nonnegative optional hard absolute-error threshold, prohibited for advisory study. Hard violations rank before weighted absolute error.\nrounds: integer 1..12, default 3. Required anatomy checks always enforced on assembled candidates.\nMetrics and name: ratio — measured diagnostic ratio name; volume_loss — bone worst absolute volume loss; surface_fold — bone worst fold share; collision/ground — clip name, max depth divided by asset height (ground needs grounded clip); rest_fusion — largest fused reach/height, no name; anatomy — embedded recipe checks cost, no name; study — relative study JSON path; reference — relative LOCK.json#SOURCE, calibrated non-held-out source, 1 minus mask IoU. Only rest_fusion and anatomy omit name.\nExample: {SEARCH_EXAMPLE}"))]
+}
+#[cfg(test)]
+#[test]
+fn file_help_optimize_example_matches_parser() {
+    let input:Value=serde_json::from_str(SEARCH_EXAMPLE).unwrap();
+    let recipe=Recipe(json!({"limbs":[{"rootOffset":[0,0,0]}]}));
+    assert!(Spec::parse(&recipe,&input).is_ok());
+    assert!(file_help("optimize")[0].1.chars().count()<4000);
+}
 fn default_rounds() -> u32 {
     3
 }

@@ -40,11 +40,11 @@ use serde_json::Value;
 
 /// The keys an anchor object may carry.
 use gb_core::field_fact::{keys as fact_keys, FieldAlias, FieldFact, FieldGroup};
-pub const JOINT_FIELD: FieldFact = FieldFact::new("joint", "Authored joint ID or bone name; local axes of the resolved joint.");
+pub const JOINT_FIELD: FieldFact = FieldFact::new("joint", "Authored joint ID or bone name. Authored tree uses joint axes; trunk uses transported axes; other bones use world axes.");
 pub const STATION_FIELD: FieldFact = FieldFact::new("station", "Axial spine station name; transported local axes.");
-pub const SOCKET_FIELD: FieldFact = FieldFact::new("socket", "Resolved socket name; local socket axes.");
-const SURFACE_FIELD: FieldFact = FieldFact::new("surface", "Earlier resolved clay region UID or body; projects from another anchor. Requires from.");
-pub const AT_FIELD: FieldFact = FieldFact::new("at", "Finite local [x,y,z] offset in recipe units; default zero.");
+pub const SOCKET_FIELD: FieldFact = FieldFact::new("socket", "Resolved socket name; Z follows socket normal, Y follows joint up (projected world up where possible for a core socket).");
+const SURFACE_FIELD: FieldFact = FieldFact::new("surface", "Earlier resolved clay region UID or body; projects from another anchor onto the region and inherits its clay weights. Requires from; start nearer the surface if projection fails.");
+pub const AT_FIELD: FieldFact = FieldFact::new("at", "Finite local [x,y,z] offset in recipe units; default zero. Right copy mirrors local X.");
 pub const SIDE_FIELD: FieldFact = FieldFact::new("side", "L, R or center; omitted uses context side where applicable. Ambiguous unsided pairs are refused.");
 const FROM_FIELD: FieldFact = FieldFact::new("from", "Source anchor for surface projection; required for surface and refused otherwise.");
 const ANCHOR_FIELDS: [FieldFact; 7] = [JOINT_FIELD, STATION_FIELD, SOCKET_FIELD, SURFACE_FIELD, AT_FIELD, SIDE_FIELD, FROM_FIELD];

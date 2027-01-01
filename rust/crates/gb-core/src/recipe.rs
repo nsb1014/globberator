@@ -36,7 +36,7 @@ pub const ROOT_FIELDS: [RootFact; 26] = [
     RootFact::new("notes", "Optional annotation metadata; the root parser does not constrain its contents."),
     RootFact::new("clay", "Mesh construction settings in recipe units, including voxel resolution, smoothing and local detail."),
     RootFact::new("scale", "Optional conversion from recipe units to metres, by explicit factor or measured feature; absent uses one metre per unit."),
-    RootFact::new("spine", "Ordered stations defining the axial curve and cross sections. At least two stations for an axial body; omit for a body without a spine."),
+    RootFact::new("spine", "Ordered stations defining the axial curve and cross sections; at least two for an axial body. Consecutive centers must differ by >=1e-6 recipe units; turns over 150 degrees between chords are refused (spine.reversal). Omit for a spineless body."),
     RootFact::new("rig", "Authored rig settings and per-joint constraints, links, pivots, glides and export metadata."),
     RootFact::new("body", "Selected body generator and its parameters."),
     RootFact::new("limbs", "Array of limb chains; every limb needs a unique uid across limbs and parts."),
@@ -51,8 +51,8 @@ pub const ROOT_FIELDS: [RootFact; 26] = [
     RootFact::new("sculpt", "Ordered rest-geometry edits and protected regions."),
     RootFact::new("shapes", "Named morph shape definitions, authored independently of the rest asset."),
     RootFact::new("loose", "Named loose-skin regions for secondary deformation."),
-    RootFact::new("material", "Ordered named procedural material layers; baked color, roughness, AO and normal maps. Native recipes do not embed imported image textures."),
-    RootFact::new("cages", "Named deformation cages."),
+    RootFact::new("material", "Ordered named procedural material layers; baked game GLB color, roughness, AO and normal maps, distinct from plain clay preview. Native recipes do not embed imported image textures."),
+    RootFact::new("cages", "Named deformation cages, applied after other rest geometry; each samples pre-cage rest and their displacements add. Move skin, joint positions, contacts and morphs, not joint axes. Incompatible with rig.glides."),
     RootFact::new("pads", "Named deformable support pads."),
     RootFact::new("soft", "Named soft deformation regions and materials."),
     RootFact::new("physics", "Density and part mass properties for the physics export."),
@@ -70,9 +70,9 @@ use crate::field_fact::{keys as fact_keys, FieldAlias, FieldFact, FieldGroup};
 /// Shared structural field facts. The original public key arrays remain in
 /// parser order, derived from the same rows.
 pub const CONNECT_FIELDS: [FieldFact; 3] = [
-    FieldFact::with_example("mode", "Required for explicit connect: weld (shared mesh), overlap (separate touching meshes), clear (separate with gap). Omitted connect implies weld, or overlap for independent/separate surfaces.", r#""clear""#),
-    FieldFact::with_example("to", "Host/region UID or nonempty list of UIDs; absent uses the host. Cannot name the same instance.", r#""body""#),
-    FieldFact::with_example("gap", "Finite nonnegative minimum distance in recipe units; for clear only.", r#"0.01"#),
+    FieldFact::with_example("mode", "Required for explicit connect: weld (shared mesh; seam ratio 0.25..4 vs adjacent skin), overlap (within one voxel or inside/crossing target), clear (separate with gap). Omitted means weld, or overlap for independent/separate; implied failures advisory.", r#""clear""#),
+    FieldFact::with_example("to", "Limb, part, authored joint tree or body UID, or nonempty list. Absent uses host (including socket tree), paired uses same side, unpaired both. Cannot name itself.", r#""body""#),
+    FieldFact::with_example("gap", "Finite nonnegative minimum distance in recipe units; clear only, default one voxel. Crossing, inside or enclosing the target is no gap.", r#"0.01"#),
 ];
 pub const CONNECT_KEYS: [&str; 3] = fact_keys(&CONNECT_FIELDS);
 pub const STATION_FIELDS: [FieldFact; 13] = [
@@ -82,7 +82,7 @@ pub const STATION_FIELDS: [FieldFact; 13] = [
     FieldFact::new("z", "Finite fore-aft midpoint coordinate, recipe units; default 0; +Z forward."),
     FieldFact::new("w", "Positive half-width in recipe units; required unless lateral extents or contour supply both sides. Explicit side extents take precedence."),
     FieldFact::new("h", "Positive half-height in recipe units; required unless vertical extents or contour supply both sides. Explicit side extents take precedence."),
-    FieldFact::new("roll", "Degrees about the transported trunk tangent; default 0."),
+    FieldFact::new("roll", "Degrees about the transported trunk tangent; positive turns the left side up. Default 0."),
     FieldFact::new("left", "Positive left half-extent; absent uses contour reach or w."),
     FieldFact::new("right", "Positive right half-extent; absent uses contour reach or w."),
     FieldFact::new("dorsal", "Positive upward half-extent; absent uses contour reach or h."),
@@ -98,7 +98,7 @@ pub const CLAY_FIELDS: [FieldFact; 5] = [
     FieldFact::new("smoothing", "Number of mesh smoothing rounds; default 3. Build-time smoothing overrides recipe."),
     FieldFact::new("weightFalloff", "Skin weight blending band in recipe units; default 0.012."),
     FieldFact::new("detail", "Map of named finer-clay regions or finite masks; refinement occurs in powers of two below base cell size."),
-    FieldFact::with_example("joinFloor", "Map of exact resolved join-root bone names to distal fillet radius, finite nonnegative recipe units. Zero hard union. Default two base cells capped by root blend.", r#"{"fore_0_L":0.004}"#),
+    FieldFact::with_example("joinFloor", "Map of exact resolved join-root bone names to distal fillet radius, finite nonnegative recipe units; list both sides explicitly. Zero hard union. Default two base cells capped by root blend. Explicit radius stays fixed across preview resolutions.", r#"{"fore_0_L":0.004}"#),
 ];
 pub const SCALE_FIELDS: [FieldFact; 3] = [
     FieldFact::with_example("measure", "Landmark: withers (default, requires foreleg mounted on the spine), height (ground to maximum Y), or length (Z span). Used only without metersPerUnit.", r#""height""#),
@@ -132,7 +132,7 @@ pub const RADIAL_BODY_FIELDS: [FieldFact; 10] = [
     FieldFact::new("roll", "Shape frame roll in degrees; same convention as prims."),
 ];
 const BODY_VARIANTS: [FieldFact; 3] = [
-    FieldFact::new("spine_body", "Continuous trunk loft through the spine stations."),
+    FieldFact::new("spine_body", "Continuous trunk loft through the spine stations. Section fold ratio (curvature times reach toward bend) >=1 warns, >=1.5 is refused (spine.foldover)."),
     FieldFact::new("profile_body", "Trunk loft through a traced side profile and half-breadths."),
     FieldFact::new("radial_body", "Spineless core with radial sockets; shape the clay directly."),
 ];

@@ -29,7 +29,168 @@ pub const KINDS: &[&str] = &[
     "oscillate", "wave", "twist", "reach", "track", "grip", "compress", "extend", "follow", "swing",
     "plant", "release", "balance", "lock", "hold", "along", "settle",
 ];
-const COMMON: &[&str] = &["op", "id", "start", "end", "ramp", "weight", "blend", "priority", "after", "ease"];
+use gb_core::field_fact::{FieldFact, FieldGroup};
+
+const COMMON: &[FieldFact] = &[
+    FieldFact::new("op", "Required operation kind. Spineless: hold, plant, release only; all 17 kinds on axial rigs."),
+    FieldFact::new("id", "Unique op id string; default op plus zero-based row number."),
+    FieldFact::new("start", "Start seconds, >=0 and <=end; default 0 (balance: earliest named swing). Plant/release use at."),
+    FieldFact::new("end", "End seconds, >=start and <=clip length; default clip length (balance: latest named swing). Plant/release use at."),
+    FieldFact::new("ramp", "Nonnegative fade-in/out duration in seconds; default 0."),
+    FieldFact::new("weight", "Strength 0..1; default 1."),
+    FieldFact::new("blend", "exclusive (default), add, or override. Overlapping bone writes need add or higher-priority override; hold/settle require exclusive."),
+    FieldFact::new("priority", "Integer override priority; default 0."),
+    FieldFact::with_example("after", "One op id or array of ids; acyclic dependencies. Start must be at or after each named op's end.", r#"["first","second"]"#),
+    FieldFact::new("ease", "smooth (default) or linear; envelope and hold-path interpolation."),
+];
+const CHAIN: FieldFact = FieldFact::with_example("chain", "Required spine, bone:NAME, limb key/uid (uid may expand both sides), or ordered direct-child bone names. Scene root excluded.", r#"["tail","tail_1"]"#);
+const AXIS: FieldFact = FieldFact::new("axis", "Default automatic bend axis; x/pitch, y/yaw, z/roll, bend, side, twist, or a nonzero [x,y,z] vector normalized in rest axes.");
+const WAVE: &[FieldFact] = &[
+    CHAIN, AXIS,
+    FieldFact::new("amp", "Amplitude degrees; default 10."),
+    FieldFact::new("bias", "Offset degrees; default 0."),
+    FieldFact::new("cycles", "Cycles across op interval; default 1; exclusive with period. Noninteger cycles can warn at loop seam."),
+    FieldFact::new("period", "Positive seconds per cycle; exclusive with cycles."),
+    FieldFact::new("phase", "Phase offset in cycles; default 0."),
+    FieldFact::new("wavelength", "Positive chain lengths per wave cycle, default 1. Accepted but unused by oscillate (no lag)."),
+    FieldFact::new("growth", "End-to-root amplitude multiplier; default 1."),
+];
+const TWIST: &[FieldFact] = &[
+    CHAIN,
+    FieldFact::new("angle", "Total twist degrees; default 30."),
+    FieldFact::new("distribution", "even (default), root or tip weighting of total angle across chain."),
+];
+const REACH: &[FieldFact] = &[
+    FieldFact::new("limb", "Required exact limb key."),
+    FieldFact::with_example("target", "Required rest-frame position [x,y,z] in recipe units; measured residual if unreachable.", "[0.2,0.1,0]"),
+    FieldFact::new("iterations", "CCD iterations; numeric cast to usize, default 24."),
+];
+const TRACK: &[FieldFact] = &[
+    FieldFact::new("bone", "Required exact bone name, not scene root."),
+    FieldFact::new("target", "Required [x,y,z] rest-frame recipe-unit position; not bone head."),
+    FieldFact::new("aim", "Axis alias or normalized nonzero vector, as axis on wave; default longitudinal bone direction."),
+    FieldFact::new("maxDeg", "Maximum turn in degrees; default 75; larger requests are clamped and reported."),
+];
+const BEND: &[FieldFact] = &[
+    FieldFact::new("limb", "Required limb key or uid (both sides). Inner joints bend toward their applicable limits or straight pose."),
+    FieldFact::new("amount", "Fraction from rest bend toward target 0..1; default 1."),
+    FieldFact::new("unlimitedDeg", "Fallback bend degrees where no joint limit; default 40. Extend targets straight instead. Actual joint authority still applies."),
+];
+const FOLLOW: &[FieldFact] = &[
+    CHAIN,
+    FieldFact::new("source", "Required source op id; cannot follow itself or form dependency cycle."),
+    FieldFact::new("bone", "Optional exact source bone name; default first bone written by source op."),
+    FieldFact::new("delay", "Nonnegative seconds per successive bone; default 0.08 (first bone delayed once)."),
+    FieldFact::new("gain", "Nonnegative multiplier per successive bone; default 0.8 (powers of gain)."),
+];
+const SWING: &[FieldFact] = &[
+    FieldFact::new("limb", "Required exact limb key; start < end. Bend pulse toward greater bend, with plan footup/down events."),
+    FieldFact::new("lift", "Fraction of deeper bend; default 0.5."),
+];
+const CONTACT: &[FieldFact] = &[
+    FieldFact::new("limb", "Required exact leg support key; spineless needs declared heel/toe contacts. Plant/release alternate; these mark and validate contact, not solve it."),
+    FieldFact::new("at", "Required time seconds 0..clip length. Plant marks footdown, release footup; start/end replaced by at."),
+];
+const BALANCE: &[FieldFact] = &[
+    FieldFact::with_example("swings", "Required nonempty list of swing op ids; all must name actual swing ops.", r#"["swing_L"]"#),
+    FieldFact::new("amount", "Total lean degrees away from named swing side; default 6."),
+    FieldFact::new("chain", "As chain on wave, but default spine."),
+];
+const LOCK: &[FieldFact] = &[CHAIN];
+const ALONG: &[FieldFact] = &[
+    FieldFact::new("chain", "As chain on wave; at least two bones, noncoincident consecutive joints."),
+    FieldFact::with_example("path", "Static curve, at least two finite [x,y,z] recipe-unit points with distinct neighbors; exclusive with keys.", "[[0,0,0],[0.1,0,0.1]]"),
+    FieldFact::with_example("keys", "Nonempty time-keyed curves with strictly increasing times in seconds; each curve follows path rules. Exclusive with path.", "[[0,[[0,0,0],[0.1,0,0]]],[1,[[0,0,0],[0,0.1,0]]]]"),
+    FieldFact::new("repeat", "Boolean default false. Repeated curve must have distinct endpoints; repeat cost bounded to 100000 fine path pieces."),
+    FieldFact::new("cycles", "Cycles through path during op interval, default 0; nonzero requires repeat:true. Loop closure needs whole cycles and matching paths."),
+];
+const HOLD: &[FieldFact] = &[
+    FieldFact::new("limb", "One exact limb key or unambiguous uid; solver moves its chain. Exclusive with bone."),
+    FieldFact::new("bone", "One bone name, optional bone: prefix; rigid carry with declared authority, not scene root or native glide/slide actuator. Exclusive with limb."),
+    FieldFact::new("to", "Required scene, scene:NAME, skin, skin:PART, bone:NAME, or unambiguous limb key (terminal). Cannot target descendant moved by held chain."),
+    FieldFact::with_example("at", "Default capture starting place. [x,y,z] or [[seconds,x,y,z],...] in rest-frame recipe units; increasing times within clip. Finite scene:NAME instead requires {face,point}. Smooth bounded interpolation, or linear with ease. Compatible full-weight full-loop paths without explicit ease join through matching endpoints (scene includes travel); looping sliding holds bake at least 65 keys.", "[[0,0,0,0],[1,0.1,0,0]]"),
+    FieldFact::new("point", "Optional rest-frame [x,y,z] grip point in recipe units; default terminal bone place, or sole for leg on skin/finite scene."),
+    FieldFact::new("turn", "Boolean or sole. true keeps target-relative orientation; default sole alignment for a leg on finite scene if no explicit point/turn, otherwise false. sole requires leg on finite scene."),
+    FieldFact::new("gap", "Finite recipe-unit offset, default 0; skin/skin:PART only."),
+];
+const SETTLE: &[FieldFact] = &[
+    FieldFact::new("on", "Pad name or array of pad names; default all declared pads; pads required."),
+    FieldFact::new("press", "Fraction of pad depth, 0..1; default 0.5; exclusive blend only."),
+    FieldFact::new("tilt", "Boolean; default false. Allow body tilt while settling."),
+];
+const VARIANTS: &[FieldFact] = &[
+    FieldFact::new("oscillate", "Axial only; Same-phase authored sinusoidal rotations."),
+    FieldFact::new("wave", "Axial only; Authored sinusoidal rotations with chain phase lag."),
+    FieldFact::new("twist", "Axial only; Distribute total twist along chain."),
+    FieldFact::new("reach", "Axial only; Solve limb toward rest-frame point."),
+    FieldFact::new("track", "Axial only; Aim a named bone toward rest-frame point."),
+    FieldFact::new("grip", "Axial only; Bend inner joints toward upper limits."),
+    FieldFact::new("compress", "Axial only; Bend inner joints toward greater absolute limit."),
+    FieldFact::new("extend", "Axial only; Bend inner joints toward straight, within limits."),
+    FieldFact::new("follow", "Axial only; Delayed, scaled source-op rotation; spineless use authored bone track chain and delay instead."),
+    FieldFact::new("swing", "Axial only; Timed bend pulse, not automatic gait."),
+    FieldFact::new("plant", "Mark start of a measured support interval; axial or spineless."),
+    FieldFact::new("release", "Mark end of a measured support interval; axial or spineless."),
+    FieldFact::new("balance", "Axial only; Author lean tied to explicit swing ops."),
+    FieldFact::new("lock", "Axial only; Keep a chain free of secondary spring rotation."),
+    FieldFact::new("hold", "Keep grip/carry on target after other motion; axial or spineless."),
+    FieldFact::new("along", "Axial only; Fit a chain to authored static or time-keyed curves."),
+    FieldFact::new("settle", "Axial only; Rest body against declared pads."),
+];
+fn specific_fields(kind: &str) -> &'static [FieldFact] {
+    match kind {
+        "oscillate" | "wave" => WAVE, "twist" => TWIST,
+        "reach" => REACH, "track" => TRACK, "grip" | "compress" | "extend" => BEND,
+        "follow" => FOLLOW, "swing" => SWING, "plant" | "release" => CONTACT,
+        "balance" => BALANCE, "lock" => LOCK, "along" => ALONG, "hold" => HOLD, "settle" => SETTLE,
+        _ => &[],
+    }
+}
+
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    // The parser checks COMMON and specific_fields below, so accepted
+    // keys and lookup facts cannot drift into two independent tables.
+    let mut groups = vec![FieldGroup::new("motion.clips.ops", COMMON),
+        FieldGroup::new("motion.clips.ops", VARIANTS),
+        FieldGroup::new("motion.clips.ops.op", VARIANTS)];
+    for (kind, parent) in [
+        ("oscillate", "motion.clips.ops.oscillate"), ("wave", "motion.clips.ops.wave"),
+        ("twist", "motion.clips.ops.twist"), ("reach", "motion.clips.ops.reach"),
+        ("track", "motion.clips.ops.track"), ("grip", "motion.clips.ops.grip"),
+        ("compress", "motion.clips.ops.compress"), ("extend", "motion.clips.ops.extend"),
+        ("follow", "motion.clips.ops.follow"), ("swing", "motion.clips.ops.swing"),
+        ("plant", "motion.clips.ops.plant"), ("release", "motion.clips.ops.release"),
+        ("balance", "motion.clips.ops.balance"), ("lock", "motion.clips.ops.lock"),
+        ("hold", "motion.clips.ops.hold"), ("along", "motion.clips.ops.along"),
+        ("settle", "motion.clips.ops.settle"),
+    ] {
+        groups.push(FieldGroup::new(parent, specific_fields(kind)));
+        groups.push(FieldGroup::new(parent, COMMON));
+    }
+    groups.extend(crate::environment::field_groups());
+    groups
+}
+
+#[cfg(test)]
+mod field_tests {
+    use super::*;
+    #[test]
+    fn every_accepted_op_key_has_a_fact() {
+        assert_eq!(VARIANTS.iter().map(|f| f.key).collect::<Vec<_>>().as_slice(), KINDS);
+        let groups = field_groups();
+        for &kind in KINDS {
+            let parent = format!("motion.clips.ops.{kind}");
+            let fields: Vec<_> = groups.iter().filter(|g| g.parent == parent).flat_map(|g| g.fields).collect();
+            assert_eq!(fields.len(), specific_fields(kind).len() + COMMON.len());
+            let mut names = std::collections::BTreeSet::new();
+            for f in fields {
+                assert!(names.insert(f.key), "{kind}: duplicate {}", f.key);
+                assert!(!f.fact.is_empty());
+                if let Some(example) = f.example { serde_json::from_str::<Value>(example).unwrap(); }
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Blend {
@@ -558,24 +719,9 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
         let path = format!("motion.clips.{clip}.ops[{i}]");
         let kind = j::s(r, "op").with_context(|| format!("{path}.op: expected one of {}", KINDS.join(", ")))?;
         ensure!(KINDS.contains(&kind), "{path}.op: unknown op {kind:?}; ops: {}", KINDS.join(", "));
-        let allowed: &[&str] = match kind {
-            "oscillate" | "wave" => &["chain", "axis", "amp", "bias", "cycles", "period", "phase", "wavelength", "growth"],
-            "twist" => &["chain", "angle", "distribution"],
-            "reach" => &["limb", "target", "iterations"],
-            "track" => &["bone", "target", "aim", "maxDeg"],
-            "grip" | "compress" | "extend" => &["limb", "amount", "unlimitedDeg"],
-            "follow" => &["chain", "source", "bone", "delay", "gain"],
-            "swing" => &["limb", "lift"],
-            "plant" | "release" => &["limb", "at"],
-            "balance" => &["swings", "amount", "chain"],
-            "lock" => &["chain"],
-            "along" => &["chain", "path", "keys", "repeat", "cycles"],
-            "hold" => &["limb", "bone", "to", "at", "point", "turn", "gap"],
-            "settle" => &["on", "press", "tilt"],
-            _ => &[],
-        };
+        let allowed = specific_fields(kind);
         for k in r.as_object().with_context(|| format!("{path}: expected an object"))?.keys() {
-            ensure!(COMMON.contains(&k.as_str()) || allowed.contains(&k.as_str()), "{path}.{k}: unknown field for {kind}; fields: {}", COMMON.iter().chain(allowed).copied().collect::<Vec<_>>().join(", "));
+            ensure!(COMMON.iter().chain(allowed).any(|f| f.key == k.as_str()), "{path}.{k}: unknown field for {kind}; fields: {}", COMMON.iter().chain(allowed).map(|f| f.key).collect::<Vec<_>>().join(", "));
         }
         let full = if phase { 1. } else { length };
         let mut start = j::f(r, "start", 0.);

@@ -2,9 +2,20 @@
 //! Both pose and journey use the same piecewise-linear phase clock.
 use crate::{Channel, Clip, Track, Poser};
 use anyhow::{ensure, Context, Result};
-use gb_core::{Recipe, math::*};
+use gb_core::{Recipe, math::*, field_fact::{FieldFact, FieldGroup}};
 use gb_rig::Asset;
 use serde_json::{json, Value};
+
+const BLEND_FIELDS: [FieldFact; 4] = [
+    FieldFact::with_example("blend", "Required array of two distinct directly authored rest clip names; neither copy nor blend. Sources cannot have clip corrections or drift; only plant/release ops permitted. Bake rejects solved holds, glides, layers, settle pressure, secondary motion and unresolved IK; sources need matching loop and ground intent, compatible support event order and interval counts. Both use explicit rootMotion or both omit it. Traveling directions must match if both nonzero; interior blend weights require matching loop yaw winding.", r#"["first","second"]"#),
+    FieldFact::with_example("weight", "Required numeric fraction in [0,1]; interpolates first at 0, second at 1.", r#"0.5"#),
+    FieldFact::with_example("speed", "Positive multiplier 0.01..100, default 1. Blended duration = period / speed; period is weighted duration for stationary sources, or weighted stride / weighted travel speed when moving.", r#"1.2"#),
+    FieldFact::with_example("phasePairs", "Optional array of up to 256 [[phase in first,phase in second],...] strictly increasing in each component, both strictly between 0 and 1. Default empty. Endpoints [0,0],[1,1], matched support events and ground intervals are supplied automatically; combined clock must be monotonic. Pose and journey sampled with same aligned phase clock.", r#"[[0.4,0.6]]"#),
+];
+
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("motion.clips.blend", &BLEND_FIELDS)]
+}
 
 #[derive(Clone)]
 pub struct Blend {
@@ -19,8 +30,9 @@ impl Blend {
         let at = format!("motion.clips.{name}");
         let sources: [String; 2] = serde_json::from_value(spec["blend"].clone()).with_context(|| format!("{at}.blend: expected exactly two declared clip names"))?;
         ensure!(sources[0] != sources[1], "{at}.blend: choose two distinct clips");
+        let keys = BLEND_FIELDS.map(|f| f.key);
         for k in spec.as_object().context("expected clip object")?.keys() {
-            ensure!(matches!(k.as_str(), "blend" | "weight" | "speed" | "phasePairs"), "{at}.{k}: a blend takes only blend, weight, speed and phasePairs");
+            ensure!(keys.contains(&k.as_str()), "{at}.{k}: a blend takes only blend, weight, speed and phasePairs");
         }
         for source in &sources {
             let raw = &recipe.get("motion")["clips"][source];
@@ -214,5 +226,28 @@ impl Blend {
         if explicit {report["authoredRootMotion"]=json!(true);report["travel"]=json!(travel);report["travelTimes"]=json!(times);}
         let shapes=shapes.into_iter().enumerate().filter(|(_,s)|s.iter().any(|&x|x!=0.)).collect();
         Ok(Clip{name:name.into(),duration,times,tracks,report,shapes,glides:vec![],before:None,dents:vec![],pressed:vec![],skin_anchor_triangles:vec![],settle_pressure:vec![]})
+    }
+}
+
+#[cfg(test)]
+mod blend_field_fact_tests {
+    use super::*;
+
+    #[test]
+    fn documented_blend_values_are_accepted_by_reader() {
+        let recipe = Recipe(json!({"motion":{"clips":{"first":{"tracks":{}},"second":{"tracks":{}}}}}));
+        let mut spec = json!({"blend":["first","second"],"weight":0.5});
+        for f in BLEND_FIELDS {
+            spec[f.key] = serde_json::from_str::<Value>(f.example.unwrap()).unwrap();
+        }
+        assert!(Blend::read(&recipe, "test", &spec).is_ok());
+        spec["speed"] = json!(-1);
+        assert!(Blend::read(&recipe, "test", &spec).is_err());
+        spec["speed"] = json!(1);
+        spec["phasePairs"] = json!([[0.4,0.6],[0.6,0.4]]);
+        assert!(Blend::read(&recipe, "test", &spec).is_err());
+        spec["phasePairs"] = json!([]);
+        spec["extra"] = json!(true);
+        assert!(Blend::read(&recipe, "test", &spec).is_err());
     }
 }

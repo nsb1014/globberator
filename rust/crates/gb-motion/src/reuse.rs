@@ -3,14 +3,25 @@ use crate::{Channel, Clip, Track};
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::json as j;
 use gb_core::math::*;
-use gb_core::Recipe;
+use gb_core::{Recipe, field_fact::{FieldFact, FieldGroup}};
 use gb_rig::Asset;
 use serde_json::{json, Value};
 
 /// Bone samples a copy may take, like any other clip.
 const SAMPLES: f64 = 8_000_000.;
 
-const KEYS: [&str; 6] = ["copy", "mirror", "speed", "length", "timing", "loop"];
+const COPY_FIELDS: [FieldFact; 6] = [
+    FieldFact::with_example("copy", "Required string naming a declared source clip. Copies can refer to other copies, never cycles. Uses baked poses, shapes and root travel; does not re-solve world-space source holds.", r#""source""#),
+    FieldFact::with_example("mirror", "Boolean, default false. Mirror pose and journey across x=0, remapping paired bones and shapes; warns for missing, ambiguous or uneven partners. Missing explicitly paired motion is omitted. Source unchanged.", r#"true"#),
+    FieldFact::with_example("speed", "Finite signed multiplier; absolute value 0.01..100, default 1. Negative plays backward; duration source duration / abs(speed). Exclusive with length and timing.", r#"-0.5"#),
+    FieldFact::with_example("length", "Finite positive seconds; retimes source uniformly to this duration. Exclusive with speed and timing.", r#"2"#),
+    FieldFact::with_example("timing", "Two or more [destination seconds,source seconds] rows. Both finite. First destination time is 0, others strictly increase with gap >= max(1e-4 s,4*f32 epsilon*duration). Last destination time sets duration. Source time may increase, decrease or hold; shape-preserving cubic interpolation. One-shot source times limited to [0,source duration] (1e-6 tolerance); looping source may cross multiples of its duration. Baked sample count <=8 million and f32 times remain distinct.", r#"[[0,0],[1,0.4],[2,0.4]]"#),
+    FieldFact::with_example("loop", "Optional Boolean. True allowed only when mapped first/last source times coincide (1e-6 s tolerance), or for looped source differ by a whole number of source periods. Default true only when looped source timing closes; false makes a one-shot.", r#"false"#),
+];
+
+pub(crate) fn field_groups() -> Vec<FieldGroup> {
+    vec![FieldGroup::new("motion.clips.copy", &COPY_FIELDS)]
+}
 
 /// Which of the source's moments each moment of the copy shows.
 enum Pace {
@@ -43,8 +54,9 @@ impl Copy {
     pub fn read(name: &str, spec: &Value) -> Result<Copy> {
         let at = format!("motion.clips.{name}");
         let of = source(spec).with_context(|| format!("{at}.copy: expected the name of a clip"))?.to_owned();
-        if let Some(k) = spec.as_object().unwrap().keys().find(|k| !KEYS.contains(&k.as_str())) {
-            bail!("{at}.{k}: a copy takes only {}. To change the motion itself, edit {of}, or author a clip of its own", KEYS.join(", "));
+        let keys = COPY_FIELDS.map(|f| f.key);
+        if let Some(k) = spec.as_object().unwrap().keys().find(|k| !keys.contains(&k.as_str())) {
+            bail!("{at}.{k}: a copy takes only {}. To change the motion itself, edit {of}, or author a clip of its own", keys.join(", "));
         }
         let flag = |k: &str| match spec.get(k) { None => Ok(None), Some(v) => v.as_bool().map(Some).with_context(|| format!("{at}.{k}: expected true or false")) };
         let number = |k: &str| spec[k].as_f64().filter(|x| x.is_finite()).with_context(|| format!("{at}.{k}: expected a number"));
@@ -686,5 +698,24 @@ mod clock_tests {
         assert!(source_clock(0.2, &[0., 0.2, 0.2]).is_err());
         assert!(source_clock(0.2, &[-0.0001, 0.2]).is_err());
         assert!(source_clock(0.2, &[0., f32::NAN, 0.2]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod copy_field_fact_tests {
+    use super::*;
+
+    #[test]
+    fn documented_copy_values_are_accepted_by_reader() {
+        for f in COPY_FIELDS {
+            let mut spec = json!({"copy":"source"});
+            spec[f.key] = serde_json::from_str::<Value>(f.example.unwrap()).unwrap();
+            let parsed = Copy::read("test", &spec).unwrap();
+            assert!(parsed.duration(1.) > 0.);
+        }
+        assert!(Copy::read("test", &json!({"copy":"source","extra":true})).is_err());
+        assert!(Copy::read("test", &json!({"copy":"source","speed":0})).is_err());
+        assert!(Copy::read("test", &json!({"copy":"source","speed":2,"length":1})).is_err());
+        assert!(Copy::read("test", &json!({"copy":"source","timing":[[0,0],[0.00001,1]]})).is_err());
     }
 }

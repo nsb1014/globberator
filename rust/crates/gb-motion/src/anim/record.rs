@@ -736,3 +736,24 @@ fn check_typed_contacts(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+mod root_clip_field_fact_tests {
+    use super::*;
+
+    #[test]
+    fn root_motion_and_ground_examples_match_authored_parser() {
+        let spec = json!({"from":"rest","rootMotion":[[0,0,0,0,0],[1,0,0,0.2,0]],"length":1,"loop":true,"ground":[[0,0.3],[0.7,1]]});
+        let p = root_path("test", &spec).unwrap().unwrap();
+        assert_eq!(underlay(&spec,"test").unwrap(), "rest");
+        assert_eq!(p.last().unwrap()[0], 1.);
+        assert_eq!(read_ground("test",&spec,1.).unwrap(), Ground::During(vec![[0.,0.3],[0.7,1.]]));
+        assert!(sample_root_path(&p, 1., 30, true, "test").is_ok());
+        assert!(root_path("test",&json!({"rootMotion":[[0,0,0,0,0],[1,0,0.1,0,0]],"loop":true})).is_err());
+        assert!(root_path("test",&json!({"rootMotion":[[0,0,0,0,0],[1,0,0,0,90]],"loop":true})).is_err());
+        assert!(root_path("test",&json!({"rootMotion":[[0,0,0,0,0],[0,0,0,0,0]]})).is_err());
+        assert!(read_ground("test",&json!({"ground":[[0,0.4],[0.4,1]]}),1.).is_err());
+        assert_eq!(read_ground("test",&json!({}),1.).unwrap(), Ground::Unsaid);
+        assert_eq!(read_ground("test",&json!({"ops":[{"op":"plant"}]}),1.).unwrap(), Ground::Always);
+    }
+}

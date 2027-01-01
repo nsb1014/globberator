@@ -121,6 +121,10 @@ pub(super) fn rows(query: &str, most: usize, kind: Option<&str>, reads: Option<&
     out
 }
 
+fn field_route(path: &str) -> Value {
+    json!({"run":format!("globberator describe --field {path}"),"call":{"tool":"describe","arguments":{"field":path}}})
+}
+
 fn tell(row: &Row) -> Value {
     match row {
         Row::Use(a, w) => {
@@ -136,7 +140,10 @@ fn tell(row: &Row) -> Value {
             let mut v = json!({"page": page, "goal": goal, "kind": page_kind(field), "run": format!("globberator guide {page}"), "guide": page, "writes": "nothing", "time": "instant", "call": {"tool": "guide", "arguments": {"topic": page}}});
             // The Blender handoff uses Python/Blender and the compiled engine.
             if *page == "blender" { v["alsoRun"] = json!("python3 blender_tools.py handoff RECIPE --out DIR"); v["cliOnly"] = json!("the handoff is a Python/Blender action in a checkout, not a globberator command"); v["needs"] = json!("Blender and a compiled globberator executable"); }
-            if !field.is_empty() { v["recipeField"] = json!(field); }
+            if !field.is_empty() {
+                v["recipeField"] = json!(field);
+                if crate::fields::known(field).unwrap_or(false) { v["fieldLookup"] = field_route(field); }
+            }
             v
         }
     }
@@ -149,7 +156,17 @@ pub fn find(query: &str, most: usize, kind: Option<&str>, reads: Option<&str>) -
     if !(1..=50).contains(&most) { bail!("--most is 1 to 50, got {most}"); }
     if query.trim().is_empty() {
         let groups: Vec<Value> = Kind::ALL.iter().filter(|k| kind.is_none_or(|x| x == k.1)).map(|(k, name, title)| json!({"kind": name, "for": title, "actions": ACTIONS.iter().filter(|a| a.kind == *k && takes(a.reads, reads)).map(|a| a.name).collect::<Vec<_>>()})).filter(|g| !g["actions"].as_array().unwrap().is_empty()).collect();
-        return Ok(json!({"index": groups, "next": "Say what you want or what looks wrong: find \"feet slide\". help COMMAND says what one takes, and guide lists a page for each task, with what a recipe can hold."}));
+        return Ok(json!({"index": groups, "next": "Say what you want or what looks wrong: find \"feet slide\". help COMMAND says what one takes; describe --field PATH gives exact field facts; guide lists task pages."}));
+    }
+    // An exact schema path is not a fuzzy search. Keep ordinary word searches
+    // (including "motion") and the remaining task guides unchanged.
+    let path=query.trim();
+    if path.contains('.') && kind.is_none_or(|k|k=="look") && reads.is_none_or(|r|r=="recipe") && crate::fields::known(path)? {
+        let mut hit=field_route(path);
+        hit["action"]=json!("describe"); hit["recipeField"]=json!(path);
+        hit["goal"]=json!("Look up one exact recipe field"); hit["kind"]=json!("look");
+        hit["gives"]=json!("what it takes, units, defaults and limits"); hit["writes"]=json!("nothing"); hit["time"]=json!("instant");
+        return Ok(json!({"query":query,"found":[hit],"next":"Run the exact field lookup."}));
     }
     let found = rows(query, most, kind, reads);
     let next = if found.is_empty() { "Nothing fits those words. Name the part of the body or what looks wrong, or run find alone for the index." } else { "help ACTION says all that one takes." };
@@ -170,12 +187,13 @@ pub fn find_text(v: &Value) -> String {
         let what = if r["recipeField"].is_string() { format!("a recipe's {}", s(&r["recipeField"])) } else if r["page"].is_string() { "a guide page".into() } else { format!("{}, {}", s(&r["kind"]), s(&r["time"])) };
         out += &format!("{}. {} ({what})\n   {}\n", i + 1, s(&r["goal"]), s(&r["run"]));
         if r["alsoRun"].is_string() { out += &format!("   {}\n", s(&r["alsoRun"])); }
+        if r["fieldLookup"]["run"].is_string() { out += &format!("   Field: {}\n", s(&r["fieldLookup"]["run"])); }
         for (k, say) in [("needs", "Needs"), ("cliOnly", "Only in the command line:")] { if r[k].is_string() { out += &format!("   {say} {}\n", wrap(&s(&r[k]), 11, 3, 110)); } }
         if r["action"].is_string() {
             out += &format!("   Gives {}\n", wrap(&s(&r["gives"]), 9, 3, 110));
             if let Some(w) = WRITES.iter().find(|w| r["writes"] == w.name()) { out += &format!("   It {}\n", w.says()); }
             for (k, say) in [("limits", "Limits:")] { if r[k].is_string() { out += &format!("   {say} {}\n", wrap(&s(&r[k]), 11, 3, 110)); } }
-            out += &format!("   More: globberator guide {}\n", s(&r["guide"]));
+            if r["guide"].is_string() { out += &format!("   More: globberator guide {}\n", s(&r["guide"])); }
         }
     }
     out + &format!("\n{}\n", s(&v["next"]))

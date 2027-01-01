@@ -324,7 +324,18 @@ pub fn accept(argv: &[String]) -> Result<()> {
     let (action, taken) = command_action(argv[0].as_str(), &a)?;
     known_args(action, &a)?;
     typed_args(action, taken, &a)?;
+    field_mode(action, &a)?;
     needs(action, taken, &a)
+}
+
+/// Field lookup is a standalone choice, including on the MCP route before
+/// explicitly supplied paths are checked.
+fn field_mode(action: &Action, a: &Args) -> Result<()> {
+    if action.name == "describe" && a.get("field").is_some()
+        && !(a.pos.is_empty() && a.kv.len()==1 && a.all("field").len()==1 && a.flags.is_empty()) {
+        bail!("describe --field PATH on its own; do not combine it with a recipe or another describe option");
+    }
+    Ok(())
 }
 
 fn command_action(cmd: &str, a: &Args) -> Result<(&'static Action, usize)> {
@@ -512,6 +523,7 @@ pub fn to_argv(tool: &str, args: &Value) -> Result<Vec<String>> {
     // What will be read back is what was asked, whatever the values hold.
     let read = Args::parse(&argv[1..]);
     if read.flags != flags || read.kv.keys().any(|k| a.args().any(|x| x.name == k && !x.cli_only.is_empty()) || !given.contains_key(&under(k))) { bail!("{}: these arguments can't be told apart from options", a.name); }
+    field_mode(a, &read)?;
     Ok(argv)
 }
 

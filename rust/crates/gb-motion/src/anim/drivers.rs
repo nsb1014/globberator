@@ -4,9 +4,25 @@
 use super::bone_tracks::{BoneTrack, Ways};
 use super::rig::AnimRig;
 use anyhow::{bail, ensure, Context, Result};
+use gb_core::field_fact::FieldFact;
 use gb_core::math::*;
 use serde_json::{json, Map, Value};
 
+pub(super) const DRIVER_FIELDS: &[FieldFact] = &[
+    FieldFact::new("pair", "Boolean; default false. True resolves _L/_R copies; an unsuffixed driver track moves both, a suffixed one moves just that side. Rotation mirrors Y/Z signs, translation mirrors X."),
+    FieldFact::new("moves", "Required nonempty map of bone:NAME.CHANNEL, row:UID.CHANNEL, pose:LIMB or shape:NAME to moves. Key clocks are driver values 0..1; time-curve easing belongs to the driver track, not a move interpolation field."),
+    FieldFact::new("note", "Optional annotation, unused by the driver reader; no value type enforced."),
+];
+pub(super) const ROW_FIELDS: &[FieldFact] = &[
+    FieldFact::new("first", "Required nonempty numeric key rows for UID_1; driver values strictly increase in 0..1, all rows the same width as last and as accepted by the channel. Each emitted move starts from zero displacement."),
+    FieldFact::new("last", "Required nonempty numeric key rows for the last consecutive UID_n; same width and value rules as first. Key values may differ from first; the union is used for interpolation."),
+];
+pub(super) const POSE_FIELDS: &[FieldFact] = &[
+    FieldFact::with_example("aim", "Required nonzero direction [out,up,forward], normalized in rest axes; out mirrors by limb side.", "[0,1,0]"),
+    FieldFact::new("face", "Optional nonzero direction [out,up,forward] for the segment's rest top (front if upright); cannot point along aim. Null/omitted means no extra twist."),
+    FieldFact::new("from", "Driver value where segment blend begins, default 0; 0 <= from < to <= 1."),
+    FieldFact::new("to", "Driver value where segment blend completes, default 1; 0 <= from < to <= 1."),
+];
 
 /// The bone tracks that `driver:NAME` stands for. `NAME` of a paired driver
 /// moves both sides, and `NAME_L` or `NAME_R` moves one.
@@ -24,7 +40,7 @@ pub(super) fn compile(rig: &AnimRig, parents: &[Option<usize>], ways: &Ways, nam
     ensure!(!curve.is_empty() && curve.windows(2).all(|w| w[0][0] < w[1][0]) && curve[0][0] >= 0., "expected keys in strictly increasing time order");
     ensure!(curve.iter().all(|k| (0. ..=1.).contains(&k[1])), "a driver's value goes from 0 to 1");
     ensure!(!phase || curve.last().unwrap()[0] <= 1., "overlay phase must be in 0..1");
-    for k in spec.as_object().context("a driver is {pair, moves}")?.keys() { ensure!(["pair", "moves", "note"].contains(&k.as_str()), "unknown driver field {k:?} (valid: pair, moves, note)"); }
+    for k in spec.as_object().context("a driver is {pair, moves}")?.keys() { ensure!(DRIVER_FIELDS.iter().any(|f| f.key == k.as_str()), "unknown driver field {k:?} (valid: pair, moves, note)"); }
     let moves = spec["moves"].as_object().filter(|m| !m.is_empty()).context("a driver needs moves")?;
     let (mut poses, mut turns) = (vec![], vec![]);
     for side in sides {
@@ -73,7 +89,7 @@ fn mirrored(v: &Value, channel: &str, side: &str) -> Value {
 
 /// The bones of a row with their own keys, evenly between the first's and the last's.
 fn pieces(rig: &AnimRig, row: &str, side: &str, v: &Value) -> Result<Vec<(String, Value)>> {
-    for k in v.as_object().context("expected {first, last}, the keys of the row's first and last pieces")?.keys() { ensure!(["first", "last"].contains(&k.as_str()), "unknown field {k:?} (valid: first, last)"); }
+    for k in v.as_object().context("expected {first, last}, the keys of the row's first and last pieces")?.keys() { ensure!(ROW_FIELDS.iter().any(|f| f.key == k.as_str()), "unknown field {k:?} (valid: first, last)"); }
     let read = |k: &str| -> Result<Vec<Vec<f64>>> { serde_json::from_value(v[k].clone()).with_context(|| format!("{k}: expected rows of numbers")) };
     let (a, b) = (read("first")?, read("last")?);
     for keys in [&a, &b] {
@@ -119,7 +135,7 @@ fn pose(rig: &AnimRig, limb: &str, v: &Value) -> Result<Vec<BoneTrack>> {
         for (k, row) in rows.iter().enumerate() {
             if row.is_null() { under.push(l.bones[k]); continue; }
             for f in row.as_object().with_context(|| format!("segment {k}: expected {{aim, face, from, to}}"))?.keys() {
-                ensure!(["aim", "face", "from", "to"].contains(&f.as_str()), "segment {k}: unknown field {f:?} (valid: aim, face, from, to)");
+                ensure!(POSE_FIELDS.iter().any(|field| field.key == f.as_str()), "segment {k}: unknown field {f:?} (valid: aim, face, from, to)");
             }
             let way = |f: &str| -> Result<Option<V3>> {
                 if row[f].is_null() { return Ok(None); }

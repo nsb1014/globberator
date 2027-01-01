@@ -12,6 +12,9 @@
 //!
 //! Every unknown key is refused.
 mod strict;
+
+/// Parser-owned field facts for the motion and clip objects.
+pub fn motion_field_groups() -> Vec<gb_core::field_fact::FieldGroup> { strict::motion_field_groups() }
 use gb_core::diagnostic::{pointer, Diagnostic};
 use gb_core::json;
 use gb_parts as parts;

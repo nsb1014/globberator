@@ -9,7 +9,7 @@ const RECIPE: Arg = pos("recipe", "RECIPE", "recipe path").need();
 const GLB: Arg = pos("glb", "GLB", "the exported file to measure").need();
 const VOXEL: Arg = num("voxel", "V", "clay size, recipe units");
 const PROJECT: Arg = opt("project", "DIR", "project folder");
-const SPEC: Arg = opt("spec", "FILE.json", "what to do, as JSON. The guide gives the fields").need();
+const SPEC: Arg = opt("spec", "FILE.json", "what to do, as JSON. The fields are below in this help").need();
 const OUT: Arg = opt("out", "DIR", "folder to write to").need();
 
 /// What a build takes, and so what `check` and `keep` take as well.
@@ -61,7 +61,7 @@ pub const ACTIONS: &[Action] = &[
     // Looking.
     Action { name: "try", writes: Files, does: "Draw an edit in seconds, with no checks", kind: Look, reads: "a recipe, and an edit if you have one", gives: "a numbered recipe and a sheet of pictures", time: "seconds", guide: "try",
         limits: "Coarse clay unless --fine, and nothing is checked. Keep a version to check it",
-        args: &[&[RECIPE, pos("ops", "OPS.json", "optional edit: a list of ops, as for apply; omit to draw the recipe"), flag("compare", "also draw the version before the edit, above it"), opt("against", "RECIPE", "another recipe to draw above it"), opt("views", "side,front", "views to draw; part:UID and joint:BONE look closely at one thing"),
+        args: &[&[RECIPE, pos("ops", "OPS.json", "optional edit JSON (see globberator help apply); omit to draw the recipe"), flag("compare", "also draw the version before the edit, above it"), opt("against", "RECIPE", "another recipe to draw above it"), opt("views", "side,front", "views to draw; part:UID and joint:BONE look closely at one thing"),
             opt("clip", "NAME", "draw this clip in place of the rest pose"), opt("paths", "leg,head", "with clip: the whole clip in one picture, with the path of each limb, part or bone over ghosts. NAME:top, :side or :front follows a marker held off the point, which shows a turn"),
             opt("hold-still", "BONE", "with paths: draw it all as seen from this bone"), flag("clock", "with clip, and compare or against: match frames by seconds, not by share of the clip"), num("frames", "N", "frames of the clip (4, or 6 with --paths)"), flag("fine", "full clay in place of coarse"), VOXEL,
             opt("size", "WxH", "size of each picture (600x400)"), opt("out", "DIR", "folder for tries"), flag("watch", "redraw on every save, one JSON line for each").cli("it never returns")]],

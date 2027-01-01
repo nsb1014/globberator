@@ -701,9 +701,9 @@ fn scale_value(v: &Value, f: f64) -> Value {
 const EDIT_EXAMPLE: &str = r#"[{"op":"set","path":"/clay/voxel","value":0.01},{"op":"scale","uid":"fore","path":["radii"],"factor":0.9}]"#;
 const SCULPT_EDIT_EXAMPLE: &str = r#"[{"op":"sculptAdd","item":{"id":"soften","op":"inflate","mask":{"sphere":[0,0,0]},"strength":0.01}},{"op":"sculptAdd","item":{"id":"other","op":"inflate","mask":{"sphere":[0,0,0]}}},{"op":"sculptMove","id":"other","index":0},{"op":"sculptToggle","id":"soften","enabled":false},{"op":"sculptSet","id":"soften","field":"strength","value":0.02},{"op":"sculptRemove","id":"other"}]"#;
 
-/// OPS.json syntax shared by apply and try; topology edits require rig resolution.
+/// OPS.json syntax shared by apply and try; list the fields once, under apply.
 pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
-    if !matches!(command,"apply"|"try") { return vec![]; }
+    if command != "apply" { return vec![]; }
     vec![
         ("", format!(r#"OPS.json: array of edit objects or {{"ops":[...]}}. Edits run in order on a copy, then the result is validated and laid out.
 set: {{op:"set", path, value, uid?}}; value required (explicit null sets null). uid optionally scopes path to one exact limb/part UID or spine station id, otherwise recipe root. scale: {{op:"scale",path,factor?,uid?}}; finite factor default 1; requires existing number or array, scales nested numeric values; nonnumeric leaves preserved.
@@ -711,9 +711,9 @@ path: nonempty JSON Pointer string (/motion/clips/walk/tracks/bone:tail_1.rotati
 add: {{op:"add",to:"parts"|"limbs"|"spine",item,index?}}; index nonnegative integer, default append, too-large clamped to end.
 remove: {{op:"remove",uid?,path?}}; existing field/path only, missing parent/value errors; without path remove whole unique UID/station id. Whole limbs/parts/spine rows must be removed by uid, not root path. uid plus path addresses fields relative to that item. Cannot remove a host with mounted dependants or incoming connect references until changed.
 rename: {{op:"rename",uid,to}}; limb/part only. Renames UID, propagates known mounts, connects, layer references, drivers and resolved bones/regions. Result must still validate.
-Sculpt stack edits (see help {} sculpt): sculptAdd, sculptRemove, sculptMove, sculptToggle, sculptSet.
+Sculpt stack edits (see help apply sculpt): sculptAdd, sculptRemove, sculptMove, sculptToggle, sculptSet.
 Revision-checked topology ops (addPair, swapTip, swapCore and topology-specific operations) are not ordinary apply/try edits; use rig resolve --ops and its commit workflow.
-Example (uid must exist): {}"#, command, EDIT_EXAMPLE)),
+Example (uid must exist): {}"#, EDIT_EXAMPLE)),
         ("sculpt", format!(r#"Sculpt edit operations refer to unique sculpt.ops[].id, not a mesh vertex or array index. Each is an object:
 sculptAdd: {{op:"sculptAdd",item,index?}}; item is full sculpt op object with unique id; optional nonnegative index default append, clamped to end.
 sculptRemove: {{op:"sculptRemove",id}} deletes that op.
@@ -1212,11 +1212,10 @@ mod edit_file_help_tests {
         assert_eq!(next["sculpt"]["ops"][0]["enabled"],false);
         assert_eq!(next["sculpt"]["ops"][0]["strength"],0.02);
         assert!(edit_ops(&recipe,&[json!({"op":"sculptMove","id":"missing","index":0})],false).is_err());
-        for command in ["apply","try"] {
-            let sections=file_help(command);
-            assert_eq!(sections.len(),2);
-            assert!(sections.iter().all(|(_,section)|section.len()<4000));
-        }
+        let sections=file_help("apply");
+        assert_eq!(sections.len(),2);
+        assert!(sections.iter().all(|(_,section)|section.len()<4000));
+        assert!(file_help("try").is_empty());
         assert!(file_help("rig resolve").is_empty());
     }
 }

@@ -40,8 +40,7 @@ fn file_help_is_exact_and_shared_by_cli_and_mcp() {
         ("reference propose", "design.limits"),
         ("apply", "OPS.json: array"),
         ("apply sculpt", "sculptToggle"),
-        ("try", "OPS.json: array"),
-        ("try sculpt", "sculptSet"),
+        ("try", "globberator help apply"),
     ];
     let mut child = Command::new(BIN).current_dir(root.path())
         .args(["mcp", "--project", root.path().to_str().unwrap()])
@@ -68,11 +67,17 @@ fn file_help_is_exact_and_shared_by_cli_and_mcp() {
         assert!(cli.status.success(), "{topic}: {}", String::from_utf8_lossy(&cli.stderr));
         let cli = String::from_utf8(cli.stdout).unwrap();
         assert!(cli.contains(*fact), "{topic}: {cli}");
+        if ["rig pose", "rig reach", "rig fit", "study", "reference measure", "optimize"].contains(topic) {
+            assert!(cli.contains("fields are below") && !cli.contains("The guide gives the fields"), "{topic}: {cli}");
+        }
+        if *topic == "try" {
+            assert!(!cli.contains("OPS.json: array") && !cli.contains("sculptAdd") && cli.chars().count() < 3000, "{cli}");
+        }
         let reply = call(i + 1, topic);
         assert_eq!(reply["isError"], false, "{reply}");
         assert_eq!(reply["content"][0]["text"].as_str().unwrap().trim_end(), cli.trim_end(), "{topic}");
     }
-    for wrong in ["motion fit constraint", "motion fit constraints extra", "motion mend constraints"] {
+    for wrong in ["motion fit constraint", "motion fit constraints extra", "motion mend constraints", "try sculpt"] {
         let args = std::iter::once("help").chain(wrong.split_whitespace()).collect::<Vec<_>>();
         let cli = run(&args);
         assert!(!cli.status.success(), "{wrong}");

@@ -242,7 +242,6 @@ fn publish_build(res: crate::BuildResult, out: &Path, base: &str, textures: bool
     if !misses.is_empty() { summary["authoredMisses"] = json!(misses); }
     if let Some(v) = report.get("stretchVolumes") { summary["stretchVolumes"] = v.clone(); }
     if let Some(v) = report.get("anatomy") { summary["anatomy"] = v.clone(); }
-    if let Some(v) = report.get("skinRings") { summary["skinRings"] = v.clone(); }
     let gaps: serde_json::Map<String, Value> = held(&report).iter().filter(|h| h["surfaceGapM"].is_number())
         .map(|h| (format!("{}/{}", h["clip"].as_str().unwrap_or(""), h["id"].as_str().unwrap_or("")), h["surfaceGapM"].clone())).collect();
     if !gaps.is_empty() { summary["holdGapsM"] = json!(gaps); }

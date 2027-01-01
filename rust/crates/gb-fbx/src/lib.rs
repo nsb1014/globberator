@@ -110,6 +110,45 @@ fn embedded_texture_bytes(tex: &ufbx::Texture) -> &[u8] {
     else { &[] }
 }
 
+fn base_picture(mat: &ufbx::Material) -> Option<&ufbx::Texture> {
+    mat.pbr.base_color.texture.as_deref().or(mat.fbx.diffuse_color.texture.as_deref())
+}
+
+fn normal_picture(mat: &ufbx::Material) -> Option<&ufbx::Texture> {
+    mat.pbr.normal_map.texture.as_deref().or(mat.fbx.normal_map.texture.as_deref())
+}
+
+fn emission_picture(mat: &ufbx::Material) -> Option<&ufbx::Texture> {
+    mat.pbr.emission_color.texture.as_deref().or(mat.fbx.emission_color.texture.as_deref())
+}
+
+/// Compare only the actual source image: the same texture object, the same
+/// nonempty embedded bytes, or the identical unique enumerated file candidate.
+/// Looking up a transparency reference does not read its file or trust a
+/// path from the FBX (even if the original filenames happen to match).
+fn same_image(a: &ufbx::Texture, b: &ufbx::Texture, resolver: Option<&textures::Resolver>) -> bool {
+    if a.element.element_id == b.element.element_id { return true; }
+    let (one, two) = (embedded_texture_bytes(a), embedded_texture_bytes(b));
+    if !one.is_empty() || !two.is_empty() {
+        return !one.is_empty() && !two.is_empty() && (std::ptr::eq(one, two) || one == two);
+    }
+    let a = textures::Reference::new(a.filename.as_ref(), a.relative_filename.as_ref());
+    let b = textures::Reference::new(b.filename.as_ref(), b.relative_filename.as_ref());
+    match (textures::resolve(&a, resolver), textures::resolve(&b, resolver)) {
+        (textures::Resolution::Found(a), textures::Resolution::Found(b)) => std::ptr::eq(a,b),
+        _ => false,
+    }
+}
+
+fn unsupported_material_texture(out: &mut Vec<Value>, material: &str, slot: &str, tex: &ufbx::Texture) {
+    let tname = elem_name(&tex.element, "texture");
+    out.push(json!({
+        "kind": "materialTextureSlot", "name": format!("{material}.{slot}:{tname}"),
+        "reason": format!("texture slot {slot} is not carried over to glTF"),
+        "material": material, "slot": slot, "texture": tname,
+    }));
+}
+
 fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Result<FbxReadResult> {
     ensure!(!bytes.is_empty(), "FBX input is empty");
     ensure!(
@@ -151,7 +190,14 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
     // Only an explicit caller argument authorizes this scan. Source FBX
     // strings are used exclusively as bounded basename lookup keys.
     let resolver = if let Some(dir) = textures_dir {
-        let wanted = scene.textures.iter().filter(|tex| embedded_texture_bytes(tex).is_empty())
+        // Only the pictures we can bind, plus opacity candidates that may
+        // identify the same base image. Unmapped slots never need image lookup.
+        let wanted = scene.materials.iter().flat_map(|mat| [
+                base_picture(mat), normal_picture(mat), mat.pbr.ambient_occlusion.texture.as_deref(),
+                emission_picture(mat), mat.pbr.opacity.texture.as_deref(), mat.fbx.transparency_color.texture.as_deref(),
+                mat.fbx.transparency_factor.texture.as_deref(),
+            ].into_iter().flatten())
+            .filter(|tex| embedded_texture_bytes(tex).is_empty())
             .filter_map(|tex| textures::Reference::new(tex.filename.as_ref(), tex.relative_filename.as_ref()).key())
             .collect::<HashSet<_>>();
         Some(textures::Resolver::new(dir, &wanted, &limits.texture_limits)?)
@@ -211,8 +257,11 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
     let mut gltf_images: Vec<Value> = Vec::new();
     let mut gltf_textures: Vec<Value> = Vec::new();
     let mut gltf_samplers: Vec<Value> = Vec::new();
-    let mut tex_id_to_gltf: HashMap<u32, usize> = HashMap::new();
+    // Cached image index and alpha-channel existence from the actual decode.
+    let mut tex_id_to_gltf: HashMap<u32, (usize, bool)> = HashMap::new();
     let mut seen_missing_tex: HashSet<u32> = HashSet::new();
+    let mut accounted_tex_ids: HashSet<u32> = HashSet::new();
+    let mut same_image_cache: HashMap<(u32, u32), bool> = HashMap::new();
     let mut sampler_map: HashMap<(u32, u32), usize> = HashMap::new();
 
     let mut embed_texture = |tex: &ufbx::Texture,
@@ -224,10 +273,10 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
                              gltf_samplers: &mut Vec<Value>,
                              missing_textures: &mut Vec<Value>,
                              unsupported: &mut Vec<Value>|
-     -> Result<Option<usize>> {
+     -> Result<Option<(usize, bool)>> {
         let tid = tex.element.element_id;
-        if let Some(&idx) = tex_id_to_gltf.get(&tid) {
-            return Ok(Some(idx));
+        if let Some(&bound) = tex_id_to_gltf.get(&tid) {
+            return Ok(Some(bound));
         }
         let tname = elem_name(&tex.element, "texture");
         if tex.has_uv_transform {
@@ -322,6 +371,7 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
                 "texture": tname, "material": mat_name, "slot": slot,
                 "basename": reference.basename, "path": candidate.name,
                 "sourceFormat": image.source_format, "width": image.width, "height": image.height,
+                "hasAlpha": image.has_alpha,
                 "sourceBytes": data.len(), "bytes": image.bytes.len(),
             }));
         }
@@ -331,8 +381,9 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
             "source": img_idx,
             "sampler": sampler_idx,
         }));
-        tex_id_to_gltf.insert(tid, tex_idx);
-        Ok(Some(tex_idx))
+        let bound = (tex_idx, image.has_alpha);
+        tex_id_to_gltf.insert(tid, bound);
+        Ok(Some(bound))
     };
 
     let mut mat_id_to_gltf: HashMap<u32, usize> = HashMap::new();
@@ -341,28 +392,33 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
         let mname = elem_name(&mat.element, "material");
         let idx = gltf_materials.len();
         mat_id_to_gltf.insert(mat.element.element_id, idx);
+        let mut material_tex_ids = HashSet::new();
+        let base_tex_ref = base_picture(mat);
 
-        let (base_rgb, base_tex_ref) = if mat.pbr.base_color.has_value || mat.pbr.base_color.texture.is_some() {
+        let mut base_rgb = if mat.pbr.base_color.has_value || mat.pbr.base_color.texture.is_some() {
             let f = if mat.pbr.base_factor.has_value { mat.pbr.base_factor.value_vec4.x } else { 1.0 };
             let c = mat.pbr.base_color.value_vec4;
-            let rgb = if mat.pbr.base_color.has_value {
+            if mat.pbr.base_color.has_value {
                 [(c.x * f).clamp(0.0, 1.0), (c.y * f).clamp(0.0, 1.0), (c.z * f).clamp(0.0, 1.0)]
             } else {
                 [f.clamp(0.0, 1.0); 3]
-            };
-            (rgb, mat.pbr.base_color.texture.as_deref())
+            }
         } else if mat.fbx.diffuse_color.has_value || mat.fbx.diffuse_color.texture.is_some() {
             let f = if mat.fbx.diffuse_factor.has_value { mat.fbx.diffuse_factor.value_vec4.x } else { 1.0 };
             let c = mat.fbx.diffuse_color.value_vec4;
-            let rgb = if mat.fbx.diffuse_color.has_value {
+            if mat.fbx.diffuse_color.has_value {
                 [(c.x * f).clamp(0.0, 1.0), (c.y * f).clamp(0.0, 1.0), (c.z * f).clamp(0.0, 1.0)]
             } else {
                 [f.clamp(0.0, 1.0); 3]
-            };
-            (rgb, mat.fbx.diffuse_color.texture.as_deref())
+            }
         } else {
-            ([0.8, 0.8, 0.8], None)
+            [0.8, 0.8, 0.8]
         };
+        // A literal black stored color in a textured FBX may only stand in
+        // for the image. Do not reinterpret an untextured black material.
+        let stored_base = if mat.pbr.base_color.has_value { &mat.pbr.base_color } else { &mat.fbx.diffuse_color };
+        let c = stored_base.value_vec4;
+        let black_placeholder = stored_base.has_value && c.x == 0.0 && c.y == 0.0 && c.z == 0.0;
 
         let alpha = if mat.pbr.opacity.has_value {
             mat.pbr.opacity.value_vec4.x.clamp(0.0, 1.0)
@@ -388,8 +444,10 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
         pbr.insert("metallicFactor".into(), json!(metallic));
         pbr.insert("roughnessFactor".into(), json!(roughness));
 
+        let mut base_has_alpha = false;
         if let Some(tex) = base_tex_ref {
-            if let Some(ti) = embed_texture(
+            material_tex_ids.insert(tex.element.element_id);
+            if let Some((ti, has_alpha)) = embed_texture(
                 tex,
                 &mname,
                 "baseColor",
@@ -400,25 +458,53 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
                 &mut missing_textures,
                 &mut unsupported,
             )? {
+                // glTF multiplies the picture by baseColorFactor; keep the
+                // bound diffuse image visible instead of the FBX placeholder.
+                base_rgb = [1.0; 3];
+                base_has_alpha = has_alpha;
                 pbr.insert("baseColorTexture".into(), json!({"index": ti}));
+            } else if black_placeholder {
+                base_rgb = [0.8; 3];
             }
         }
+        pbr.insert("baseColorFactor".into(), json!([base_rgb[0], base_rgb[1], base_rgb[2], alpha]));
 
         let mut mobj = Map::new();
         mobj.insert("name".into(), json!(mname));
         mobj.insert("pbrMetallicRoughness".into(), Value::Object(pbr));
-        if alpha < 0.999 {
+
+        // Opacity may be the raw FBX TransparentColor or its PBR alias.
+        // Only the already bound base image can supply this alpha channel.
+        // Distinct transparency sources remain explicit unsupported slots.
+        let mut opacity_ids = HashSet::new();
+        let mut blend = alpha < 0.999;
+        for (slot, map) in [
+            ("opacityTexture", &mat.pbr.opacity),
+            ("opacityTexture", &mat.fbx.transparency_color),
+            ("transparencyFactorTexture", &mat.fbx.transparency_factor),
+        ] {
+            let Some(tex) = map.texture.as_deref() else { continue; };
+            let tid = tex.element.element_id;
+            material_tex_ids.insert(tid);
+            if !opacity_ids.insert(tid) { continue; }
+            let handled = base_has_alpha && base_tex_ref.is_some_and(|base| {
+                let key = (base.element.element_id, tid);
+                *same_image_cache.entry(key).or_insert_with(|| same_image(base, tex, resolver.as_ref()))
+            });
+            if handled {
+                blend = true;
+            } else {
+                unsupported_material_texture(&mut unsupported, &mname, slot, tex);
+            }
+        }
+        if blend {
             mobj.insert("alphaMode".into(), json!("BLEND"));
         }
 
-        let normal_tex_ref = mat
-            .pbr
-            .normal_map
-            .texture
-            .as_deref()
-            .or(mat.fbx.normal_map.texture.as_deref());
+        let normal_tex_ref = normal_picture(mat);
         if let Some(tex) = normal_tex_ref {
-            if let Some(ti) = embed_texture(
+            material_tex_ids.insert(tex.element.element_id);
+            if let Some((ti, _)) = embed_texture(
                 tex,
                 &mname,
                 "normal",
@@ -434,7 +520,8 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
         }
 
         if let Some(tex) = mat.pbr.ambient_occlusion.texture.as_deref() {
-            if let Some(ti) = embed_texture(
+            material_tex_ids.insert(tex.element.element_id);
+            if let Some((ti, _)) = embed_texture(
                 tex,
                 &mname,
                 "occlusion",
@@ -449,22 +536,24 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
             }
         }
 
-        let (em_rgb, em_tex_ref) = if mat.pbr.emission_color.has_value || mat.pbr.emission_color.texture.is_some() {
-            let f = if mat.pbr.emission_factor.has_value { mat.pbr.emission_factor.value_vec4.x } else { 1.0 };
-            let c = mat.pbr.emission_color.value_vec4;
-            ([(c.x * f).clamp(0.0, 1.0), (c.y * f).clamp(0.0, 1.0), (c.z * f).clamp(0.0, 1.0)], mat.pbr.emission_color.texture.as_deref())
-        } else if mat.fbx.emission_color.has_value || mat.fbx.emission_color.texture.is_some() {
-            let f = if mat.fbx.emission_factor.has_value { mat.fbx.emission_factor.value_vec4.x } else { 1.0 };
-            let c = mat.fbx.emission_color.value_vec4;
-            ([(c.x * f).clamp(0.0, 1.0), (c.y * f).clamp(0.0, 1.0), (c.z * f).clamp(0.0, 1.0)], mat.fbx.emission_color.texture.as_deref())
-        } else {
-            ([0.0; 3], None)
-        };
-        if em_rgb.iter().any(|&v| v > 1e-6) {
-            mobj.insert("emissiveFactor".into(), json!(em_rgb));
-        }
-        if let Some(tex) = em_tex_ref {
-            if let Some(ti) = embed_texture(
+        let pbr_emission = mat.pbr.emission_color.has_value || mat.pbr.emission_color.texture.is_some();
+        // Preserve the original constant color calculation when no image is bound.
+        let (mut em_rgb, emission_strength) =
+            if pbr_emission {
+                let f = if mat.pbr.emission_factor.has_value { mat.pbr.emission_factor.value_vec4.x } else { 1.0 };
+                let c = mat.pbr.emission_color.value_vec4;
+                ([(c.x * f).clamp(0.0, 1.0), (c.y * f).clamp(0.0, 1.0), (c.z * f).clamp(0.0, 1.0)], f)
+            } else if mat.fbx.emission_color.has_value || mat.fbx.emission_color.texture.is_some() {
+                let f = if mat.fbx.emission_factor.has_value { mat.fbx.emission_factor.value_vec4.x } else { 1.0 };
+                let c = mat.fbx.emission_color.value_vec4;
+                ([(c.x * f).clamp(0.0, 1.0), (c.y * f).clamp(0.0, 1.0), (c.z * f).clamp(0.0, 1.0)], f)
+            } else {
+                ([0.0; 3], 1.0)
+            };
+        let mut emissive_index = None;
+        if let Some(tex) = emission_picture(mat) {
+            material_tex_ids.insert(tex.element.element_id);
+            if let Some((ti, _)) = embed_texture(
                 tex,
                 &mname,
                 "emissive",
@@ -475,15 +564,35 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
                 &mut missing_textures,
                 &mut unsupported,
             )? {
-                mobj.insert("emissiveTexture".into(), json!({"index": ti}));
+                emissive_index = Some(ti);
+                // glTF defaults emissiveFactor to black: a bound image
+                // needs a neutral factor when FBX gave no color (or a
+                // black placeholder). Keep explicit nonblack tint and the
+                // existing [0,1] strength clamp, including zero.
+                let strength = if pbr_emission && !mat.pbr.emission_factor.has_value && mat.fbx.emission_factor.has_value {
+                    mat.fbx.emission_factor.value_vec4.x
+                } else { emission_strength };
+                let stored = if pbr_emission && mat.pbr.emission_color.has_value {
+                    &mat.pbr.emission_color
+                } else { &mat.fbx.emission_color };
+                let c = stored.value_vec4;
+                let tint = [(c.x * strength).clamp(0.0, 1.0), (c.y * strength).clamp(0.0, 1.0), (c.z * strength).clamp(0.0, 1.0)];
+                em_rgb = if !stored.has_value || tint == [0.0; 3] {
+                    [strength.clamp(0.0, 1.0); 3]
+                } else { tint };
             }
         }
+        if emissive_index.is_some() || em_rgb.iter().any(|&v| v > 1e-6) {
+            mobj.insert("emissiveFactor".into(), json!(em_rgb));
+        }
+        if let Some(ti) = emissive_index {
+            mobj.insert("emissiveTexture".into(), json!({"index": ti}));
+        }
 
-        // Report unsupported / unmapped material texture slots explicitly so nothing is dropped silently.
+        // Report unsupported/unmapped material texture slots, not missing pictures.
         for (slot, map) in [
             ("roughnessTexture", &mat.pbr.roughness),
             ("metalnessTexture", &mat.pbr.metalness),
-            ("opacityTexture", &mat.pbr.opacity),
             ("bumpMap", &mat.fbx.bump),
             ("displacementMap", &mat.pbr.displacement_map),
             ("fbxDisplacement", &mat.fbx.displacement),
@@ -495,46 +604,30 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
             ("reflection", &mat.fbx.reflection_color),
         ] {
             if let Some(tex) = map.texture.as_deref() {
-                let tname = elem_name(&tex.element, "texture");
-                push_unsupported(
-                    &mut unsupported,
-                    "materialTextureSlot",
-                    format!("{mname}.{slot}:{tname}"),
-                    format!("texture slot {slot} is not packed into glTF ORM/PBR maps"),
-                );
+                material_tex_ids.insert(tex.element.element_id);
+                unsupported_material_texture(&mut unsupported, &mname, slot, tex);
             }
         }
-
+        // A connected raw material property outside the mapped slots is
+        // unsupported, not a missing picture or an unreferenced texture.
+        for link in &mat.textures {
+            let tex = &*link.texture;
+            if material_tex_ids.insert(tex.element.element_id) {
+                let slot: &str = link.material_prop.as_ref();
+                unsupported_material_texture(&mut unsupported, &mname,
+                    if slot.is_empty() { "unmappedTexture" } else { slot }, tex);
+            }
+        }
+        accounted_tex_ids.extend(material_tex_ids);
         gltf_materials.push(Value::Object(mobj));
     }
 
-    // Check any standalone scene textures not referenced by a material.
+    // Truly unreferenced file textures cannot affect the exported material.
+    // Report them as unused; no need to look for them or call them missing.
     for tex in &scene.textures {
-        let tid = tex.element.element_id;
-        if !tex_id_to_gltf.contains_key(&tid) && !seen_missing_tex.contains(&tid) {
-            let tname = elem_name(&tex.element, "texture");
-            if embedded_texture_bytes(tex).is_empty() && tex.has_file {
-                let filename = tex.filename.as_ref();
-                let rel = tex.relative_filename.as_ref();
-                let reference = textures::Reference::new(filename, rel);
-                let mut row = json!({
-                    "material": Value::Null,
-                    "slot": "unreferenced",
-                    "texture": tname,
-                    "filename": filename,
-                    "relativeFilename": rel,
-                });
-                // There is no exported material slot for this texture.
-                // Searching/reading its bytes could not change that fact.
-                reference.missing_fields(&mut row, "notExported", &[]);
-                missing_textures.push(row);
-                push_unsupported(
-                    &mut unsupported,
-                    "missingTexture",
-                    format!("{tname} ({})", if !rel.is_empty() { rel } else { filename }),
-                    "external texture is not in an exported material slot",
-                );
-            }
+        if tex.has_file && !accounted_tex_ids.contains(&tex.element.element_id) {
+            push_unsupported(&mut unsupported, "unusedTexture", elem_name(&tex.element, "texture"),
+                "texture is not connected to an exported material slot");
         }
     }
 

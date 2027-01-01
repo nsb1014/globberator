@@ -528,3 +528,203 @@ fn rejects_overwrites_unknown_material_required_ext_and_invalid_inputs() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+
+#[path = "../../gb-fbx/tests/common/texture_fixture.rs"]
+mod fbx_material_fixture;
+
+fn fbx_change(text: &str, old: &str, new: &str) -> String {
+    assert_eq!(text.matches(old).count(), 1, "fixture anchor {old:?}");
+    text.replacen(old, new, 1)
+}
+fn black_fbx_material(name: &str) -> String {
+    fbx_change(&fbx_material_fixture::fbx(name, name),
+        r#"P: "DiffuseColor", "Color", "", "A",1,1,1"#,
+        r#"P: "DiffuseColor", "Color", "", "A",0,0,0"#)
+}
+fn convert_material_fixture(dir: &std::path::Path, text: &str, textures: bool) -> gb_fbx::FbxReadResult {
+    let source = dir.join("source.fbx");
+    std::fs::write(&source, text).unwrap();
+    gb_fbx::read_fbx_file_with_textures(&source, &gb_fbx::Limits::default(),
+        if textures { Some(dir) } else { None }).unwrap()
+}
+fn hero_material(g: &Glb) -> (usize, &Value) {
+    g.json["materials"].as_array().unwrap().iter().enumerate()
+        .find(|(_, m)| m["name"] == "HeroMat").unwrap()
+}
+fn factor(v: &Value) -> Vec<f64> {
+    v.as_array().unwrap().iter().map(|n| n.as_f64().unwrap()).collect()
+}
+fn emitted_picture<'a>(g: &'a Glb, tex: &Value) -> &'a [u8] {
+    let t = tex["index"].as_u64().unwrap() as usize;
+    let i = g.json["textures"][t]["source"].as_u64().unwrap() as usize;
+    let image = &g.json["images"][i];
+    assert_eq!(image["mimeType"], "image/png");
+    g.view_bytes(image["bufferView"].as_u64().unwrap() as usize).unwrap()
+}
+
+#[test]
+fn fbx_black_diffuse_with_picture_is_white_factor_and_renders_in_color() {
+    let dir = temp_dir("fbx-black");
+    let picture = solid_png(2, 2, [230, 20, 10, 255]);
+    std::fs::write(dir.join("paint.png"), &picture).unwrap();
+    let text = black_fbx_material("paint.png");
+    let result = convert_material_fixture(&dir, &text, true);
+    let g = Glb::parse(&result.glb).unwrap();
+    let (mi, mat) = hero_material(&g);
+    let pbr = &mat["pbrMetallicRoughness"];
+    assert_eq!(factor(&pbr["baseColorFactor"]), [1., 1., 1., 1.]);
+    assert_eq!(emitted_picture(&g, &pbr["baseColorTexture"]), picture.as_slice());
+
+    // Render the actual converted GLB, using the center and face normal of
+    // its rendered quad for a deterministic camera. The negative control is
+    // the same output with ONLY the old erroneous black color factor.
+    let fixed = dir.join("converted.glb");
+    let black = dir.join("old-black-factor.glb");
+    std::fs::write(&fixed, &result.glb).unwrap();
+    let mut doc = g.json.clone();
+    doc["materials"][mi]["pbrMetallicRoughness"]["baseColorFactor"] = json!([0., 0., 0., 1.]);
+    std::fs::write(&black, pack_glb(&doc, chunks(&result.glb).unwrap().bin.unwrap(), None)).unwrap();
+    let src = gb_tools::render::Source::from_glb(&fixed, 0).unwrap();
+    let bad = gb_tools::render::Source::from_glb(&black, 0).unwrap();
+    let scene = src.scene(None, 0., None).unwrap();
+    let mesh = &scene.meshes[0];
+    let vertex = |i: u32| -> [f64;3] {
+        let k = i as usize * 3;
+        [mesh.positions[k] as f64, mesh.positions[k+1] as f64, mesh.positions[k+2] as f64]
+    };
+    let a = vertex(mesh.indices[0]);
+    let b = vertex(mesh.indices[1]);
+    let c = vertex(mesh.indices[2]);
+    let n = gb_core::norm(gb_core::cross(gb_core::sub(b,a), gb_core::sub(c,a)));
+    let (lo, hi) = scene.bounds();
+    let center = gb_core::scale(gb_core::add(lo, hi), 0.5);
+    let cam = gb_render::Camera { eye: gb_core::add(center, gb_core::scale(n, 2.5)),
+        target: center, fov_deg: 30., near: 0.01, far: 10. };
+    let ra = gb_tools::render::RenderArgs { width: 128, height: 128, ..Default::default() };
+    let rendered = gb_tools::render::render_at(&src, &cam, None, 0., &ra).unwrap();
+    let control = gb_tools::render::render_at(&bad, &cam, None, 0., &ra).unwrap();
+    let red = |p: [u8;3]| p[0] > 90 && i16::from(p[0])-i16::from(p[1]) > 40
+        && i16::from(p[0])-i16::from(p[2]) > 40;
+    let mut colored = 0;
+    let mut black_colored = 0;
+    for y in 48..80 { for x in 48..80 {
+        colored += red(rendered.get(x,y)) as usize;
+        black_colored += red(control.get(x,y)) as usize;
+    }}
+    assert!(colored >= 512 && black_colored == 0,
+        "interior red pixels {colored}, old black factor {black_colored}; center {:?} vs {:?}",
+        rendered.get(64,64), control.get(64,64));
+    assert!(red(rendered.get(64,64)) && !red(control.get(64,64)));
+
+    // Black was a texture placeholder only, not a request to lighten an
+    // explicitly black material that has no texture connection.
+    let missing = convert_material_fixture(&dir, &text, false);
+    let missing_glb = Glb::parse(&missing.glb).unwrap();
+    assert_eq!(factor(&hero_material(&missing_glb).1["pbrMetallicRoughness"]["baseColorFactor"]),
+        [0.8, 0.8, 0.8, 1.]);
+    assert_eq!(missing.report["summary"]["missingTextures"], 1);
+    let untextured = fbx_change(&text, r#"    C: "OP",312,300, "DiffuseColor""#, "");
+    let untextured = convert_material_fixture(&dir, &untextured, true);
+    let black_glb = Glb::parse(&untextured.glb).unwrap();
+    assert_eq!(factor(&hero_material(&black_glb).1["pbrMetallicRoughness"]["baseColorFactor"]),
+        [0., 0., 0., 1.]);
+
+    // Do not replace the separately authored scalar alpha with white's alpha.
+    let scalar = fbx_change(&text, r#"P: "DiffuseColor", "Color", "", "A",0,0,0"#,
+        "P: \"DiffuseColor\", \"Color\", \"\", \"A\",0,0,0\n            P: \"TransparencyFactor\", \"Number\", \"\", \"A\",0.25");
+    let scalar = convert_material_fixture(&dir, &scalar, true);
+    let sg = Glb::parse(&scalar.glb).unwrap();
+    let sm = hero_material(&sg).1;
+    assert_eq!(factor(&sm["pbrMetallicRoughness"]["baseColorFactor"]), [1., 1., 1., 0.75]);
+    assert_eq!(sm["alphaMode"], "BLEND");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+// A separate FBX texture object references the same file. This models the
+// common diffuse + transparent-color wiring, rather than a scalar opacity.
+fn fbx_transparent_picture(base: &str, transparency: &str) -> String {
+    let text = black_fbx_material(base);
+    let stack = r#"    AnimationStack: 400, "AnimStack::Wave", "" {"#;
+    let text = fbx_change(&text, stack, &format!(r#"    Texture: 313, "Texture::TransparencyTex", "" {{
+        Type: "TextureVideoClip"
+        Version: 202
+        TextureName: "Texture::TransparencyTex"
+        FileName: "{transparency}"
+        RelativeFilename: "{transparency}"
+    }}
+{stack}"#));
+    let diffuse = r#"    C: "OP",312,300, "DiffuseColor""#;
+    fbx_change(&text, diffuse, &format!("{diffuse}\n    C: \"OP\",313,300, \"TransparentColor\""))
+}
+fn opacity_unsupported(report: &Value) -> bool {
+    report["unsupported"].as_array().unwrap().iter().any(|r| {
+        let slot = r["slot"].as_str().unwrap_or("").to_ascii_lowercase();
+        r["kind"] == "materialTextureSlot" && r["material"] == "HeroMat"
+            && (slot.contains("opacity") || slot.contains("transparen"))
+    })
+}
+
+#[test]
+fn fbx_shared_diffuse_and_transparency_picture_retains_cutout_alpha() {
+    let dir = temp_dir("fbx-alpha");
+    let mut tga = fbx_material_fixture::tga();
+    tga[21] = 0; // bottom-left alpha, not a scalar material transparency
+    std::fs::write(dir.join("paint.tga"), &tga).unwrap();
+    let text = fbx_transparent_picture("paint.tga", "paint.tga");
+    let result = convert_material_fixture(&dir, &text, true);
+    let g = Glb::parse(&result.glb).unwrap();
+    let m = hero_material(&g).1;
+    let pbr = &m["pbrMetallicRoughness"];
+    assert_eq!(factor(&pbr["baseColorFactor"]), [1., 1., 1., 1.]);
+    assert_eq!(m["alphaMode"], "BLEND");
+    let (w,h,pixels) = gb_render::Image::load_png(emitted_picture(&g, &pbr["baseColorTexture"])).unwrap();
+    assert_eq!((w,h), (2,2));
+    assert_eq!(pixels.chunks_exact(4).map(|p| p[3]).collect::<Vec<_>>(), [255,137,0,199]);
+    assert!(!opacity_unsupported(&result.report), "{}", result.report);
+
+    // A separate source cannot silently be treated as the alpha in the base.
+    std::fs::write(dir.join("other.png"), solid_png(2,2,[255,255,255,0])).unwrap();
+    let different = convert_material_fixture(&dir, &fbx_transparent_picture("paint.tga", "other.png"), true);
+    let gd = Glb::parse(&different.glb).unwrap();
+    assert_ne!(hero_material(&gd).1["alphaMode"], "BLEND");
+    assert!(opacity_unsupported(&different.report), "{}", different.report);
+
+    // No alpha channel in the JPEG: two connections do not create cutouts.
+    std::fs::write(dir.join("paint.jpg"), fbx_material_fixture::jpeg()).unwrap();
+    let jpeg = convert_material_fixture(&dir, &fbx_transparent_picture("paint.jpg", "paint.jpg"), true);
+    let gj = Glb::parse(&jpeg.glb).unwrap();
+    assert_ne!(hero_material(&gj).1["alphaMode"], "BLEND");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn fbx_emissive_picture_without_stored_color_has_nonzero_emitted_sample() {
+    let dir = temp_dir("fbx-emission");
+    let pixels = solid_png(2,2,[20,200,60,255]);
+    std::fs::write(dir.join("light.png"), &pixels).unwrap();
+    let text = fbx_change(&black_fbx_material("light.png"),
+        r#"C: "OP",312,300, "DiffuseColor""#, r#"C: "OP",312,300, "EmissiveColor""#);
+    let result = convert_material_fixture(&dir, &text, true);
+    let g = Glb::parse(&result.glb).unwrap();
+    let m = hero_material(&g).1;
+    assert_eq!(factor(&m["emissiveFactor"]), [1.,1.,1.]);
+    let actual = emitted_picture(&g, &m["emissiveTexture"]);
+    assert_eq!(actual, pixels.as_slice());
+    let (w,h,rgba) = gb_render::Image::load_png(actual).unwrap();
+    assert_eq!((w,h), (2,2));
+    assert_eq!(&rgba[..4], &[20,200,60,255]);
+    // The native preview explicitly does not draw emissive lighting. Verify
+    // the actual GLB's emissive texel times its factor independently instead.
+    let e = factor(&m["emissiveFactor"]);
+    let green = gb_render::image::srgb_to_lin(rgba[1]) as f64 * e[1];
+    assert!(green > 0.5, "emissive factor must not zero the emitted picture");
+
+    let strength = fbx_change(&text, r#"P: "DiffuseColor", "Color", "", "A",0,0,0"#,
+        "P: \"DiffuseColor\", \"Color\", \"\", \"A\",0,0,0\n            P: \"EmissiveFactor\", \"Number\", \"\", \"A\",0.4");
+    let powered = convert_material_fixture(&dir, &strength, true);
+    let gp = Glb::parse(&powered.glb).unwrap();
+    let f = factor(&hero_material(&gp).1["emissiveFactor"]);
+    assert!(f.iter().all(|v| (v-0.4).abs() < 1e-6), "{f:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}

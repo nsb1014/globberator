@@ -712,8 +712,10 @@ fn fbx_texture_directory_requires_explicit_mcp_read_authority() {
     let mut s = Server::run(&p, &["--project",p.to_str().unwrap(),"--read-root",r.to_str().unwrap()], None);
     let result = data(&s.ok("glb", json!({"action":"convert", "file":"source.fbx", "out":"allowed.glb", "textures": &r})));
     assert_eq!(result["summary"]["resolvedExternalTextures"], 1);
-    assert_eq!(result["summary"]["missingTextures"], 0);
+    assert!(result["summary"].get("missingTextures").is_none());
     assert!(p.join("allowed.glb").is_file() && p.join("allowed.report.json").is_file());
+    let detail: Value = serde_json::from_slice(&fs::read(p.join("allowed.report.json")).unwrap()).unwrap();
+    assert_eq!(detail["summary"]["missingTextures"], 0);
     assert_eq!(fs::read(p.join("source.fbx")).unwrap(), source.as_bytes());
     assert_eq!(fs::read(r.join("paint.png")).unwrap(), sentinel);
 }

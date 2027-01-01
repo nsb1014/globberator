@@ -954,7 +954,7 @@ fn whole_frame_error_matches_emitted_f32_vertices_and_is_null_without_probes() {
     assert_eq!(report["sampleRateHz"],24.0);
     near(&[report["sourceTimeBegin"].as_f64().unwrap()],&[9./24.],1e-10);
     assert_eq!(report["durationSeconds"],serde_json::json!((1./24.) as f32 as f64));
-    assert!(report["vertexErrorSampling"].as_str().unwrap().contains("whole frames"));
+    assert!(res.report["vertexErrorSampling"].as_str().unwrap().contains("whole frames"));
     let node = g.json["nodes"].as_array().unwrap().iter().position(|n|n["name"]=="Moving").unwrap();
     let (pos,n) = accessor(&g,&g.json["meshes"][0]["primitives"][0]["attributes"]["POSITION"]);
     assert_eq!((pos.len(),n),(9,3));

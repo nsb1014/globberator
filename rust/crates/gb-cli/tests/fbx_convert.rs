@@ -134,9 +134,13 @@ fn unique_basename_only_missing_ambiguity_and_actual_glb_review() {
     let unique = p.convert("unique.glb", Some("textures"));
     let full = p.report(&unique);
     assert_eq!(unique["summary"]["resolvedExternalTextures"], 1);
-    assert_eq!(unique["summary"]["missingTextures"], 0);
+    assert!(unique["summary"].get("missingTextures").is_none());
+    assert_eq!(full["summary"]["missingTextures"], 0);
     assert_eq!(unique["missingTextures"], json!([]));
-    assert_eq!(full["summary"], unique["summary"]);
+    let counts: serde_json::Map<String, Value> = full["summary"].as_object().unwrap().iter()
+        .filter(|(_, v)| v.as_u64().is_some_and(|n| n != 0))
+        .map(|(k,v)| (k.clone(),v.clone())).collect();
+    assert_eq!(unique["summary"], Value::Object(counts));
     assert_eq!(full["resolvedTextures"].as_array().unwrap().len(), 1);
     let t = &full["resolvedTextures"][0];
     assert_eq!(t["texture"], "DiffuseTex");
@@ -208,9 +212,10 @@ fn jpeg_bytes_and_tga_png_go_through_the_real_command() {
         p.write(&format!("textures/{name}"), &source);
         let out = format!("{name}.glb");
         let r = p.convert(&out, Some("textures"));
-        assert_eq!(r["summary"]["missingTextures"], 0);
+        assert!(r["summary"].get("missingTextures").is_none());
         assert_eq!(r["summary"]["resolvedExternalTextures"], 1);
         let full = p.report(&r);
+        assert_eq!(full["summary"]["missingTextures"], 0);
         assert_eq!(full["resolvedTextures"][0]["sourceFormat"], if name.ends_with("tga") { "tga" } else { "jpeg" });
         let g = Export::read(&p.0.join(out));
         let (got_mime, bytes) = g.image();
@@ -266,4 +271,36 @@ fn rejects_existing_destinations_invalid_input_and_malformed_selected_texture() 
     assert!(!p.run(&["glb", "convert", "source.fbx", "--out", "badimage.glb", "--textures", "textures"]).status.success());
     p.no_outputs("badimage");
     assert_eq!(fs::read(p.0.join("source.fbx")).unwrap(), src);
+}
+
+
+#[test]
+fn compact_report_omits_zero_counts_rounds_time_and_names_unused_texture_slot() {
+    let p = Project::new("compact");
+    // The picture exists but is connected only to a source specular slot
+    // that this converter does not export. One native interval is 1/30 s.
+    let source = fixture::fbx("paint.png", "paint.png")
+        .replace(r#"C: "OP",312,300, "DiffuseColor""#, r#"C: "OP",312,300, "SpecularColor""#)
+        .replace("46186158000", "1539538600");
+    p.write("source.fbx", source);
+    p.write("textures/paint.png", fixture::png());
+    let compact = p.convert("compact.glb", Some("textures"));
+    let full = p.report(&compact);
+    for name in ["missingTextures", "resolvedExternalTextures", "embeddedTextures"] {
+        assert!(compact["summary"].get(name).is_none(), "{compact}");
+        assert_eq!(full["summary"][name], 0, "{full}");
+    }
+    assert_eq!(compact["missingTextures"], json!([]));
+    assert_eq!(full["missingTextures"], json!([]));
+    assert_eq!(compact["clips"][0]["name"], "Wave");
+    assert_eq!(compact["clips"][0]["durationSeconds"], 0.033);
+    let actual = full["clips"][0]["durationSeconds"].as_f64().unwrap();
+    assert!((actual - 1.0/30.0).abs() < 1e-7 && actual != 0.033, "{actual}");
+    assert!(full["unsupported"].as_array().unwrap().iter().any(|r| {
+        r["kind"] == "materialTextureSlot" && r["material"] == "HeroMat"
+            && r["slot"] == "specularColor" && r["texture"] == "DiffuseTex"
+    }), "{full}");
+    let slots = compact["unsupported"].as_array().unwrap().iter().find(|r| r["kind"] == "materialTextureSlot").unwrap();
+    assert!(slots["slots"].as_array().unwrap().iter().any(|r| r["material"] == "HeroMat" && r["slot"] == "specularColor"), "{compact}");
+    assert!(Export::read(&p.0.join("compact.glb")).doc["images"].is_null());
 }

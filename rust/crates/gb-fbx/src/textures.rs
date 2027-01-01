@@ -366,6 +366,8 @@ pub(crate) struct Image<'a> {
     pub source_format: &'static str,
     pub width: usize,
     pub height: usize,
+    /// Alpha channel in the actual validated image (including expanded PNG tRNS).
+    pub has_alpha: bool,
 }
 
 fn zeroed(bytes: usize) -> Result<Vec<u8>> {
@@ -379,12 +381,12 @@ pub(crate) fn image<'a>(bytes: &'a [u8], name: Option<&str>, budget: &mut Budget
     ensure!(!bytes.is_empty(), "selected texture file is empty");
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         ensure!(bytes.len() <= budget.output_limit(), "texture PNG exceeds remaining texture output byte budget");
-        let (width, height) = validate_png(bytes, budget)?;
-        Ok(Some(Image { bytes: Cow::Borrowed(bytes), mime: "image/png", source_format: "png", width, height }))
+        let (width, height, has_alpha) = validate_png(bytes, budget)?;
+        Ok(Some(Image { bytes: Cow::Borrowed(bytes), mime: "image/png", source_format: "png", width, height, has_alpha }))
     } else if bytes.starts_with(&[0xff, 0xd8]) {
         ensure!(bytes.len() <= budget.output_limit(), "texture JPEG exceeds remaining texture output byte budget");
         let (width, height) = validate_jpeg(bytes, budget)?;
-        Ok(Some(Image { bytes: Cow::Borrowed(bytes), mime: "image/jpeg", source_format: "jpeg", width, height }))
+        Ok(Some(Image { bytes: Cow::Borrowed(bytes), mime: "image/jpeg", source_format: "jpeg", width, height, has_alpha: false }))
     } else if name.and_then(|s| s.rsplit_once('.')).is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("tga")) {
         Ok(Some(tga_png(bytes, budget)?))
     } else {
@@ -396,7 +398,7 @@ pub(crate) fn image<'a>(bytes: &'a [u8], name: Option<&str>, budget: &mut Budget
     }
 }
 
-fn validate_png(bytes: &[u8], budget: &mut Budget<'_>) -> Result<(usize, usize)> {
+fn validate_png(bytes: &[u8], budget: &mut Budget<'_>) -> Result<(usize, usize, bool)> {
     // Same normalized still-frame layout as the existing renderer. The
     // header and pixel limits precede allocation of the output canvas; cap
     // decoder-controlled allocations as well.
@@ -419,7 +421,8 @@ fn validate_png(bytes: &[u8], budget: &mut Budget<'_>) -> Result<(usize, usize)>
     ensure!(frame.width as usize == w && frame.height as usize == h && frame.buffer_size() == size
         && frame.color_type == color && frame.bit_depth == depth, "unexpected texture PNG first-frame layout");
     reader.finish().context("invalid texture PNG ending")?;
-    Ok((w,h))
+    let has_alpha = matches!(color, png::ColorType::GrayscaleAlpha | png::ColorType::Rgba);
+    Ok((w,h,has_alpha))
 }
 
 fn validate_jpeg(bytes: &[u8], budget: &mut Budget<'_>) -> Result<(usize, usize)> {
@@ -528,7 +531,8 @@ fn tga_png<'a>(bytes: &[u8], budget: &mut Budget<'_>) -> Result<Image<'a>> {
         stream.finish().context("finish TGA texture PNG stream")?;
     }
     writer.finish().context("finish TGA texture PNG")?;
-    Ok(Image { bytes:Cow::Owned(encoded.data),mime:"image/png",source_format:"tga",width:w,height:h })
+    Ok(Image { bytes:Cow::Owned(encoded.data),mime:"image/png",source_format:"tga",width:w,height:h,
+        has_alpha:stride==4 && desc & 0x0f == 8 })
 }
 
 #[cfg(test)]
@@ -547,6 +551,7 @@ mod tests {
         input.extend_from_slice(&[0x81,1,2,3,4,0x01,5,6,7,8,9,10,11,12]);
         let limits=Limits::default(); let mut b=Budget::new(&limits);
         let image=tga_png(&input,&mut b).unwrap();
+        assert!(image.has_alpha);
         let mut reader=png::Decoder::new(image.bytes.as_ref()).read_info().unwrap();
         let mut got=vec![0;reader.output_buffer_size()];
         reader.next_frame(&mut got).unwrap();
@@ -562,6 +567,7 @@ mod tests {
         gray.extend_from_slice(&[0x81,14,0x01,26,31]);
         for (source,want) in [(&rgb,vec![1u8,2,3,4,5,6,7,8,9,10,11,12]),(&gray,vec![14u8,14,26,31])] {
             let image=tga_png(source,&mut b).unwrap();
+            assert!(!image.has_alpha);
             let mut reader=png::Decoder::new(image.bytes.as_ref()).read_info().unwrap();
             let mut got=vec![0;reader.output_buffer_size()];
             reader.next_frame(&mut got).unwrap();

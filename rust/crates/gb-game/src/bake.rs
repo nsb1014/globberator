@@ -21,8 +21,9 @@ pub fn surfaces(asset: &gb_rig::Asset) -> Vec<u32> {
         for k in 1..3 { let (a, b) = (top(&mut up, t[0]), top(&mut up, t[k])); up[a.max(b) as usize] = a.min(b); }
     }
     // A kept model may split its vertices at hard edges, and is one surface all the same.
+    let host_end = asset.cover.first().map_or(n, |p| p.vertices.start);
     for (i, &a) in asset.mesh_start.iter().enumerate() {
-        for v in a..asset.mesh_start.get(i + 1).copied().unwrap_or(n) { up[v] = a as u32; }
+        for v in a..asset.mesh_start.get(i + 1).copied().unwrap_or(host_end).min(host_end) { up[v] = a as u32; }
     }
     (0..n as u32).map(|v| top(&mut up, v)).collect()
 }

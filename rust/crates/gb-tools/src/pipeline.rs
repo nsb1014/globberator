@@ -221,7 +221,9 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool)
             joints: asset.skin_index.clone(), weights: asset.skin_weight.clone(), indices: asset.indices.clone(),
             regions: regions_of(&asset, None), targets: targets_of(&asset, None), ..Default::default() };
         (vec![m], gl::Material::Clay { name: "Globberator Clay".into(), roughness: 0.85 },
-         json!([{"name": name, "triangles": asset.indices.len() / 3, "vertices": asset.vertex_count()}]))
+         { let mut row=json!({"name": name, "triangles": asset.indices.len() / 3, "vertices": asset.vertex_count()});
+           if !asset.cover.is_empty() {row["cover"]=lod::cover_stats(&asset.cover,&asset.indices,None);}
+           json!([row]) })
     } else {
         let tl = std::time::Instant::now();
         let (mut lods, atlas) = geometry_lods(&asset, recipe, &clips, opts, &mut lod_cache)?;
@@ -234,7 +236,11 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool)
             }
         }
         let t_lod = tl.elapsed().as_millis() as u64;
-        let summary: Vec<Value> = lods.iter().enumerate().map(|(i, l)| json!({"name": format!("{name}_LOD{i}"), "triangles": l.indices.len() / 3, "vertices": l.positions.len() / 3})).collect();
+        let summary: Vec<Value> = lods.iter().enumerate().map(|(i, l)| {
+            let mut row=json!({"name": format!("{name}_LOD{i}"), "triangles": l.indices.len() / 3, "vertices": l.positions.len() / 3});
+            if !asset.cover.is_empty() {row["cover"]=lod::cover_stats(&asset.cover,&l.indices,Some(&l.source));}
+            row
+        }).collect();
         let material = if review_geometry {
             // Keep the atlas/seams and all three LODs above: they affect the actual
             // exported vertices and indices. Only the appearance is replaced.
@@ -609,7 +615,11 @@ fn geometry_lods(asset: &Asset, recipe: &Recipe, clips: &[Clip], opts: &BuildOpt
     let mixed = mixes(asset, clips);
     let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
         locked: locked.as_deref(), shapes: asset.shapes.iter().map(|s| s.moves.as_slice()).chain(mixed.iter().map(Vec::as_slice)).collect(), rings: &asset.rings };
-    crate::build_cache::lods(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding, opts.uncached, cache)
+    if asset.cover.is_empty() {
+        crate::build_cache::lods(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding, opts.uncached, cache)
+    } else {
+        crate::build_cache::cover_lods(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding, opts.uncached, cache, &asset.cover)
+    }
 }
 
 /// The exact built source views, for explicit measurements and regression tests.

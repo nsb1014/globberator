@@ -38,6 +38,7 @@ pub struct Asset {
     pub lent: Vec<crate::glide::Lent>,
     /// First vertex of each of the layout's direct meshes.
     pub mesh_start: Vec<usize>,
+    pub cover: Vec<crate::CoverPiece>,
     /// With a sculpt stack applied: the same build without it, which the
     /// joints are fitted to and the repair checks compare against.
     pub unsculpted: Option<Box<Asset>>,
@@ -366,7 +367,7 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
     let asset = Asset {
         name: recipe.name().to_string(), positions: vec![], normals: vec![], colors: vec![],
         indices: vec![], skin_index: vec![], skin_weight: vec![], bones, bone_index, contacts,
-        regions: lay.regions.clone(), region: vec![], shapes: vec![], felt: Default::default(), mesh_start: vec![], lent: vec![], layout: lay, report, ground, unsculpted: None, uncaged: None, reshape: None, rests: vec![], rings: Default::default(),
+        regions: lay.regions.clone(), region: vec![], shapes: vec![], felt: Default::default(), mesh_start: vec![], lent: vec![], layout: lay, report, ground, unsculpted: None, uncaged: None, reshape: None, rests: vec![], rings: Default::default(), cover: vec![],
     };
     if asset.layout.cages.is_empty() { Ok(asset) } else { crate::cage::apply(asset, None) }
 }
@@ -463,13 +464,16 @@ pub fn assemble(recipe: &Recipe, opts: &AssembleOptions) -> Result<Asset> {
     let layout_ms = t_layout.elapsed().as_millis() as u64;
     let mut asset = assemble_layout_inner(recipe, opts, lay, true, None)?;
     asset.report["timings"]["layout"] = json!(layout_ms);
+    if !opts.uncaged { crate::cover::append(&mut asset)?; }
     Ok(asset)
 }
 
 /// Complete the build after inspecting its resolved layout for blockers.
 pub fn assemble_layout(recipe: &Recipe, opts: &AssembleOptions, lay: Layout) -> Result<Asset> {
     // A caller-supplied layout need not be identical to a fresh recipe layout.
-    assemble_layout_inner(recipe, opts, lay, false, None)
+    let mut asset = assemble_layout_inner(recipe, opts, lay, false, None)?;
+    if !opts.uncaged { crate::cover::append(&mut asset)?; }
+    Ok(asset)
 }
 
 /// One independent field, before vertex offsets, grounding or any whole-skin
@@ -781,7 +785,7 @@ fn assemble_layout_inner(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layou
     }
     let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
-        bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, felt: Default::default(), mesh_start, lent, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![], rings: Default::default(),
+        bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, felt: Default::default(), mesh_start, lent, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![], rings: Default::default(), cover: vec![],
     };
     let mut asset = if opts.uncaged || asset.layout.cages.is_empty() { asset } else { crate::cage::apply(asset, firm)? };
     if !opts.uncaged { crate::rings::apply(&mut asset, recipe)?; }

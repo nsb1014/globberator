@@ -172,7 +172,7 @@ impl<'a> Read<'a> {
     }
     fn value(&mut self)->Option<Value> { let b=self.blob()?; if b.len()>1024*1024 {return None} serde_json::from_slice(b).ok() }
 }
-fn lod_key(d:&lod::Dense,targets:&[usize],resolution:u32,padding:Option<u32>)->String {
+fn lod_key(d:&lod::Dense,targets:&[usize],resolution:u32,padding:Option<u32>,cover:&[gb_rig::CoverPiece])->String {
     let mut k=Key::new("lod-v1");
     k.f32(d.positions);k.f32(d.normals);k.u32(d.indices);k.u16(d.skin_index);k.f32(d.skin_weight);
     k.n(usize::from(d.locked.is_some()));
@@ -182,6 +182,16 @@ fn lod_key(d:&lod::Dense,targets:&[usize],resolution:u32,padding:Option<u32>)->S
     k.n(d.rings.rows.len());for r in &d.rings.rows {k.n(r.bone);k.n(r.nth);k.n(r.of);k.put(&r.apart.to_le_bytes());k.put(&r.around.to_le_bytes());}
     k.n(targets.len());for &t in targets {k.n(t);}
     k.n(resolution as usize);k.n(usize::from(padding.is_some()));if let Some(p)=padding {k.n(p as usize);}
+    if !cover.is_empty() {
+        k.n(cover.len());
+        for p in cover {
+            k.n(p.vertices.start);k.n(p.vertices.end);k.n(p.indices.start);k.n(p.indices.end);
+            for i in p.host {k.n(i);}
+            for w in p.barycentric {k.put(&w.to_le_bytes());}
+            for v in p.root {k.put(&v.to_le_bytes());}
+            k.n(p.region as usize);
+        }
+    }
     k.finish()
 }
 fn encode_lods(lods:&[lod::Lod],atlas:&lod::Atlas)->Option<Vec<u8>> {
@@ -231,12 +241,15 @@ fn decode_lods(data:&[u8],d:&lod::Dense,targets:&[usize],resolution:u32,padding:
     r.0.is_empty().then_some((lods,lod::Atlas{info,unwrap_ms:0}))
 }
 pub(crate) fn lods(d:&lod::Dense,targets:&[usize],resolution:u32,padding:Option<u32>,fresh:bool,out:&mut Value)->anyhow::Result<(Vec<lod::Lod>,lod::Atlas)> {
+    cover_lods(d,targets,resolution,padding,fresh,out,&[])
+}
+pub(crate) fn cover_lods(d:&lod::Dense,targets:&[usize],resolution:u32,padding:Option<u32>,fresh:bool,out:&mut Value,cover:&[gb_rig::CoverPiece])->anyhow::Result<(Vec<lod::Lod>,lod::Atlas)> {
     lod::validate_texture_size(resolution as usize)?;
     if let Some(p)=padding {lod::validate_padding(resolution as usize,p)?;}
-    let Some(dir)=(!fresh).then(dir).flatten() else {status(out,"bypass","cache disabled, fresh rebuild, or unavailable");return lod::build_lods_with_padding(d,targets,resolution,padding)};
-    let key=lod_key(d,targets,resolution,padding);
+    let Some(dir)=(!fresh).then(dir).flatten() else {status(out,"bypass","cache disabled, fresh rebuild, or unavailable");return lod::build_cover_lods(d,targets,resolution,padding,cover)};
+    let key=lod_key(d,targets,resolution,padding,cover);
     if let Some(v)=get(&dir,&key,|b|decode_lods(b,d,targets,resolution,padding)) {status(out,"hit","actual inputs match");return Ok(v)}
-    let (l,a)=lod::build_lods_with_padding(d,targets,resolution,padding)?;
+    let (l,a)=lod::build_cover_lods(d,targets,resolution,padding,cover)?;
     if let Some(bytes)=encode_lods(&l,&a) {store(&dir,&key,&bytes,out);}
     else {status(out,"miss","entry too large");}
     Ok((l,a))

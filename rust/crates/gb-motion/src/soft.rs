@@ -391,10 +391,13 @@ impl<'a> Softs<'a> {
     }
 
     fn shape(&self, a: &Area, k: usize, by: &Row) -> Shape {
-        let mut moves = vec![[0f32; 3]; self.asset.vertex_count() - a.soft.carried.len()];
+        let host = self.asset.cover.first().map_or(self.asset.vertex_count(),|p|p.vertices.start);
+        let mut moves = vec![[0f32; 3]; host - a.soft.carried.len()];
         for (v, x) in by { let p = &a.soft.skin[*v as usize]; moves[p.vertex] = scale(p.out, *x as f64).map(|x| x as f32); }
         let more: Vec<[f32; 3]> = a.soft.carried.iter().map(|u| u.map_or([0.0; 3], |u| moves[u])).collect();
         moves.extend(more);
+        moves.resize(self.asset.vertex_count(),[0.0;3]);
+        gb_rig::cover::carry_moves(&self.asset.cover,&mut moves);
         let normals = gb_rig::asset::turned(&self.asset.positions, &moves, &self.asset.normals, &self.asset.indices);
         Shape { name: format!("soft_{}_{}", a.soft.name, k + 1), moves, normals }
     }

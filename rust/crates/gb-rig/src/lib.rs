@@ -35,6 +35,8 @@ pub mod skin;
 pub mod stretch;
 pub mod paint;
 pub mod asset;
+pub mod cover;
+pub use cover::CoverPiece;
 
 pub use layout::{layout, Layout, LimbEntry, PartEntry, TipContacts};
 pub use asset::{assemble, assemble_layout, volume_pivot, Asset, Bone, AssembleOptions, SculptMode};
@@ -63,6 +65,7 @@ pub fn structural_field_groups() -> Vec<gb_core::field_fact::FieldGroup> {
     groups.extend(loose::field_groups());
     groups.extend(soft::field_groups());
     groups.extend(material::field_groups());
+    groups.extend(cover::field_groups());
     groups.extend(mass::field_groups());
     groups
 }
@@ -70,5 +73,6 @@ pub fn structural_field_groups() -> Vec<gb_core::field_fact::FieldGroup> {
 pub fn structural_field_aliases() -> Vec<gb_core::field_fact::FieldAlias> {
     let mut aliases=anchor::field_aliases();
     aliases.extend(sculpt::field_aliases());
+    aliases.extend(cover::field_aliases());
     aliases
 }

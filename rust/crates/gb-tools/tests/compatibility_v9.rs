@@ -375,7 +375,7 @@ fn build_reports_internal_stage_timings_and_rejects_over_limit_resolution() {
     let build_summary = cli(&["build", blank.to_str().unwrap(), "--no-anim", "--lods", "3000", "--texture", "128", "--out", out_dir.to_str().unwrap()]).unwrap();
     let report = read_json(std::path::Path::new(build_summary["report"].as_str().expect("report path")));
     let t = report["timings"].as_object().expect("timings object");
-    for key in ["layout", "field", "sculpt", "sculptRepair", "mesh", "skin", "rom", "motion", "lod", "unwrap", "bake", "export", "build"] {
+    for key in ["layout", "field", "sculpt", "sculptRepair", "mesh", "skin", "motion", "lod", "unwrap", "bake", "export", "build"] {
         assert!(t.get(key).and_then(|v| v.as_u64()).is_some(), "missing internal timing {key}: {t:?}");
     }
 

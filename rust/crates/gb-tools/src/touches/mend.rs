@@ -753,7 +753,7 @@ impl Case<'_> {
         ensure!(!a.form || clay.is_some(), "--form goes by the clay with {name} bent, and the clay there can't be bent in stiff pieces: one shape goes through this joint, or the skin round it is on more than one surface. Leave --form out");
         if let Some(c) = clay.as_ref().filter(|_| whole_skin < most) {
             let (off, open) = self.open(&free, &patch, c, name, b, whole, false);
-            ensure!(!a.form || off.is_some(), "none of the skin round {name} shows at its furthest bend: it all lies in the crease, or where limb and body are one. --form requires visible measured skin");
+            ensure!(!a.form || off.is_some(), "none of the skin round {name} shows at its furthest bend: it all lies in the crease, or where limb and body are one. Turn the limb less, or leave --form out");
             let off = off.unwrap_or(0.0);
             if a.form && off <= LOST * self.enough {
                 report["reason"]=json!("withinMeasuredForm");
@@ -862,7 +862,7 @@ let all = free.iter().sum::<f64>().max(1e-9);
         let area = free.clone();
         self.spare(&mut free, spared);
         if !spared.is_empty() { report["heldBack"] = json!("Some of this skin would be pushed into other skin, so the shape is held back there."); }
-        ensure!(!spared.is_empty() || free.iter().any(|f| *f > 0.5), "all of the skin where they meet is protected or carries a part, so no shape may move it");
+        ensure!(!spared.is_empty() || free.iter().any(|f| *f > 0.5), "all of the skin where they meet is protected or carries a part, so no shape may move it. Turn the joints with motion clear");
         let sides = side.clone();
         let patch = Patch::new(asset, &free, move |a, b| sides[a] != 0 && sides[b] != 0 && sides[a] != sides[b]);
         let every = bad.len().div_ceil(POSES);

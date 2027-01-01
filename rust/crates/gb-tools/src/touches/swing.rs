@@ -387,7 +387,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         // Where a body hangs is what was worked out, and what it is turned from is all that it takes from the clip.
         let far = body.iter().flatten().zip(to.iter().flatten()).fold((0f64, 0f64), |m, (a, b)| (m.0.max(off(a.0, b.0)), if hangs { 0.0 } else { m.1.max(len(sub(a.1, b.1))) }));
         if far.0 < 0.2 && far.1 < 0.002 * size(&asset) * s { break (swung, curves, went, next, clip, far,projection); }
-        ensure!(passes < PASSES, "what carries {parts} moves with it, and after {PASSES} tries it is still {} m and {} degrees from where it was taken to be. the selected solver did not converge", round_sig(far.1, 3), r(far.0, 2));
+        ensure!(passes < PASSES, "what carries {parts} moves with it, and after {PASSES} tries it is still {} m and {} degrees from where it was taken to be. Name what carries it as well, or swing less with a lower --most", round_sig(far.1, 3), r(far.0, 2));
         body = to;
     };
     given = next_recipe;
@@ -420,7 +420,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             if boundary.iter().copied().chain([correction]).any(|x|x> -0.3){limit_at[i]+=1;}
         }
     }
-    ensure!(over.0 <= 0.05, "{} would go {} degrees past its limit at {} s. the candidate exceeds the authored rotation range", name(over.1), r(over.0, 1), r(over.2, 3));
+    ensure!(over.0 <= 0.05, "{} would go {} degrees past its limit at {} s. Raise --damping or --freq", name(over.1), r(over.0, 1), r(over.2, 3));
     let whole: Vec<(Vec<Quat>, Vec<V3>)> = after.iter().map(|p| p.world_all()).collect();
     let mut fixed: Vec<&str> = vec![];
     report["pieces"] = json!(heavy.iter().enumerate().map(|(i, b)| {
@@ -524,7 +524,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             let [far, turned, skin] = [0, 1, 2].map(|a| (0..looks.len()).map(|k| (seen[k][h][a], looks[k])).fold((0.0, 0.0), |m, x| if x.0 > m.0 { x } else { m }));
             // The file blends from one frame to the next, which cuts the corners of a quick clip.
             let at_frames = (0..looks.len()).step_by(2).all(|k| seen[k][h][0] <= within && seen[k][h][1] <= TWISTS);
-            ensure!(far.0 <= within && turned.0 <= TWISTS, "{} would be {} m from where the clip has it at {} s, and turned {} degrees at {} s. It may be {} m and {TWISTS} degrees. {}{}", name(b), round_sig(far.0, 3), r(far.1, 3), round_sig(turned.0, 3), r(turned.1, 3), round_sig(within, 3), if at_frames {"At saved frames but not interpolated times"} else {"At sampled poses"}, if a.within.is_some() {"; explicit --within limit"} else {""});
+            ensure!(far.0 <= within && turned.0 <= TWISTS, "{} would be {} m from where the clip has it at {} s, and turned {} degrees at {} s. It may be {} m and {TWISTS} degrees. {}{}", name(b), round_sig(far.0, 3), r(far.1, 3), round_sig(turned.0, 3), r(turned.1, 3), round_sig(within, 3), if at_frames { "At the frames it is, but not between them: raise motion.fps" } else { "The joints don't reach, or two hands pull apart: raise --most, hold fewer, mend the clip" }, if a.within.is_some() { ", or allow more with --within" } else { "" });
             Ok(json!({"bone": name(b), "straysM": round_sig(far.0, 2), "time": r(far.1, 4), "straysDeg": r(turned.0, 2), "turnTime": r(turned.1, 4), "skinMovesM": round_sig(skin.0, 2), "skinTime": r(skin.1, 4)}))
         }).collect::<Result<_>>()?;
         report["heldWithin"] = json!({"m": round_sig(within, 3), "deg": TWISTS});

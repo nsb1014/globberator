@@ -188,7 +188,7 @@ pub(crate) fn orphaned_bindings(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec
             id,
             path,
             message,
-            "A binding target must resolve in the edited rig",
+            Some(json!(id)), json!({"relation":"binding target resolves in edited rig"}),
         ));
     };
     let motion = recipe.get("motion");
@@ -334,9 +334,9 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
         Diagnostic::error(
             "rig.stale",
             recipe.name(),
-            "",
+            "--revision",
             "recipe or engine revision changed",
-            "Run rig resolve again before applying the edit"
+            Some(json!(expected)), json!({"const":revision(recipe)?})
         )
     );
     ensure!(!ops.is_empty(), "rig.emptyEdit: supply at least one edit");
@@ -430,7 +430,7 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
             candidate.name(),
             "/scale",
             error.to_string(),
-            "The declared physical scale cannot resolve for the edited core",
+            candidate.0.get("scale").cloned(), json!({"relation":"physical scale resolves for edited core"}),
         ));
     }
     let old_actions: BTreeSet<_> = actions(recipe, &original)?.into_iter().collect();
@@ -456,7 +456,7 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
             candidate.name(),
             "/motion",
             format!("{error:#}"),
-            "Selected clip bindings and controls must resolve in the edited rig",
+            error.downcast_ref::<Diagnostic>().and_then(|d|serde_json::to_value(d).ok()), json!({"relation":"selected motion resolves for edited rig"}),
         )),
     }
     edit["applicable"] = json!(diagnostics.is_empty());

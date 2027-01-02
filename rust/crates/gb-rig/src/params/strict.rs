@@ -39,7 +39,7 @@ struct NestedUnknown {
 impl NestedUnknown {
     fn diagnostic(&self) -> Diagnostic {
         Diagnostic::error("recipe.unknownField", &self.id, self.path.clone(), format!("{} has no field {:?}", self.owner, self.key),
-            format!("Use one of: {}", self.known.join(", ")))
+            Some(serde_json::json!(self.key)), serde_json::json!({"enum":self.known}))
     }
 }
 

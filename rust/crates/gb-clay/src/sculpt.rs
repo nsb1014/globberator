@@ -26,7 +26,8 @@ pub enum Mask {
     Curve { points: Vec<V3>, r: f64 },
     /// As a curve, once [`Mask::lay`] has put it on the skin. `on` is a region
     /// of the surface to draw on, by number.
-    Path { points: Vec<V3>, r: f64, on: Option<u32>, runs: Runs },
+    Path { points: Vec<V3>, r: f64, on: Option<u32>, runs: Runs,
+        source_path: String, source_on: Option<serde_json::Value> },
     /// The half-space behind the plane through `p` with outward normal `n`.
     Plane { p: V3, n: V3 },
     /// Nearer the `inside` clay than the `outside` clay, within `bounds`.
@@ -207,9 +208,9 @@ impl Mask {
     }
 
     /// Put every path in it where `put` says its points go, on the surface it names.
-    pub fn lay(&mut self, put: &dyn Fn(&[V3], Option<u32>) -> Result<Vec<V3>>) -> Result<()> {
+    pub fn lay(&mut self, put: &dyn Fn(&[V3], Option<u32>, &str, Option<&serde_json::Value>) -> Result<Vec<V3>>) -> Result<()> {
         match self {
-            Mask::Path { points, on, runs, .. } => { *points = put(points, *on)?; *runs = Runs::of(points); }
+            Mask::Path { points, on, runs, source_path, source_on, .. } => { *points = put(points, *on, source_path, source_on.as_ref())?; *runs = Runs::of(points); }
             Mask::Union(m) | Mask::Intersect(m) => for m in m { m.lay(put)?; },
             Mask::Invert(m) => m.lay(put)?,
             _ => {}
@@ -644,7 +645,7 @@ mod tests {
             op("twist", Kind::Twist { degrees: 30.0, length: 0.1 }, Mask::Sphere { c: [0.3, 0.0, 0.0], r: 0.06 }),
             op("folds", Kind::Folds { height: 0.01, size: 0.05, uneven: 0.5, seed: 3 }, Mask::Capsule { a: [-0.1, 0.0, 0.0], b: [0.1, 0.0, 0.0], r: 0.2 }),
             op("noise", Kind::Noise { amount: 0.01, size: 0.05, seed: 7 }, Mask::Sphere { c: [0.0, 0.2, 0.0], r: 0.05 }),
-            op("crease", Kind::Crease { raise: -0.03, pinch: 0.5 }, Mask::Path { points: vec![[0.0, 0.0, 0.25], [0.05, 0.05, 0.24], [0.1, 0.1, 0.2]], r: 1e-6, on: None, runs: Runs::default() }),
+            op("crease", Kind::Crease { raise: -0.03, pinch: 0.5 }, Mask::Path { points: vec![[0.0, 0.0, 0.25], [0.05, 0.05, 0.24], [0.1, 0.1, 0.2]], r: 1e-6, on: None, runs: Runs::default(), source_path: String::new(), source_on: None }),
         ]
     }
 

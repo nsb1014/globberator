@@ -101,5 +101,7 @@ fn static_selected_views_do_not_claim_clip_clearance() {
     }
     let e=cli(&["render","--glb",b["glb"].as_str().unwrap(),"--show","stretch","--clip","endpoint",
         "--out",dir.join("missing").to_str().unwrap()]).unwrap_err();
-    assert!(e.to_string().contains("endpoint"),"{e}");
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.received.clone()),("render.unknownClip","--clip",Some(json!("endpoint"))));
+    assert_eq!(d.allowed["enum"],json!([]));
 }

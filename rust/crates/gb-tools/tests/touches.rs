@@ -203,12 +203,18 @@ fn the_same_input_gives_the_same_report_from_a_file_or_a_recipe_and_a_scan_agree
         let of = |r: &Value| num(&pair(r, "body", side).unwrap_or_else(|| panic!("{side}: {r}"))["worst"]["depthM"]);
         assert!((of(&scan) - of(&named)).abs() < 5e-4 && (of(&clay) - of(&named)).abs() < 0.004, "{} {} {}", of(&scan), of(&named), of(&clay));
     }
-    let e = touch(&recipe, &["--lod", "1"]).unwrap_err().to_string();
-    assert!(e.contains("Build it"), "{e}");
-    let e = touch(&file, &["--between", "arm_L,wing"]).unwrap_err().to_string();
-    assert!(e.contains("wing") && e.contains("arm_R"), "{e}");
-    let e = touch(&file, &["--between", "arm_L,bone:arm_1_L"]).unwrap_err().to_string();
-    assert!(e.contains("share skin"), "{e}");
+    let e = touch(&recipe, &["--lod", "1"]).unwrap_err();
+    let diag=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((diag.code,diag.path.as_str(),diag.received.clone()),("touch.recipeLod","--lod",Some(json!(1))));
+    assert_eq!(diag.allowed["const"],0);
+    let e = touch(&file, &["--between", "arm_L,wing"]).unwrap_err();
+    let diag=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((diag.code,diag.path.as_str(),diag.received.clone()),("touch.unknownSelection","--between",Some(json!("wing"))));
+    assert!(diag.allowed["examplesOfAvailableGroups"].as_array().unwrap().contains(&json!("arm_R")));
+    let e = touch(&file, &["--between", "arm_L,bone:arm_1_L"]).unwrap_err();
+    let diag=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((diag.code,diag.path.as_str(),diag.received.clone()),("touch.sharedSkin","--between",Some(json!(["arm_L","bone:arm_1_L"]))));
+    assert_eq!(diag.allowed["disjointSkin"],true);
     let bone = touch(&file, &["--between", "bone:arm_2,body"]).unwrap();
     assert_eq!(bone["pairs"].as_array().unwrap().len(), 2, "{bone}");
 }
@@ -244,25 +250,35 @@ fn what_a_recipe_means_decides_what_is_wrong() {
 
 #[test]
 fn a_touch_that_cannot_be_read_says_where_and_what_to_write() {
-    let refused = |row: Value| -> (String, String) {
+    let refused = |row: Value| -> gb_core::diagnostic::Diagnostic {
         let mut r = creature();
         r["motion"]["touches"] = json!([row]);
         let e = gb_tools::build_asset(&Recipe::from_value(r).unwrap(), &gb_tools::BuildOptions { texture: 64, ao_rays: 4, voxel: Some(0.03), triangles: vec![1000], ..Default::default() }).err().expect("refused");
         let d = e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{e:#}"));
-        (d.path.clone(), format!("{} {}", d.message, d.fix))
+        d.clone()
     };
-    for (row, path, says) in [
-        (json!({"between": ["arm", "body"], "as": "poke"}), "/motion/touches/0/as", "press"),
-        (json!({"between": ["arm"], "as": "rest"}), "/motion/touches/0/between", "two parts"),
-        (json!({"between": ["arm", "body"], "as": "press"}), "/motion/touches/0/depth", "depth"),
-        (json!({"between": ["arm", "body"], "as": "rest", "gap": 0.1}), "/motion/touches/0/gap", "clear"),
-        (json!({"between": ["arm", "wing"], "as": "rest"}), "/motion/touches/0/between/1", "arm_L"),
-        (json!({"between": ["bone:arm_9", "body"], "as": "rest"}), "/motion/touches/0/between/0", "bone:NAME"),
-        (json!({"between": ["arm", "body"], "as": "rest", "clips": ["nap"]}), "/motion/touches/0/clips/0", "motion.clips"),
-        (json!({"between": ["arm", "body"], "as": "rest", "depht": 1}), "/motion/touches/0/depht", "depth"),
+    for (row,path,code,received) in [
+        (json!({"between":["arm","body"],"as":"poke"}),"/motion/touches/0/as","motion.touchKind",Some(json!("poke"))),
+        (json!({"between":["arm"],"as":"rest"}),"/motion/touches/0/between","motion.touchBetween",Some(json!(["arm"]))),
+        (json!({"between":["arm","body"],"as":"press"}),"/motion/touches/0/depth","motion.touchPressDepth",None),
+        (json!({"between":["arm","body"],"as":"rest","gap":0.1}),"/motion/touches/0/gap","motion.touchFieldKind",Some(json!(0.1))),
+        (json!({"between":["arm","wing"],"as":"rest"}),"/motion/touches/0/between/1","rig.orphanBinding",Some(json!("wing"))),
+        (json!({"between":["bone:arm_9","body"],"as":"rest"}),"/motion/touches/0/between/0","rig.orphanBinding",Some(json!("bone:arm_9"))),
+        (json!({"between":["arm","body"],"as":"rest","clips":["nap"]}),"/motion/touches/0/clips/0","motion.unknownClip",Some(json!("nap"))),
+        (json!({"between":["arm","body"],"as":"rest","depht":1}),"/motion/touches/0/depht","motion.touchField",Some(json!("depht"))),
     ] {
-        let (at, text) = refused(row.clone());
-        assert!(at == path && text.contains(says), "{row}: {at} {text}");
+        let d=refused(row.clone());
+        assert_eq!((d.code,d.path.as_str(),d.received.clone()),(code,path,received),"{row}");
+        match code {
+            "motion.touchKind"=>assert_eq!(d.allowed["enum"],json!(["clear","rest","press"])),
+            "motion.touchBetween"=>assert_eq!((d.allowed["minItems"].as_u64(),d.allowed["maxItems"].as_u64()),(Some(2),Some(2))),
+            "motion.touchPressDepth"=>assert_eq!(d.allowed["exclusiveMinimum"],0),
+            "motion.touchFieldKind"=>assert_eq!(d.allowed["not"],json!({})),
+            "rig.orphanBinding"=>assert!(d.allowed["partNames"].as_array().unwrap().contains(&json!("arm_L"))),
+            "motion.unknownClip"=>assert!(d.allowed["enum"].as_array().unwrap().contains(&json!("press"))),
+            "motion.touchField"=>assert!(d.allowed["enum"].as_array().unwrap().contains(&json!("depth"))),
+            _=>unreachable!(),
+        }
     }
 }
 
@@ -485,8 +501,11 @@ fn a_thing_that_moves_by_itself_meets_the_body_at_every_level_and_again_with_lik
     other[8..12].copy_from_slice(&n.to_le_bytes());
     let foreign = dir.join("foreign.glb");
     std::fs::write(&foreign, other).unwrap();
-    let e = touch(&foreign, &[]).unwrap_err().to_string();
-    assert!(e.contains("detail levels") && e.contains("ball-0"), "{e}");
+    let e = touch(&foreign, &[]).unwrap_err();
+    let diag=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((diag.code,diag.path.as_str()),("touch.ambiguousLods","input"));
+    assert!(diag.received.as_ref().unwrap().as_array().unwrap().contains(&json!("ball-0")));
+    assert_eq!(diag.allowed["anyOf"][0]["maxItems"],1);
 }
 
 /// Studs along the flank, each a part, some of them into the next.
@@ -508,9 +527,12 @@ fn a_number_in_a_name_is_not_a_row() {
     let file = export(&dir, "a.glb", &r);
     let scan = touch(&file, &[]).unwrap();
     assert!(pair(&scan, "stud_1", "stud_2").is_some(), "two parts, each with its own name: {scan}");
-    let e = touch(&file, &["--between", "stud,body"]).unwrap_err().to_string();
-    assert!(e.contains("stud_1") && e.contains("bead") && !e.contains("bead_2"), "{e}");
-    assert!(e.contains("--list"),"{e}");
+    let e = touch(&file, &["--between", "stud,body"]).unwrap_err();
+    let diag=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((diag.code,diag.path.as_str(),diag.received.clone()),("touch.unknownSelection","--between",Some(json!("stud"))));
+    let groups=diag.allowed["examplesOfAvailableGroups"].as_array().unwrap();
+    assert!(groups.contains(&json!("stud_1")) && groups.contains(&json!("bead")) && !groups.contains(&json!("bead_2")));
+    assert_eq!(diag.allowed["listCommand"],"motion touch --list");
     let listed = touch(&file, &["--list","--lod","all"]).unwrap();
     assert!(listed.get("pairs").is_none() && listed.get("asMeant").is_none(),"{listed}");
     assert_eq!(listed["lods"].as_array().unwrap().len(),3);
@@ -528,10 +550,14 @@ fn a_number_in_a_name_is_not_a_row() {
     let recipe = save(&dir,"static.json",&static_recipe);
     assert_eq!(touch(&recipe,&["--list"]).unwrap()["lods"][0]["name"],"clay");
     for args in [["--between","arm_L,body"],["--clips","press"],["--from","0"],["--to","1"],["--seat","0.1"],["--tolerance","0.1"],["--like","not-opened.json"],["--out","not-written"]] {
-        let error=touch(&recipe,&["--list",args[0],args[1]]).unwrap_err().to_string();
-        assert!(error.contains("--list only discovers names"),"{error}");
+        let error=touch(&recipe,&["--list",args[0],args[1]]).unwrap_err();
+        let diag=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((diag.code,diag.path.as_str()),("touch.listOptions","--list"));
+        assert_eq!(diag.received.as_ref().unwrap()[args[0]],json!([args[1]]));
     }
-    assert!(touch(&recipe,&["--list","--video"]).unwrap_err().to_string().contains("--list only discovers names"));
+    let error=touch(&recipe,&["--list","--video"]).unwrap_err();
+    let diag=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((diag.code,diag.path.as_str()),("touch.listOptions","--list"));
     // A row is one part, and each of its pieces can still be named.
     for (side, all) in [("bead", "bead"), ("bead_2", "bead_2"), ("bead_1+bead_2+bead_3", "bead")] {
         assert!(pair(&touch(&file, &["--between", &format!("{side},arm_L")]).unwrap(), all, "arm_L").is_some(), "{side}");
@@ -562,10 +588,13 @@ fn many_parts_are_looked_through_as_well_as_each_pair_alone() {
     let groups=list["lods"][0]["groups"].as_array().unwrap();
     assert_eq!(groups.len(),names.len());
     assert!(names.iter().all(|n| groups.iter().any(|g|g["name"]==n.as_str())));
-    let e=touch(&file,&["--between","missing,body"]).unwrap_err().to_string();
-    assert!(e.contains("Showing 6 of 43") && e.contains("--list") && e.len()<500,"{e}");
-    // The error is bounded; all omitted names remain available in JSON.
-    assert!(groups.iter().skip(6).any(|g|!e.contains(g["name"].as_str().unwrap())),"{e}");
+    let e=touch(&file,&["--between","missing,body"]).unwrap_err();
+    let diag=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((diag.code,diag.path.as_str(),diag.received.clone()),("touch.unknownSelection","--between",Some(json!("missing"))));
+    let previews=diag.allowed["examplesOfAvailableGroups"].as_array().unwrap();
+    assert_eq!(previews.len(),6);assert_eq!(diag.allowed["groupCount"],43);assert_eq!(diag.allowed["listCommand"],"motion touch --list");
+    // The error is bounded; all omitted names remain available in the list result.
+    assert!(groups.iter().skip(6).any(|g|!previews.contains(&g["name"])));
     assert_eq!(scan["sampledPairMeasurements"].as_u64().unwrap() as usize, names.len() * (names.len() + 1) / 2, "every pair is sampled");
     assert_eq!(shown["sampledPairMeasurements"], scan["sampledPairMeasurements"]);
     for k in ["pairsWithoutInsideOrDeclaredViolation", "sampledPairsWithoutInsideOrDeclaredViolation"] {

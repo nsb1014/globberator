@@ -4,7 +4,7 @@
 use crate::{diagnostic::{Diagnostic,pointer},json as j,math::*};
 use anyhow::Result;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use crate::field_fact::{FieldFact, FieldGroup, keys};
 
 const TYPE: FieldFact = FieldFact::new("type", "fixed, hinge, swing or free; omit for translation/scale only. No declaration means no rotation authority.");
@@ -75,40 +75,40 @@ pub struct Declaration {
     #[serde(skip_serializing_if="Vec::is_empty")]
     pub unresolved:Vec<&'static str>,
 }
-fn err(code:&'static str,id:&str,path:String,message:String,fix:&str)->anyhow::Error{
-    Diagnostic::error(code,id,path,message,fix).into()
+fn err(code:&'static str,id:&str,path:String,message:String,received:Option<Value>,allowed:Value)->anyhow::Error{
+    Diagnostic::error(code,id,path,message,received,allowed).into()
 }
 fn number(v:&Value,id:&str,path:&str)->Result<f64>{
-    v.as_f64().filter(|x|x.is_finite()).ok_or_else(||err("recipe.invalidField",id,path.into(),"expected a finite number".into(),"Supply a finite number"))
+    v.as_f64().filter(|x|x.is_finite()).ok_or_else(||err("recipe.invalidField",id,path.into(),"expected a finite number".into(),Some(v.clone()),json!({"type":"number"})))
 }
 pub fn range(v:&Value,id:&str,path:&str)->Result<[f64;2]>{
-    let a=v.as_array().filter(|a|a.len()==2).ok_or_else(||err("rig.invalidLimit",id,path.into(),"range must be [min,max]".into(),"Supply ordered finite min and max"))?;
+    let a=v.as_array().filter(|a|a.len()==2).ok_or_else(||err("rig.invalidLimit",id,path.into(),"range must be [min,max]".into(),Some(v.clone()),json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"},"ordered":true})))?;
     let lo=number(&a[0],id,&format!("{path}/0"))?;
     let hi=number(&a[1],id,&format!("{path}/1"))?;
-    if lo>hi{return Err(err("rig.invalidLimit",id,path.into(),format!("min {lo} exceeds max {hi}"),"Supply an ordered interval"));}
+    if lo>hi{return Err(err("rig.invalidLimit",id,path.into(),format!("min {lo} exceeds max {hi}"),Some(v.clone()),json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"},"ordered":true})));}
     Ok([lo,hi])
 }
 fn vector(v:&Value,id:&str,path:&str)->Result<V3>{
     let a=v.as_array().filter(|a|a.len()==3).and_then(|_|j::v3(v))
         .filter(|a|a.iter().all(|x|x.is_finite()))
-        .ok_or_else(||err("rig.invalidFrame",id,path.into(),"expected a finite nonzero direction".into(),"Supply a nonzero [x,y,z]"))?;
+        .ok_or_else(||err("rig.invalidFrame",id,path.into(),"expected a finite nonzero direction".into(),Some(v.clone()),json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"minMaxAbs":1e-9})))?;
     // Normalize after dividing by the largest component so finite very
     // large coordinates cannot overflow the squared norm into a zero axis.
     let max=a.iter().map(|x|x.abs()).fold(0.,f64::max);
-    if max<1e-9{return Err(err("rig.invalidFrame",id,path.into(),"expected a finite nonzero direction".into(),"Supply a nonzero [x,y,z]"));}
+    if max<1e-9{return Err(err("rig.invalidFrame",id,path.into(),"expected a finite nonzero direction".into(),Some(v.clone()),json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"minMaxAbs":1e-9})));}
     Ok(norm(a.map(|x|x/max)))
 }
 pub fn frame(forward:V3,up:V3,id:&str,path:&str)->Result<[V3;3]>{
     let r=cross(up,forward);
-    if len(r)<=1e-6{return Err(err("rig.invalidFrame",id,path.into(),"forward and up are collinear".into(),"Give non-collinear reference directions"));}
+    if len(r)<=1e-6{return Err(err("rig.invalidFrame",id,path.into(),"forward and up are collinear".into(),Some(json!({"forward":forward,"up":up})),json!({"minimumCrossLength":1e-6,"exclusive":true})));}
     let r=norm(r);let f=norm(forward);Ok([r,norm(cross(f,r)),f])
 }
 fn box_range(v:&Value,id:&str,path:&str,scale:bool)->Result<BoxRange>{
-    let a=v.as_array().filter(|a|a.len()==3).ok_or_else(||err("rig.invalidLimit",id,path.into(),"expected three [min,max] intervals for x,y,z".into(),"Supply an explicit range for each axis"))?;
+    let a=v.as_array().filter(|a|a.len()==3).ok_or_else(||err("rig.invalidLimit",id,path.into(),"expected three [min,max] intervals for x,y,z".into(),Some(v.clone()),json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"},"ordered":true}})))?;
     let mut out=[[0.;2];3];
     for k in 0..3{
         out[k]=range(&a[k],id,&format!("{path}/{k}"))?;
-        if scale&&out[k][0]<=0.{return Err(err("rig.invalidLimit",id,format!("{path}/{k}"),"scale factors must be positive".into(),"Supply a positive interval; 1 is the bind scale"));}
+        if scale&&out[k][0]<=0.{return Err(err("rig.invalidLimit",id,format!("{path}/{k}"),"scale factors must be positive".into(),Some(a[k].clone()),json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number","exclusiveMinimum":0},"ordered":true})));}
     }
     Ok(out)
 }
@@ -117,13 +117,13 @@ fn box_range(v:&Value,id:&str,path:&str,scale:bool)->Result<BoxRange>{
 /// Incomplete authored legacy rows are represented as unresolved rather
 /// than treated as free. Callers validate applicability in the actual rig.
 pub fn read(v:&Value,id:&str,path:&str,inner:bool)->Result<Declaration>{
-    let o=v.as_object().ok_or_else(||err("recipe.invalidField",id,path.into(),"joint declaration must be an object".into(),"Use a flat joint constraint object"))?;
+    let o=v.as_object().ok_or_else(||err("recipe.invalidField",id,path.into(),"joint declaration must be an object".into(),Some(v.clone()),json!({"type":"object"})))?;
     let mut d=Declaration::default();
     let kind=v["type"].as_str();
-    if v.get("type").is_some()&&kind.is_none(){return Err(err("recipe.invalidField",id,format!("{path}/type"),"type must be a string".into(),"Use fixed, hinge, swing or free"));}
+    if v.get("type").is_some()&&kind.is_none(){return Err(err("recipe.invalidField",id,format!("{path}/type"),"type must be a string".into(),v.get("type").cloned(),json!({"enum":if inner {vec!["fixed","hinge","swing","free","ball"]} else {vec!["fixed","hinge","swing","free"]}})));}
     let is_bend=inner&&v.get("bend").is_some();
     if kind==Some("ball")&&v.get("axis").is_some(){
-        return Err(err("rig.invalidLimit",id,format!("{path}/axis"),"a ball joint does not specify one hinge axis".into(),"The legacy inner-joint ball form has forward/up fields but no axis field"));
+        return Err(err("rig.invalidLimit",id,format!("{path}/axis"),"a ball joint does not specify one hinge axis".into(),v.get("axis").cloned(),json!({"not":{}})));
     }
     let allowed:&[&str]=match(kind,is_bend){
         (Some("fixed"),false)=>&FIXED_KEYS,
@@ -136,9 +136,9 @@ pub fn read(v:&Value,id:&str,path:&str,inner:bool)->Result<Declaration>{
         (Some("ball"),_) if inner=>&BALL_KEYS,
         (None,false) if inner=>&INNER_UNTYPED_KEYS,
         (None,false)=>&UNTYPED_KEYS,
-        _=>return Err(err("recipe.invalidField",id,format!("{path}/type"),"unknown or inapplicable rotation type".into(),"Use fixed, hinge, swing or free; indexed inner joints may use bend")),
+        _=>return Err(err("recipe.invalidField",id,format!("{path}/type"),"unknown or inapplicable rotation type".into(),v.get("type").cloned(),json!({"enum":if inner {vec!["fixed","hinge","swing","free","ball"]} else {vec!["fixed","hinge","swing","free"]}}))),
     };
-    for k in o.keys(){if !allowed.contains(&k.as_str()){return Err(err("recipe.unknownField",id,format!("{path}/{}",pointer(k)),format!("{k:?} is not a field here"),&format!("Use {}",allowed.join(", "))));}}
+    for k in o.keys(){if !allowed.contains(&k.as_str()){return Err(err("recipe.unknownField",id,format!("{path}/{}",pointer(k)),format!("{k:?} is not a field here"),Some(json!(k)),json!({"enum":allowed})));}}
     let mut get_num=|k:&'static str,default:f64,required:bool|->Result<f64>{
         if let Some(x)=v.get(k){number(x,id,&format!("{path}/{k}"))}
         else{if required{d.unresolved.push(k);}Ok(default)}
@@ -153,17 +153,17 @@ pub fn read(v:&Value,id:&str,path:&str,inner:bool)->Result<Declaration>{
         }
         (Some("hinge"),false)=>{
             let min=get_num("min",-180.,true)?;let max=get_num("max",180.,true)?;let reference=get_num("reference",0.,false)?;
-            if min>max{return Err(err("rig.invalidLimit",id,format!("{path}/min"),format!("min {min} exceeds max {max}"),"Supply ordered bounds"));}
-            if min-reference< -180.-1e-9||max-reference>180.+1e-9{return Err(err("rig.invalidLimit",id,format!("{path}/reference"),"rest-relative hinge interval must be within ±180 degrees".into(),"The min-reference and max-reference bounds must lie within -180 to 180 degrees"));}
+            if min>max{return Err(err("rig.invalidLimit",id,format!("{path}/min"),format!("min {min} exceeds max {max}"),Some(json!(min)),json!({"type":"number","maximum":max})));}
+            if min-reference< -180.-1e-9||max-reference>180.+1e-9{return Err(err("rig.invalidLimit",id,format!("{path}/reference"),"rest-relative hinge interval must be within ±180 degrees".into(),v.get("reference").cloned(),json!({"type":"number","minimum":max-180.-1e-9,"maximum":min+180.+1e-9})));}
             let axis=if let Some(x)=v.get("axis"){vector(x,id,&format!("{path}/axis"))?}else{d.unresolved.push("axis");[1.,0.,0.]};
             Some(Rotation::Hinge{axis,min,max,reference})
         }
         (Some("swing"),false)=>{
-            if v.get("reference").is_some(){return Err(err("rig.invalidLimit",id,format!("{path}/reference"),"a swing is measured from rest".into(),"Remove reference"));}
+            if v.get("reference").is_some(){return Err(err("rig.invalidLimit",id,format!("{path}/reference"),"a swing is measured from rest".into(),v.get("reference").cloned(),json!({"not":{}})));}
             let cone=get_num("cone",45.,true)?;
-            if !(0. ..=180.).contains(&cone){return Err(err("rig.invalidLimit",id,format!("{path}/cone"),"cone is outside 0 to 180 degrees".into(),"Supply 0 to 180 degrees"));}
+            if !(0. ..=180.).contains(&cone){return Err(err("rig.invalidLimit",id,format!("{path}/cone"),"cone is outside 0 to 180 degrees".into(),Some(json!(cone)),json!({"type":"number","minimum":0,"maximum":180})));}
             let twist=if let Some(x)=v.get("twist"){range(x,id,&format!("{path}/twist"))?}else{d.unresolved.push("twist");[0.,0.]};
-            if twist[0]< -180.||twist[1]>180.{return Err(err("rig.invalidLimit",id,format!("{path}/twist"),"twist range must be within ±180 degrees".into(),"Supply signed twist bounds"));}
+            if twist[0]< -180.||twist[1]>180.{return Err(err("rig.invalidLimit",id,format!("{path}/twist"),"twist range must be within ±180 degrees".into(),v.get("twist").cloned(),json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number","minimum":-180,"maximum":180},"ordered":true})));}
             let axis=if let Some(x)=v.get("axis"){vector(x,id,&format!("{path}/axis"))?}else{d.unresolved.push("axis");[0.,0.,1.]};
             let up=v.get("up").map(|x|vector(x,id,&format!("{path}/up"))).transpose()?;
             if let Some(u)=up{frame(axis,u,id,path)?;}else{d.unresolved.push("up");}
@@ -220,7 +220,11 @@ mod tests{
         }
         assert!(read(&json!({"type":"hinge","axis":[1,0,0],"bend":[0,20]}),"j","/j",false).is_err());
         assert!(read(&json!({"type":"hinge","axis":[1,0,0],"bend":[0,20]}),"j","/j",true).is_ok());
-        assert!(read(&json!({"type":"swing","reference":0}),"j","/j",false).unwrap_err().to_string().contains("measured from rest"));
+        let e=read(&json!({"type":"swing","reference":0}),"j","/j",false).unwrap_err();
+        let d=e.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("rig.invalidLimit","/j/reference"));
+        assert_eq!(d.received, Some(json!(0)));
+        assert_eq!(d.allowed,json!({"not":{}}));
     }
     #[test]
     fn typed_declarations_retain_missing_fields_and_mirror_polar_ranges(){

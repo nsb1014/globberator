@@ -1,7 +1,7 @@
 //! Plan the same clip selection used by the recorder, without sampling frames.
 use crate::anim::{record, AnimRig, Animator};
 use anyhow::{bail, ensure, Context, Result};
-use gb_core::{json as j, Recipe};
+use gb_core::{diagnostic::Diagnostic,json as j, Recipe};
 use gb_rig::Asset;
 use serde_json::{json, Value};
 
@@ -54,21 +54,21 @@ impl Inputs<'_> {
 pub(crate) fn validate_spec(name: &str, raw: &Value) -> Result<()> {
     let at = format!("motion.clips.{name}");
     let fields = raw.as_object().with_context(|| format!("motion.unavailable: {at} expected an authored clip object"))?;
-    if fields.contains_key("supportSchedule") { return Err(gb_core::diagnostic::removed_support_schedule(name).into()); }
+    if fields.contains_key("supportSchedule") { return Err(gb_core::diagnostic::removed_support_schedule(name,raw.get("supportSchedule").cloned()).into()); }
     for key in ["style","overlay","wholeBody","walkSpeed","trunkFlexibility"] {
         if let Some(value)=fields.get(key) {
             let suffix=if key=="style" { value.as_object().and_then(|o|o.iter().next()).map(|(k,_)|k.as_str()) } else { None };
             let path=format!("/motion/clips/{}/{}{}",pointer(name),key,suffix.map_or_else(String::new,|k|format!("/{}",pointer(k))));
             let dotted=format!("{at}.{key}{}",suffix.map_or_else(String::new,|k|format!(".{k}")));
-            return Err(gb_core::diagnostic::removed_gait_control(name,&path,&dotted).into());
+            return Err(gb_core::diagnostic::removed_gait_control(name,&path,&dotted,Some(suffix.map_or(value,|k|&value[k]).clone())).into());
         }
     }
     for key in ["base","gait","finWave","type","tail","period","stride","duty","lift","drop","legs","offsets","bob","roll","yaw","headNod","pitch","flex",
         "duration","dips","lower","trunkPitch","chestPitch","headPitch","sniffAmp","sniffRate","noseHeight","maxNeck","breath","sway","look"] {
-        ensure!(!fields.contains_key(key), "motion.legacyControls: {at}.{key} is retired");
+        if let Some(value)=fields.get(key) { return Err(Diagnostic::error("motion.legacyControls",name,format!("/motion/clips/{}/{}",pointer(name),pointer(key)),"retired clip control",Some(value.clone()),json!({"not":{}})).into()); }
     }
     if let Some(from) = fields.get("from") {
-        ensure!(from == "rest", "{at}.from: only rest is supported; received {from}");
+        if from!="rest" { return Err(Diagnostic::error("motion.from",name,format!("/motion/clips/{}/from",pointer(name)),"only rest is supported",Some(from.clone()),json!({"const":"rest"})).into()); }
     }
     if raw.get("blend").is_some() { return Ok(()); }
     ensure!(raw.get("weight").is_none() && raw.get("phasePairs").is_none(),"{at}: weight and phasePairs belong to a blend declaration");
@@ -90,17 +90,17 @@ pub fn selected_names(recipe: &Recipe, only: Option<&[String]>) -> Result<Vec<St
     let motion = recipe.get("motion");
     ensure!(motion["clips"].is_null() || motion["clips"].is_object(), "motion.clips: expected an object of declared clips");
     for key in ["locomotion", "bell", "gait"] {
-        ensure!(motion.get(key).is_none(), "motion.legacyControls: motion.{key} is retired");
+        if let Some(value)=motion.get(key) { return Err(Diagnostic::error("motion.legacyControls","motion",format!("/motion/{}",pointer(key)),"retired motion control",Some(value.clone()),json!({"not":{}})).into()); }
     }
     for (name,raw) in motion["clips"].as_object().into_iter().flatten() {
-        if raw.get("supportSchedule").is_some() { return Err(gb_core::diagnostic::removed_support_schedule(name).into()); }
+        if raw.get("supportSchedule").is_some() { return Err(gb_core::diagnostic::removed_support_schedule(name,raw.get("supportSchedule").cloned()).into()); }
     }
     for key in ["style","wholeBody","walkSpeed"] {
         if let Some(value)=motion.get(key) {
             let suffix=if key=="style" {value.as_object().and_then(|o|o.iter().next()).map(|(k,_)|k.as_str())}else{None};
             let path=format!("/motion/{key}{}",suffix.map_or_else(String::new,|k|format!("/{}",pointer(k))));
             let dotted=format!("motion.{key}{}",suffix.map_or_else(String::new,|k|format!(".{k}")));
-            return Err(gb_core::diagnostic::removed_gait_control("motion",&path,&dotted).into());
+            return Err(gb_core::diagnostic::removed_gait_control("motion",&path,&dotted,Some(suffix.map_or(value,|k|&value[k]).clone())).into());
         }
     }
     crate::environment::Environment::all(recipe)?;
@@ -115,7 +115,7 @@ pub fn selected_names(recipe: &Recipe, only: Option<&[String]>) -> Result<Vec<St
     } else { motion["clips"].as_object().into_iter().flatten().map(|(name,_)|name.clone()).collect() };
     for name in &names {
         if motion["clips"].get(name).is_none() {
-            return Err(gb_core::diagnostic::Diagnostic::error("motion.unavailable",name.as_str(),format!("/motion/clips/{}",pointer(name)),format!("no declared clip {name:?}"),"").into());
+            return Err(gb_core::diagnostic::Diagnostic::error("motion.unavailable",name.as_str(),format!("/motion/clips/{}",pointer(name)),format!("no declared clip {name:?}"),Some(json!(name)),json!({"enum":motion["clips"].as_object().into_iter().flatten().map(|(name,_)|name).collect::<Vec<_>>() })).into());
         }
         crate::reuse::check_chain(recipe, name)?;
     }
@@ -286,6 +286,7 @@ mod authored_selection_tests {
         let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
         assert_eq!(d.code,"motion.removedSupportSchedule");
         assert_eq!(d.path,"/motion/clips/stride/supportSchedule");
-        assert_eq!(d.fix,"Clip field schema: globberator describe --field motion.clips");
+        assert_eq!(d.received,Some(complete.get("motion")["clips"]["stride"]["supportSchedule"].clone()));
+        assert_eq!(d.allowed,json!({"not":{}}));
     }
 }

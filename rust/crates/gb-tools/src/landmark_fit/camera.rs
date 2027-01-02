@@ -46,6 +46,7 @@ pub(super) struct Camera {
 impl Camera {
     pub fn read(name: &str, c: &CameraSpec) -> Result<Self> {
         let at = format!("motion fit: cameras.{name}");
+        let path=format!("/cameras/{}",gb_core::diagnostic::pointer(name));
         ensure!(!name.is_empty() && c.image_size.iter().all(|&v|(1..=32768).contains(&v)), "{at}.imageSize: give [width,height] in pixels (1..32768)");
         ensure!(super::finite(c.origin_m), "{at}.originM: expected finite recipeWorld metres");
         let axes = [c.right,c.down,c.forward];
@@ -53,7 +54,7 @@ impl Camera {
         ensure!(axes.iter().all(|&v|super::finite(v) && (len(v)-1.).abs()<=tol)
             && dot(c.right,c.down).abs()<=tol && dot(c.right,c.forward).abs()<=tol && dot(c.down,c.forward).abs()<=tol
             && len(sub(cross(c.right,c.down),c.forward))<=tol,
-            "{at}: right, down and forward must be an orthonormal right-handed camera basis (right × down = forward)");
+            gb_core::diagnostic::Diagnostic::error("fit.cameraBasis",name,&path,"camera basis is not right-handed orthonormal",Some(json!({"right":c.right,"down":c.down,"forward":c.forward})),json!({"orthonormal":true,"rightHanded":true,"tolerance":tol})));
         ensure!([c.cx,c.cy].iter().all(|x|x.is_finite() && x.abs()<=1e7), "{at}: cx and cy must be finite pixel coordinates");
         ensure!(c.near_m.is_finite() && (1e-8..=1e4).contains(&c.near_m), "{at}.nearM: expected positive metres in [1e-8,10000]");
         let positive = |x:f64| x.is_finite() && x>0. && x<=1e7;
@@ -65,7 +66,7 @@ impl Camera {
                 Projection::Perspective([fx,fy])
             }
             ProjectionKind::Orthographic => {
-                ensure!(c.fx.is_none() && c.fy.is_none(), "{at}: orthographic uses pxPerM, not fx/fy");
+                ensure!(c.fx.is_none() && c.fy.is_none(), gb_core::diagnostic::Diagnostic::error("fit.orthographicIntrinsics",name,&path,"orthographic uses pxPerM instead of fx/fy",Some(json!({"fx":c.fx,"fy":c.fy})),json!({"properties":{"fx":{"not":{}},"fy":{"not":{}}}})));
                 let Some(k)=c.px_per_m else { anyhow::bail!("{at}: orthographic requires pxPerM: [x,y]") };
                 ensure!(k.into_iter().all(positive), "{at}.pxPerM: expected positive finite pixels per metre (at most 1e7)");
                 Projection::Orthographic(k)
@@ -81,7 +82,7 @@ impl Camera {
         let size=self.image_size.map(|n|n as f64);
         let p=if normalized {[p[0]*size[0],p[1]*size[1]]}else{p};
         ensure!(p.into_iter().zip(size).all(|(x,w)|x.is_finite()&&(0.0..=w).contains(&x)),
-            "motion fit: camera {} observation outside its declared image",self.name);
+            gb_core::diagnostic::Diagnostic::error("fit.imageBounds",&self.name,format!("/cameras/{}/imageSize",gb_core::diagnostic::pointer(&self.name)),"observation outside declared image",Some(json!(p)),json!({"prefixItems":[{"minimum":0,"maximum":size[0]},{"minimum":0,"maximum":size[1]}]})));
         Ok([p[0],p[1],0.])
     }
 
@@ -90,7 +91,7 @@ impl Camera {
     pub fn project(&self, p: V3) -> Result<V3> {
         let d=sub(p,self.origin);
         let (x,y,z)=(dot(d,self.right),dot(d,self.down),dot(d,self.forward));
-        ensure!(z.is_finite()&&z>self.near,"motion fit: camera {} projection at depth {z}m is on/behind near plane {}m",self.name,self.near);
+        ensure!(z.is_finite()&&z>self.near,gb_core::diagnostic::Diagnostic::error("fit.nearPlane",&self.name,format!("/cameras/{}/nearM",gb_core::diagnostic::pointer(&self.name)),"projected point at or behind near plane",Some(json!(z)),json!({"type":"number","exclusiveMinimum":self.near})));
         let (u,v)=match self.projection {
             Projection::Perspective([fx,fy])=>(self.center[0]+fx*x/z,self.center[1]+fy*y/z),
             Projection::Orthographic([px,py])=>(self.center[0]+px*x,self.center[1]+py*y),

@@ -255,7 +255,8 @@ fn select(c:&Clip,m:&Map)->Result<(Vec<f64>,Vec<f64>,f64)>{
     }else{
         let mut picked:Vec<_>=keys.iter().step_by(m.every).copied().collect();
         if picked.last()!=Some(&end){picked.push(end);}
-        ensure!(picked.len()<=128,"GLB selected key union would yield {} samples; motion fit accepts at most 128. Choose sourceTimes, a sourceInterval or a larger every stride",picked.len());
+        if picked.len()>128 {return Err(gb_core::diagnostic::Diagnostic::error("glb.observationSamples","samples","/every","Selected key union exceeds motion fit sample budget",
+            Some(json!(picked.len())),json!({"maximum":128})).into());}
         picked
     };
     let selected_step=times.windows(2).map(|w|w[1]-w[0]).fold(raw_step,f64::min);
@@ -272,7 +273,7 @@ fn select(c:&Clip,m:&Map)->Result<(Vec<f64>,Vec<f64>,f64)>{
     Ok((times,target,duration_tolerance))
 }
 pub fn inspect(path:&Path)->Result<Value>{
-    let src=SourceGlb::read(path).map_err(|e|anyhow::anyhow!("{}: {e:#}",path.display()))?;
+    let src=SourceGlb::read(path).with_context(||path.display().to_string())?;
     let nodes:Vec<_>=src.nodes().iter().enumerate().map(|(i,n)|json!({"id":i,"name":n.get("name"),"parent":src.asset.node_parents()[i],"skinMembership":src.skin_membership[i]})).collect();
     let mut budget=MAX_FLOAT_READ;
     let clips:Vec<_>=src.clips().iter().enumerate().map(|(i,a)|{
@@ -286,7 +287,7 @@ pub fn inspect(path:&Path)->Result<Value>{
         "nodes":nodes,"clips":clips,"scope":"node pivots only; no mesh, skin deformation or textures evaluated"}))
 }
 pub fn observations(path:&Path,map:&Path,out:&Path)->Result<Value>{
-    let mut src=SourceGlb::read(path).map_err(|e|anyhow::anyhow!("{}: {e:#}",path.display()))?;
+    let mut src=SourceGlb::read(path).with_context(||path.display().to_string())?;
     let m:Map=capture::read_map("GLB",map)?;
     let s=&m.source;let vector=s.vector_converter("GLB")?;
     ensure!(s.meters_per_unit==1.,"GLB world coordinates are metres; source metersPerUnit must equal 1 (no second model scaling)");

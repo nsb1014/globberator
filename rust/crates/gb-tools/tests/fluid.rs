@@ -89,8 +89,8 @@ fn a_moving_fin_pushes_in_place_and_a_second_free_clip_uses_its_recorded_journey
     let other=bodies::swimmer("fluid-free-loop");
     let local=run(&scratch("fluid-local-swim"),&other,"cruise",&["--from","0","--to","0.25"]).unwrap();
     assert_eq!(local["travel"]["mode"],"no recorded journey; local pose only");
-    let e=run(&scratch("fluid-without-inplace"),&other,"cruise",&["--velocity","0,0,2","--from","0","--to","0.25"]).unwrap_err().to_string();
-    assert!(e.contains("--velocity")&&e.contains("--in-place"),"{e}");
+    let e=run(&scratch("fluid-without-inplace"),&other,"cruise",&["--velocity","0,0,2","--from","0","--to","0.25"]).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str(),d.received.clone()),("fluid.velocityNeedsInPlace","--velocity",Some(json!([0.0,0.0,2.0]))));
     let swimming=run(&scratch("fluid-swim"),&other,"cruise",&["--in-place","--velocity","0,0,2","--from","0","--to","0.25"]).unwrap();
     assert!(peak(&swimming)>0.0);
     // Use an authored one-shot turn solely as a path-math control, explicitly
@@ -110,8 +110,10 @@ fn a_moving_fin_pushes_in_place_and_a_second_free_clip_uses_its_recorded_journey
 fn explicit_ground_even_between_keys_and_open_displacement_are_not_silently_treated_as_free() {
     let mut r=rest();
     r["motion"]["clips"]["act"]["ground"]=json!([[0.503,0.507]]);
-    let e=run(&scratch("fluid-ground"),&r,"act",&["--from","0.49","--to","0.62"]).unwrap_err().to_string();
-    assert!(e.contains("grounded")&&e.contains("free"),"{e}");
+    let e=run(&scratch("fluid-ground"),&r,"act",&["--from","0.49","--to","0.62"]).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("fluid.grounded","/motion/clips/act/ground"));
+    assert_eq!(d.received.as_ref().unwrap()["interval"],json!([0.49,0.62]));assert_eq!(d.allowed["groundOverlap"],false);
     let clear=run(&scratch("fluid-free-interval"),&r,"act",&["--from","0.6","--to","0.9"]).unwrap();
     near(number(&clear["interval"]["fromS"]),0.6,1e-12);
     r["motion"]["clips"]["act"]["ground"]=json!(false);
@@ -137,16 +139,17 @@ fn output_contains_interval_samples_and_options_fail_usefully() {
     assert!(v.get("samples").is_none());
     assert!(rows.first().unwrap()["unaccountedN"].is_null()&&rows.last().unwrap()["unaccountedN"].is_null());
     assert!(rows[1]["unaccountedN"].is_array());
-    for (args,what) in [
-        (vec!["--velocity","1,0,0"],"--in-place"),
-        (vec!["--flow","0,1"],"X,Y,Z"),
-        (vec!["--density","-2"],"density"),
-        (vec!["--normal","-1"],"coefficients"),
-        (vec!["--from","0.8","--to","0.4"],"increasing"),
+    for (args,code,path,received) in [
+        (vec!["--velocity","1,0,0"],"fluid.velocityNeedsInPlace","--velocity",json!([1.0,0.0,0.0])),
+        (vec!["--flow","0,1"],"fluid.vector","--flow",json!("0,1")),
+        (vec!["--density","-2"],"fluid.density","--density",json!(-2.0)),
+        (vec!["--normal","-1"],"fluid.coefficient","--normal",json!(-1.0)),
+        (vec!["--from","0.8","--to","0.4"],"fluid.interval","--from/--to",json!([0.8,0.4])),
     ] {
-        let e=run(&dir,&r,"act",&args).unwrap_err().to_string();
-        assert!(e.contains(what),"{args:?}: {e}");
+        let e=run(&dir,&r,"act",&args).unwrap_err();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str(),d.received.clone()),(code,path,Some(received)));
     }
-    let e=run(&dir,&r,"act",&["--out",dir.join("r.json").to_str().unwrap()]).unwrap_err().to_string();
-    assert!(e.contains("source recipe"),"{e}");
+    let e=run(&dir,&r,"act",&["--out",dir.join("r.json").to_str().unwrap()]).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("fluid.outputAlias","--out"));
 }

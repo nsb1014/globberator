@@ -77,7 +77,13 @@ fn same_png_through_rgba_measure_and_overlay() {
         // Distinguish a real alpha channel from alpha synthesized for RGBA readout.
         common::write_json(&spec, &json!({"image":"image.png","view":"front","mask":{"mode":"alpha"}}));
         let by_alpha = common::cli(&["reference", "measure", "--spec", spec.to_str().unwrap()]);
-        if pixels[0][3] == 255 { assert!(by_alpha.unwrap_err().to_string().contains("no alpha")); }
+        if pixels[0][3] == 255 {
+            let e=by_alpha.unwrap_err();
+            let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+            assert_eq!((d.code,d.path.as_str()),("reference.alphaMode","/mask/mode"));
+            assert_eq!(d.received,Some(json!("alpha")));
+            assert_eq!(d.allowed["enum"],json!(["dark","light"]));
+        }
         else { assert_eq!(by_alpha.unwrap()["foregroundPixels"], 1); }
 
         let out = dir.join(format!("overlay-{i}.png"));
@@ -101,9 +107,21 @@ fn preflight_uses_normalized_layout_and_independent_consumer_limits() {
         max_pixels:Some(max_pixels), max_decoded_bytes:Some(max_bytes), expected_size:Some(size), still_only:true
     });
     assert!(read(6, 24, [3,2]).is_ok());
-    assert!(read(5, 24, [3,2]).err().unwrap().to_string().contains("limit is 5"));
-    assert!(read(6, 23, [3,2]).err().unwrap().to_string().contains("limit is 23"));
-    assert!(read(6, 24, [2,3]).err().unwrap().to_string().contains("dimensions"));
+    let e=read(5,24,[3,2]).err().unwrap();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("image.pngPixelBudget","/image/dimensions"));
+    assert_eq!(d.received,Some(json!({"width":3,"height":2,"pixels":6})));
+    assert_eq!(d.allowed["pixels"]["maximum"],5);
+    let e=read(6,23,[3,2]).err().unwrap();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("image.pngByteBudget","/image/decodedBytes"));
+    assert_eq!(d.received,Some(json!(24)));
+    assert_eq!(d.allowed["maximum"],23);
+    let e=read(6,24,[2,3]).err().unwrap();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("image.pngDimensions","/image/dimensions"));
+    assert_eq!(d.received,Some(json!([3,2])));
+    assert_eq!(d.allowed["const"],json!([2,3]));
 }
 
 #[test]
@@ -121,7 +139,10 @@ fn still_only_is_an_overlay_policy_not_a_global_format_change() {
     }
     assert_eq!(Image::load_png(&bytes).unwrap().2, [35,35,35,255,217,217,217,255]);
     let err = DecodedPng::read(&bytes[..], PngLimits { still_only:true, ..Default::default() }).err().unwrap();
-    assert!(err.to_string().contains("expected a still PNG"));
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("image.pngAnimated","/image/animation"));
+    assert_eq!(d.received,Some(json!({"frames":2})));
+    assert_eq!(d.allowed["animated"],false);
 }
 
 #[test]
@@ -134,19 +155,23 @@ fn reference_png_errors_identify_the_input_and_expected_layout() {
     // An ordinary non-image file accidentally supplied as a reference.
     std::fs::write(&png, b"This is not an image.").unwrap();
     common::write_json(&spec, &json!({"image":"source.png","view":"front"}));
-    let error = format!("{:#}", common::cli(&["reference","measure","--spec",spec.to_str().unwrap()]).unwrap_err());
-    assert!(error.contains("reference measure: decoding PNG") && error.contains(png.to_str().unwrap())
-        && error.contains("invalid PNG header"), "{error}");
+    let error=common::cli(&["reference","measure","--spec",spec.to_str().unwrap()]).unwrap_err();
+    let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("image.pngHeader","/image/header"));
+    assert_eq!(d.allowed["format"],"PNG");
+    assert_eq!(std::fs::read(&png).unwrap(),b"This is not an image.");
 
     common::write_json(&fit, &json!({"draft":true,"sources":[{"view":"front","origin":[0,0,0],
         "originPixels":[-50,-50],"unitsPerPixel":1,"flipX":false,"imageSize":[3,2]}],
         "observations":[{"view":0,"bone":"tip","landmark":"tip","before":[0,0,0],"after":[0,0,0],"pixel":[-50,-50]}]}));
-    let overlay = || format!("{:#}", common::cli(&["reference","overlay","--fit",fit.to_str().unwrap(),
-        "--view","front","--image",png.to_str().unwrap(),"--out",out.to_str().unwrap()]).unwrap_err());
+    let overlay = || common::cli(&["reference","overlay","--fit",fit.to_str().unwrap(),
+        "--view","front","--image",png.to_str().unwrap(),"--out",out.to_str().unwrap()]).unwrap_err();
     Image::new(2,3,[129;3]).save(&png).unwrap();
     let error = overlay();
-    assert!(error.contains("reference overlay: PNG") && error.contains(png.to_str().unwrap())
-        && error.contains("fit report's recorded imageSize dimensions [3, 2]") && error.contains("PNG dimensions [2, 3]"), "{error}");
+    let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("image.pngDimensions","/image/dimensions"));
+    assert_eq!(d.received,Some(json!([2,3])));
+    assert_eq!(d.allowed["const"],json!([3,2]));
     assert!(!out.exists());
 
     let mut bytes = vec![];
@@ -161,7 +186,9 @@ fn reference_png_errors_identify_the_input_and_expected_layout() {
     }
     std::fs::write(&png, bytes).unwrap();
     let error = overlay();
-    assert!(error.contains("reference overlay: PNG") && error.contains(png.to_str().unwrap())
-        && error.contains("expected a still PNG, not animated PNG"), "{error}");
+    let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("image.pngAnimated","/image/animation"));
+    assert_eq!(d.received,Some(json!({"frames":2})));
+    assert_eq!(d.allowed["animated"],false);
     assert!(!out.exists());
 }

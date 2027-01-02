@@ -200,19 +200,17 @@ fn a_link_follows_a_new_name_and_mistakes_are_named() {
     let map = [("beak_L".to_string(), "bill_L".to_string()), ("beak_R".to_string(), "bill_R".to_string())].into_iter().collect();
     gb_tools::topology::remap_references(&mut r, &map, false).unwrap();
     assert_eq!(r["rig"]["links"]["jaw"], json!({"pair": true, "follow": ["rod", "bill"], "pins": [{"at": "bill", "joins": ["rod", "bill"]}]}));
-    let change = |ptr: &str, to: Value| { let mut r = jaw(10.0); *r["rig"]["links"]["jaw"].pointer_mut(ptr).unwrap() = to; format!("{:#}", build(r).err().unwrap()) };
+    let change = |ptr: &str, to: Value| { let mut r = jaw(10.0); *r["rig"]["links"]["jaw"].pointer_mut(ptr).unwrap() = to; build(r).err().unwrap().downcast::<gb_core::diagnostic::Diagnostic>().unwrap() };
     for (ptr, to, says) in [("/follow/0", json!("nothing"), "no bone"), ("/pins/0/joins/1", json!("rod"), "pinned to itself"),
         ("/axis", json!([0, 0, 0]), "an axis is"), ("/pins", json!([]), "needs bones that follow and pins")] {
-        let e = change(ptr, to);
-        assert!(e.contains(says), "{says}: {e}");
+        let d=change(ptr,to);let suffix=match ptr{"/pins/0/joins/1"=>"/pins/0/joins","/pins"=>"",_=>ptr};assert_eq!(d.code,"rig.invalidLink");assert_eq!(d.path,format!("/rig/links/jaw{suffix}"));assert!(d.received.is_some());assert!(d.allowed.is_object(),"{says}");
     }
     let mut both = jaw(10.0);
     let mut twice = jaw(10.0);
     twice["rig"]["links"]["jaw"]["follow"] = json!(["rod", "beak", "rod"]);
-    let e = format!("{:#}", build(twice).err().unwrap());
-    assert!(e.contains("rod is listed twice") && e.contains("/rig/links/jaw/follow/2"), "{e}");
+    let e=build(twice).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("rig.invalidLink","/rig/links/jaw/follow/2"));assert_eq!(d.received.as_ref(),Some(&json!("rod")));
     both["rig"]["links"]["again"] = both["rig"]["links"]["jaw"].clone();
-    assert!(format!("{:#}", build(both).err().unwrap()).contains("already follows in"));
+    let e=build(both).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"rig.invalidLink");assert!(d.path.starts_with("/rig/links/"));assert!(d.received.is_some());
 }
 
 #[test]

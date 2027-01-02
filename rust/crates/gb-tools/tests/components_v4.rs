@@ -143,7 +143,7 @@ fn a_fin_component_moves_to_another_trunk_and_copies_under_a_new_root() {
     // Applying the same root twice, or a bad input, is refused and writes nothing.
     let again = tmp.join("again.json");
     let err = cli(&["preset", "apply", p(&out), p(&preset), "--out", p(&again)]).expect_err("duplicate root");
-    assert!(format!("{err:#}").contains("preset.duplicateJoint"), "{err:#}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap(); assert_eq!(d.code,"preset.duplicateJoint"); assert_eq!(d.path,"/joints"); assert_eq!(d.allowed["relation"],"joint identifiers do not collide with destination");
     assert_eq!(refused(&["preset", "apply", p(&dest), p(&preset), "--inputs", r#"{"reach": 1}"#, "--out", p(&again)]),
         ("preset.unknownInput".into(), "/inputs/reach".into()));
     let mut bad = mapped.clone();
@@ -156,7 +156,7 @@ fn a_fin_component_moves_to_another_trunk_and_copies_under_a_new_root() {
     let res = cli(&["preset", "apply", p(&dest), p(&preset), "--inputs", r#"{"spread": 0.1}"#, "--out", p(&wide)]).unwrap();
     assert_eq!(res["warnings"][0]["code"], "preset.outsideRange");
     assert_eq!(res["warnings"][0]["path"], "/inputs/spread");
-    assert!(res["warnings"][0]["message"].as_str().unwrap().contains("declared range"));
+    assert_eq!(res["warnings"][0]["received"].as_f64(),Some(0.1));assert!(res["warnings"][0]["allowed"]["maximum"].as_f64().unwrap()<0.1);
     assert_eq!(read_json(&wide)["skeleton"]["joints"][2]["at"][2], 0.1);
 }
 

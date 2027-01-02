@@ -66,16 +66,13 @@ fn apply_targets_literal_dotted_keys_and_blocks_silent_split() {
     // 1. Unescaped legacy dot-path must be blocked EVEN when stray nested `bone:tail_1` already exists.
     let bad_ops = dir.join("bad_ops.json");
     write_json(&bad_ops, &json!([{"op": "set", "path": "motion.clips.canter.tracks.bone:tail_1.rotation", "value": chain_val}]));
-    let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), bad_ops.to_str().unwrap(), "--out", dir.join("bad_out.json").to_str().unwrap()]).unwrap_err());
-    assert!(err.contains("bone:tail_1.rotation"), "{err}");
-    assert!(err.contains("/motion/clips/canter/tracks/bone:tail_1.rotation"), "{err}");
+    let err=cli(&["apply", seeded.to_str().unwrap(), bad_ops.to_str().unwrap(), "--out", dir.join("bad_out.json").to_str().unwrap()]).unwrap_err();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"edit.splitKey");assert_eq!(d.path,"/motion/clips/canter/tracks/bone:tail_1.rotation");assert!(d.received.is_some());
     assert!(!dir.join("bad_out.json").exists(), "rejected apply must not write output");
 
     // 1b. Mixed dot-path (earlier clip dot escaped, later track dot unescaped) MUST STILL be blocked.
     let mixed_bad = dir.join("mixed_bad.json");
     write_json(&mixed_bad, &json!([{"op": "set", "path": "motion.clips.walk\\.fast.tracks.bone:tail_1.rotation", "value": chain_val}]));
-    let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), mixed_bad.to_str().unwrap(), "--out", dir.join("mixed_out.json").to_str().unwrap()]).unwrap_err());
-    assert!(err.contains("/motion/clips/walk.fast/tracks/bone:tail_1.rotation"), "{err}");
+    let err=cli(&["apply", seeded.to_str().unwrap(), mixed_bad.to_str().unwrap(), "--out", dir.join("mixed_out.json").to_str().unwrap()]).unwrap_err();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"edit.splitKey");assert_eq!(d.path,"/motion/clips/walk.fast/tracks/bone:tail_1.rotation");assert!(d.received.is_some());
     assert!(!dir.join("mixed_out.json").exists());
 
     // 1c. Mixed dot-path with BOTH dots escaped succeeds cleanly.
@@ -89,8 +86,7 @@ fn apply_targets_literal_dotted_keys_and_blocks_silent_split() {
     // 1d. Also blocked when targeting a brand-new `tracks` that does not exist yet.
     let new_ov_bad = dir.join("new_ov_bad.json");
     write_json(&new_ov_bad, &json!([{"op": "set", "path": "motion.clips.walk.tracks.bone:neck1.rotation", "value": [[0, 0, 0, 0], [1, 0, 0, 0]]}]));
-    let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), new_ov_bad.to_str().unwrap(), "--out", dir.join("bad_out2.json").to_str().unwrap()]).unwrap_err());
-    assert!(err.contains("/motion/clips/walk/tracks/bone:neck1.rotation"), "{err}");
+    let err=cli(&["apply", seeded.to_str().unwrap(), new_ov_bad.to_str().unwrap(), "--out", dir.join("bad_out2.json").to_str().unwrap()]).unwrap_err();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"edit.splitKey");assert_eq!(d.path,"/motion/clips/walk/tracks/bone:neck1.rotation");assert!(d.received.is_some());
 
     // 2. JSON Pointer, escaped dot-path, and explicit segment array all mutate the exact literal key
     //    and report the canonical RFC 6901 pointer.
@@ -162,9 +158,7 @@ fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_
     // 1b. Ambiguous missing parent outside the known recipe schema must be rejected with guidance instead of guessing.
     let ambig_ops = dir.join("ambig.json");
     write_json(&ambig_ops, &json!([{"op": "set", "path": "/custom_meta/unknown_bag/0/x", "value": 1}]));
-    let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), ambig_ops.to_str().unwrap(), "--out", dir.join("ambig_out.json").to_str().unwrap()]).unwrap_err());
-    assert!(err.contains("ambiguous missing parent"), "{err}");
-    assert!(err.contains("/custom_meta/unknown_bag"), "{err}");
+    let err=cli(&["apply", seeded.to_str().unwrap(), ambig_ops.to_str().unwrap(), "--out", dir.join("ambig_out.json").to_str().unwrap()]).unwrap_err();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"edit.ambiguousParent");assert_eq!(d.path,"/custom_meta/unknown_bag");assert!(d.received.is_some());
     assert!(!dir.join("ambig_out.json").exists());
 
     // 2. Normal array index via JSON Pointer works, while non-canonical leading-zero index ("01") fails on an array.
@@ -175,8 +169,7 @@ fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_
 
     let bad_arr = dir.join("bad_arr.json");
     write_json(&bad_arr, &json!([{"op": "set", "path": "/parts/01/params/radii/2", "value": 0.12}]));
-    let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), bad_arr.to_str().unwrap(), "--out", dir.join("bad_arr_out.json").to_str().unwrap()]).unwrap_err());
-    assert!(err.contains("invalid array index"), "{err}");
+    let err=cli(&["apply", seeded.to_str().unwrap(), bad_arr.to_str().unwrap(), "--out", dir.join("bad_arr_out.json").to_str().unwrap()]).unwrap_err();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"edit.invalidIndex");assert!(d.received.is_some());
 
     // 3. RFC 6901 single-pass escape: ~01 decodes to literal "~1" (not "/"), and ~2 is rejected.
     let esc_ops = dir.join("esc.json");
@@ -188,8 +181,7 @@ fn json_pointer_round_trips_numeric_object_keys_and_validates_array_indices_and_
 
     let bad_esc = dir.join("bad_esc.json");
     write_json(&bad_esc, &json!([{"op": "set", "path": "/motion/clips/bad~2key/tracks", "value": {}}]));
-    let err = format!("{:#}", cli(&["apply", seeded.to_str().unwrap(), bad_esc.to_str().unwrap(), "--out", dir.join("bad_esc_out.json").to_str().unwrap()]).unwrap_err());
-    assert!(err.contains("invalid JSON Pointer escape"), "{err}");
+    let err=cli(&["apply", seeded.to_str().unwrap(), bad_esc.to_str().unwrap(), "--out", dir.join("bad_esc_out.json").to_str().unwrap()]).unwrap_err();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"edit.invalidPath");assert!(d.received.is_some());
 }
 
 #[test]
@@ -384,8 +376,8 @@ fn build_reports_internal_stage_timings_and_rejects_over_limit_resolution() {
     sparse["clay"]["voxel"] = json!(0.0002);
     let sparse_path = dir.join("over_sparse.json");
     write_json(&sparse_path, &sparse);
-    let err = format!("{:#}", cli(&["build", sparse_path.to_str().unwrap(), "--no-anim", "--out", dir.join("err_sparse").to_str().unwrap()]).unwrap_err());
-    assert!(err.contains("is too large; raise the voxel size"), "{err}");
+    let err = cli(&["build", sparse_path.to_str().unwrap(), "--no-anim", "--out", dir.join("err_sparse").to_str().unwrap()]).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("clay.gridBudget","/clay/voxel"));let got=d.received.as_ref().unwrap();assert_eq!(got["voxel"].as_f64(),Some(0.0002));assert_eq!(d.allowed["samples"]["maximum"],1000000000);assert!(got["samples"].as_u64().unwrap()>1000000000);
 
     // Over-limit dense sculpted grid (>64M cells) fails cleanly with actionable error.
     let mut sc = read_json(&blank);
@@ -393,6 +385,6 @@ fn build_reports_internal_stage_timings_and_rejects_over_limit_resolution() {
     sc["sculpt"] = json!({"ops": [{"id": "ridge", "op": "inflate", "mask": {"sphere": [0.0, 0.55, 0.0], "radius": 0.12}, "strength": 0.02}]});
     let sc_path = dir.join("over_sculpt.json");
     write_json(&sc_path, &sc);
-    let err = format!("{:#}", cli(&["build", sc_path.to_str().unwrap(), "--no-anim", "--out", dir.join("err_sculpt").to_str().unwrap()]).unwrap_err());
-    assert!(err.contains("sculpted grid of") && err.contains("is too large; raise the voxel size"), "{err}");
+    let err = cli(&["build", sc_path.to_str().unwrap(), "--no-anim", "--out", dir.join("err_sculpt").to_str().unwrap()]).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("clay.denseGridBudget","/clay/voxel"));let got=d.received.as_ref().unwrap();assert_eq!(got["voxel"].as_f64(),Some(0.001));assert_eq!(d.allowed["samples"]["maximum"],64000000);assert!(got["samples"].as_u64().unwrap()>64000000);
 }

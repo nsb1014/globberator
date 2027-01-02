@@ -215,6 +215,6 @@ fn mistakes_are_named() {
         ("Add by, scale or turn", json!({"points": [{"z": 1}]})),
         ("2 to 8 each", json!({"grid": [1, 2, 2]}))] {
         let e = built(recipe(cage(more))).err().unwrap_or_else(|| panic!("{want}: built"));
-        assert!(format!("{e:#} {e:?}").contains(want), "{want}: {e:#}");
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();let (code,path)=match want{"cage.folds"=>("cage.folds","/cages/c"),"cage.empty"=>("cage.empty","/cages/c"),"the box is flat"=>("recipe.invalidField","/cages/c/box"),"from 0 to 1"=>("recipe.invalidField","/cages/c/points/0/z"),"no field \"move\""=>("recipe.unknownField","/cages/c/points/0/move"),"Add by, scale or turn"=>("recipe.invalidField","/cages/c/points/0"),_=>("recipe.invalidField","/cages/c/grid")};assert_eq!((d.code,d.path.as_str()),(code,path));assert!(d.received.is_some());assert!(d.allowed.is_object());
     }
 }

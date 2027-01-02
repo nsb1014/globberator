@@ -2,7 +2,7 @@
 use anyhow::{ensure, Context, Result};
 use gb_core::{math::*, Recipe};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json,Value};
 use std::collections::BTreeMap;
 use gb_core::field_fact::{FieldFact, FieldGroup};
 
@@ -156,7 +156,7 @@ impl Environment {
                 return Err(gb_core::diagnostic::Diagnostic::error(
                     "motion.sceneSourceReuse",name,format!("/motion/clips/{}/{field}",gb_core::diagnostic::pointer(name)),
                     format!("source clip {source:?} declares a scene; cannot copy, mirror, blend or retime a scene clip"),
-                    "Scene clips do not support source reuse").into());
+                    Some(json!(source)),json!({"enum":clips.as_object().unwrap().keys().filter(|n|!out.contains_key(*n)).collect::<Vec<_>>() })).into());
             }
         }
         Ok(out)

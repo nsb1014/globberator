@@ -505,7 +505,7 @@ fn sculpt_faults_fail_at_their_pointer() {
     let src = write(&tmp, "src", &sculpted(true));
     let edits = write(&tmp, "edits", &json!([{"op": "sculptToggle", "id": "brow"}]));
     let err = cli(&["apply", src.to_str().unwrap(), edits.to_str().unwrap(), "--out", tmp.join("x.json").to_str().unwrap()]).unwrap_err();
-    assert!(format!("{err:#}").contains("ridge, groove, finsmooth, orbit, scar"), "{err:#}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("sculpt.unknownId","/sculpt/ops"));assert_eq!(d.received.as_ref(),Some(&json!("brow")));assert_eq!(d.allowed["enum"],json!(["ridge","groove","finsmooth","orbit","scar"]));
     // An op buried in the clay moves nothing: a warning, not a failure.
     let mut r = slice_swimmer();
     r["sculpt"] = json!({"ops": [{"id": "buried", "op": "inflate", "frame": {"station": "mid"}, "mask": {"sphere": [0, 0, 0]}, "radius": 0.02, "strength": 0.01}]});

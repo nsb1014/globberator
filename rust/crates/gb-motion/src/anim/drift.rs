@@ -3,7 +3,7 @@
 //! drive can drift, and feet, springs, ops and holds treat it as they would
 //! any other. A loop closes, and the same recipe always drifts the same way.
 use super::m3::smooth;
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{ensure, Context, Result};
 use gb_core::json as j;
 use gb_core::field_fact::{FieldFact, FieldGroup};
 use serde_json::{json, Map, Value};
@@ -145,6 +145,7 @@ pub fn laid<'a>(clip: &str, spec: &'a Value) -> Result<Cow<'a, Value>> {
     let tracks = out[field].as_object_mut().unwrap();
     for (name, d) in all {
         let at = || format!("{root}.{name}");
+        let ptr= format!("/motion/clips/{}/drift/{}",gb_core::diagnostic::pointer(clip),gb_core::diagnostic::pointer(name));
         for k in d.as_object().with_context(|| format!("{}: expected {{by, every, seed, chain}}", at()))?.keys() { ensure!(FIELDS.iter().any(|f| f.key == k.as_str()), "{}: unknown field {k:?} (valid: {})", at(), FIELDS.iter().map(|f| f.key).collect::<Vec<_>>().join(", ")); }
         let by: Vec<f64> = match &d["by"] { Value::Number(n) => n.as_f64().into_iter().collect(), v => serde_json::from_value(v.clone()).unwrap_or_default() };
         let bone = name.strip_prefix("bone:").and_then(|n| n.rsplit_once('.'));
@@ -152,14 +153,14 @@ pub fn laid<'a>(clip: &str, spec: &'a Value) -> Result<Cow<'a, Value>> {
         ensure!(by.len() == wide && by.iter().all(|x| x.is_finite()), "{}: by is the most it moves{}", at(), if wide == 3 { ", [x, y, z]" } else { ", one number" });
         let every = d["every"].as_f64().filter(|e| e.is_finite() && *e > 0.0).with_context(|| format!("{}: every is about how long it takes to change its mind, in {}", at(), if phase { "shares of the cycle" } else { "seconds" }))?;
         ensure!(every <= 0.5 * length + 1e-9, "{}: every {every} is too long for a clip of {length}; use at most half of it", at());
-        ensure!(every * 8.0 >= length / steps as f64 * 64.0, "{}: every {every} is too short to see", at());
+        if every*8.0<length/steps as f64*64.0 {return Err(gb_core::diagnostic::Diagnostic::error("motion.driftEvery",clip,format!("{ptr}/every"),"drift interval is shorter than sample spacing permits",Some(json!(every)),json!({"type":"number","minimum":length/steps as f64*8.0})).into());}
         let cells = (length / every).round().max(2.0) as usize;
         let own = d.get("seed").map_or(Ok(0), |s| s.as_u64().with_context(|| format!("{}: seed is a whole number", at())))?;
         // How far on a shape, a driver or a hand's weight is has a floor of 0.
         let positive = ["shape:", "driver:"].iter().any(|p| name.starts_with(p)) || name.ends_with(".weight");
         let mut names = vec![name.clone()];
         if let Some(chain) = d.get("chain") {
-            let Some((_, channel)) = bone else { bail!("{}: chain is for bone tracks", at()) };
+            let Some((_, channel)) = bone else { return Err(gb_core::diagnostic::Diagnostic::error("motion.driftChain",clip,format!("{ptr}/chain"),"chain requires a bone track",Some(chain.clone()),json!({"not":{}})).into()); };
             for b in chain.as_array().with_context(|| format!("{}: chain is a list of bones", at()))? { names.push(format!("bone:{}.{channel}", b.as_str().with_context(|| format!("{}: chain is a list of bones", at()))?)); }
         }
         // Nothing to add, so the tracks stay exactly as written.
@@ -170,7 +171,7 @@ pub fn laid<'a>(clip: &str, spec: &'a Value) -> Result<Cow<'a, Value>> {
             let mut rows = rows(seed(&[clip, track], own), shared, &by, cells, steps, length, looped, positive);
             if let Some(had) = tracks.get(track) {
                 let keys: Vec<Vec<f64>> = serde_json::from_value(had.clone()).ok().filter(|k: &Vec<Vec<f64>>| !k.is_empty() && k.iter().all(|r| r.len() == by.len() + 1) && k.windows(2).all(|w| w[0][0] < w[1][0]))
-                    .with_context(|| format!("{}: {track} already moves by something other than plain keys; let another bone drift", at()))?;
+                    .ok_or_else(|| gb_core::diagnostic::Diagnostic::error("motion.driftTrackKeys",clip,format!("/motion/clips/{}/{field}/{}",gb_core::diagnostic::pointer(clip),gb_core::diagnostic::pointer(track)),"drift can add to plain keys only",Some(had.clone()),json!({"type":"array","minItems":1,"items":{"type":"array","minItems":by.len()+1,"maxItems":by.len()+1,"items":{"type":"number"}}})))?;
                 // Each of its own keys stays a key, however close to the next.
                 let mut times: Vec<f64> = rows.iter().chain(&keys).map(|r| r[0]).collect();
                 times.sort_by(f64::total_cmp);
@@ -235,13 +236,13 @@ mod field_tests {
         assert!(a["tracks"]["shape:blink"].as_array().unwrap().iter().all(|r|(0.0..=1.0).contains(&r[1].as_f64().unwrap())));
         let mut bad=spec.clone();
         bad["drift"]["body_pitch"]["every"]=json!(0.06);
-        assert!(laid("test",&bad).unwrap_err().to_string().contains("too short"));
+        let e=laid("test",&bad).unwrap_err(); let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap(); assert_eq!((d.code,d.path.as_str()),("motion.driftEvery","/motion/clips/test/drift/body_pitch/every")); assert_eq!(d.received,Some(json!(0.06)));
         bad=spec.clone();
         bad["drift"]["body_pitch"]["chain"]=json!(["other"]);
-        assert!(laid("test",&bad).unwrap_err().to_string().contains("chain is for bone tracks"));
+        let e=laid("test",&bad).unwrap_err(); let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap(); assert_eq!((d.code,d.path.as_str()),("motion.driftChain","/motion/clips/test/drift/body_pitch/chain")); assert_eq!(d.received,Some(json!(["other"]))); assert_eq!(d.allowed,json!({"not":{}}));
         bad=spec.clone();
         bad["tracks"]["bone:tail.rotation"]=json!({"keys":[[0,0,0,0],[1,0,0,0]],"interpolation":"continuous"});
-        assert!(laid("test",&bad).unwrap_err().to_string().contains("other than plain keys"));
+        let e=laid("test",&bad).unwrap_err(); let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap(); assert_eq!((d.code,d.path.as_str()),("motion.driftTrackKeys","/motion/clips/test/tracks/bone:tail.rotation")); assert_eq!(d.received,Some(bad["tracks"]["bone:tail.rotation"].clone()));
         bad["drift"]["bone:tail.rotation"]["by"]=json!([0,0,0]);
         assert_eq!(laid("test",&bad).unwrap()["tracks"]["bone:tail.rotation"],bad["tracks"]["bone:tail.rotation"]);
     }

@@ -95,8 +95,14 @@ fn missing_metadata_and_bad_selection_are_not_quality_claims() {
     assert_eq!(res["levels"].as_array().unwrap().len(),1);
     assert_eq!(level(&res["samples"][0],0)["differentPixels"],0);
     let bad=file(&tmp,"other-pose.glb",true,0.7);
-    let err=run(&f,&out,&["--reference",bad.to_str().unwrap(),"--clip","pose","--times","1","--views","front"]).unwrap_err().to_string();
-    assert!(err.contains("joint")&&err.contains("differs"),"{err}");
+    let err=run(&f,&out,&["--reference",bad.to_str().unwrap(),"--clip","pose","--times","1","--views","front"]).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("lod.referenceJoint","--reference"));
+    let got=d.received.as_ref().unwrap();
+    assert_eq!(got["time"],1.);
+    assert_eq!(got["clip"],"pose");
+    assert!(got["positionDelta"].as_f64().unwrap()>=1e-5||got["basisDelta"].as_array().unwrap().iter().any(|v|v.as_f64().unwrap()>=1e-5));
+    assert_eq!(d.allowed["positionDelta"]["exclusiveMaximum"],1e-5);
     let a=gb_tools::actions::to_argv("lod",&json!({"action":"review","glb":f,"out":out,"levels":"0,2","views":"front","size":"240x240"})).unwrap();
     assert_eq!(a[0..2],["lod","review"]);
     let reply=gb_tools::cmd::dispatch(&a).unwrap();
@@ -137,7 +143,8 @@ fn refuses_ambiguous_multi_object_sources_and_references() {
         let err=run(source,&out,&args).unwrap_err();
         let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{err:#}"));
         assert_eq!((d.code,d.id.as_str(),d.path.as_str()),("lod.ambiguousHierarchy",role,ambiguous.to_str().unwrap()));
-        assert_eq!(d.message.split_whitespace().filter_map(|w|w.parse::<usize>().ok()).collect::<Vec<_>>(),[3],"{d:?}");
+        assert_eq!(d.received,Some(json!(3)));
+        assert_eq!(d.allowed["anyOf"][0]["const"],1);
         assert!(!out.exists(),"refused review wrote output");
         assert_eq!(std::fs::read(&input).unwrap(),source_bytes);
         assert_eq!(std::fs::read(&ambiguous).unwrap(),ambiguous_bytes);
@@ -177,6 +184,8 @@ fn refuses_ambiguous_multi_object_sources_and_references() {
     let err=run(&bad,&out,&["--views","front"]).unwrap_err();
     let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{err:#}"));
     assert_eq!((d.code,d.id.as_str(),d.path.as_str()),("lod.inconsistentHierarchy","source",bad.to_str().unwrap()));
+    assert_eq!(d.received.as_ref().unwrap()["metadataNames"][0],"not-the-node");
+    assert_eq!(d.allowed["metadataNames"][0],"control_LOD0");
     assert_eq!(std::fs::read(out.join("lod_review.json")).unwrap(),saved,"refusal overwrote the previous review");
     let v=run(&input,&out,&["--views","front"]).unwrap();
     assert_eq!(v["sourceLodProvenance"],"globberatorSequentialNames");

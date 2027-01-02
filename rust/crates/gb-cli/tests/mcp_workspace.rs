@@ -290,39 +290,48 @@ fn mistyped_settings_fail_before_writing_and_valid_calls_match() {
     recipe(&p.join("true"));
     let cli = |args: &[&str]| Command::new(env!("CARGO_BIN_EXE_globberator"))
         .current_dir(&p).args(args).env_remove("GLOBBERATOR_PROJECT").output().unwrap();
-    let refused = |args: &[&str], setting: &str, why: &str| {
+    let refused = |args: &[&str], setting: &str, received: Option<Value>, allowed_type: &str| {
         let o = cli(args);
-        let error = String::from_utf8_lossy(&o.stderr);
-        assert!(!o.status.success() && error.contains(setting) && error.contains(why), "{args:?}: {error}");
+        assert!(!o.status.success(), "{args:?}");
+        let err:Value=serde_json::from_slice(&o.stderr).unwrap();
+        let d=&err["diagnostic"];
+        assert_eq!(d["code"],"argument.invalidValue","{err}");
+        assert_eq!(d["path"],setting);
+        assert_eq!(d.get("received"),received.as_ref());
+        assert_eq!(d["allowed"]["type"],allowed_type);
+        assert!(!p.join("bad").exists());
     };
     for v in ["true", "false", "1"] {
-        refused(&["build", "true", "--out", "bad", "--dense", v], "--dense", "takes no value");
+        refused(&["build", "true", "--out", "bad", "--dense", v], "--dense", Some(json!(v)), "boolean");
     }
-    refused(&["build", "true", "--out", "bad", "--voxel"], "--voxel", "needs a value");
-    refused(&["build", "true", "--out", "bad", "--voxel", "NaN"], "--voxel", "a number");
+    refused(&["build", "true", "--out", "bad", "--voxel"], "--voxel", None, "number");
+    refused(&["build", "true", "--out", "bad", "--voxel", "NaN"], "--voxel", Some(json!("NaN")), "number");
 
     let built = cli(&["build", "true", "--out", "cli", "--lods", "1500,600,300", "--texture", "64", "--voxel", "2e-2", "--no-anim"]);
     assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
     let glb = "cli/example.glb";
     for v in ["-1", "0.9", "1.7", "nan", "1e-999"] {
-        refused(&["render", "--glb", glb, "--out", "bad", "--lod", v], "--lod", "nonnegative whole number");
+        refused(&["render", "--glb", glb, "--out", "bad", "--lod", v], "--lod", Some(json!(v)), "integer");
     }
-    refused(&["render", "--glb", glb, "--out", "bad", "--lod"], "--lod", "needs a value");
+    refused(&["render", "--glb", glb, "--out", "bad", "--lod"], "--lod", None, "integer");
 
     let mut mcp = Server::run(&p, &[], None);
-    for (name, args, setting, why) in [
-        ("build", json!({"recipe":"true","out":"bad","dense":"true"}), "dense", "true or false"),
-        ("build", json!({"recipe":"true","out":"bad","voxel":true}), "voxel", "a number"),
-        ("render", json!({"glb":glb,"out":"bad","lod":-1}), "lod", "nonnegative whole number"),
-        ("render", json!({"glb":glb,"out":"bad","lod":1.7}), "lod", "nonnegative whole number"),
-        ("render", json!({"glb":glb,"out":"bad","lod":"nan"}), "lod", "nonnegative whole number"),
-        ("render", json!({"glb":glb,"lod":1}), "out", "needs"),
+    for (name, args, setting, kind, received) in [
+        ("build", json!({"recipe":"true","out":"bad","dense":"true"}), "/dense", "boolean",json!("true")),
+        ("build", json!({"recipe":"true","out":"bad","voxel":true}), "/voxel", "number",json!(true)),
+        ("render", json!({"glb":glb,"out":"bad","lod":-1}), "/lod", "integer",json!(-1)),
+        ("render", json!({"glb":glb,"out":"bad","lod":1.7}), "/lod", "integer",json!(1.7)),
+        ("render", json!({"glb":glb,"out":"bad","lod":"nan"}), "/lod", "integer",json!("nan")),
     ] {
         let r = mcp.call(name, args);
-        let text = r["content"][0]["text"].as_str().unwrap_or("");
         assert_eq!(r["isError"], true, "{name}: {r}");
-        assert!(text.contains(setting) && text.contains(why), "{name}: {text}");
+        let d=data(&r)["diagnostic"].clone();
+        assert_eq!(d["code"],"argument.invalidValue","{r}");
+        assert_eq!(d["path"],setting);
+        assert_eq!(d["received"],received);
+        assert_eq!(d["allowed"]["type"],kind);
     }
+    mcp.refused("render",json!({"glb":glb,"lod":1}));
     assert!(!p.join("bad").exists());
 
     mcp.ok("build", json!({"recipe":"true","out":"mcp","lods":"1500,600,300","texture":64,"voxel":"2e-2","no_anim":true,"dense":false}));
@@ -367,16 +376,17 @@ fn scale_requires_an_object_and_positive_numbers_through_cli_mcp_and_recipe_vali
             bad.push((scale, path, reported));
         }
     }
-    for (value, path, reported) in bad {
+    for (value, path, _reported) in bad {
         r["scale"] = value;
         // The actual invalid JSON value is observable in the diagnostic, independent of its sentence.
-        let value_token = format!(" {reported},");
+        let received = r.pointer(&path).unwrap().clone();
         let err = gb_core::Recipe::from_value(r.clone()).unwrap_err();
         let diagnostic = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
         assert_eq!(diagnostic.code, "recipe.invalidField");
         assert_eq!(diagnostic.path, path);
         assert_eq!(diagnostic.id,"scale-control");
-        assert!(diagnostic.message.contains(&value_token), "{diagnostic:?}");
+        assert_eq!(diagnostic.received.as_ref(),Some(&received));
+        assert_eq!(diagnostic.allowed["type"],if path=="/scale" {"object"} else {"number"});
         let original = r.to_string();
         fs::write(p.join("model.json"), &original).unwrap();
         for args in [&["build", "model.json", "--out", "built"][..],
@@ -387,7 +397,8 @@ fn scale_requires_an_object_and_positive_numbers_through_cli_mcp_and_recipe_vali
             assert_eq!(err["diagnostic"]["code"], "recipe.invalidField", "{args:?}: {err}");
             assert_eq!(err["diagnostic"]["path"], path, "{args:?}: {err}");
             assert_eq!(err["diagnostic"]["id"], "scale-control");
-            assert!(err["diagnostic"]["message"].as_str().unwrap().contains(&value_token), "{args:?}: {err}");
+            assert_eq!(err["diagnostic"]["received"],received,"{args:?}: {err}");
+            assert_eq!(err["diagnostic"]["allowed"]["type"],if path=="/scale" {"object"} else {"number"});
             assert_eq!(fs::read_to_string(p.join("model.json")).unwrap(),original);
             assert!(!p.join("built").exists() && !p.join("tried").exists());
         }
@@ -400,7 +411,8 @@ fn scale_requires_an_object_and_positive_numbers_through_cli_mcp_and_recipe_vali
             assert_eq!(err["diagnostic"]["code"], "recipe.invalidField", "{tool}: {err}");
             assert_eq!(err["diagnostic"]["path"], path, "{tool}: {err}");
             assert_eq!(err["diagnostic"]["id"], "scale-control");
-            assert!(err["diagnostic"]["message"].as_str().unwrap().contains(&value_token), "{tool}: {err}");
+            assert_eq!(err["diagnostic"]["received"],received,"{tool}: {err}");
+            assert_eq!(err["diagnostic"]["allowed"]["type"],if path=="/scale" {"object"} else {"number"});
             assert_eq!(fs::read_to_string(p.join("model.json")).unwrap(),original);
             assert!(!p.join("built").exists() && !p.join("tried").exists());
         }

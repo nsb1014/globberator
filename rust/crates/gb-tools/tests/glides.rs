@@ -91,7 +91,10 @@ impl File {
         (p, f)
     }
 }
-fn refused(r: &Value) -> String { format!("{:#}", build(r).err().expect("this should be refused")) }
+fn refused(r:&Value)->gb_core::diagnostic::Diagnostic {
+    let e=build(r).err().expect("this should be refused");
+    e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{e:#}")).clone()
+}
 /// The place on a triangle that is nearest, by its shares of the corners.
 fn nearest(p: V3, [a, b, c]: [V3; 3]) -> [f64; 3] {
     let edge = |a: V3, b: V3| { let d = sub(b, a); (dot(sub(p, a), d) / dot(d, d).max(1e-18)).clamp(0.0, 1.0) };
@@ -403,28 +406,34 @@ fn what_it_cannot_do_it_says_and_where() {
     let with = |r: Value, path: &str, v: Value| { let mut r = r; clip(&mut r, "row", json!({"bone:fin_0_L.glide": [[0, 0], [1, 0.05], [2, 0]]})); let (at, key) = path.rsplit_once('/').unwrap(); r.pointer_mut(at).unwrap()[key] = v; refused(&r) };
     let g = "/rig/glides/girdle";
     // Off the end of the body, saying how far there is.
-    let m = with(swimmer(), &format!("{g}/along"), json!({"way": [0, 0, 1], "range": [0, 1.4]}));
-    assert!(m.contains("/rig/glides/girdle/along/range") && m.contains("not as far as asked") && m.contains("can go 0."), "{m}");
-    let m = with(swimmer(), &format!("{g}/along"), json!({"way": [1, 0, 0], "range": [0, 0.1]}));
-    assert!(m.contains("/along/way") && m.contains("in or out of the skin"), "{m}");
-    let m = with(swimmer(), &format!("{g}/along"), json!({"way": [0, 1, 0], "range": [0.02, 0.1]}));
-    assert!(m.contains("/along/range"), "{m}");
-    let m = with(swimmer(), &format!("{g}/on"), json!("fin"));
-    assert!(m.contains("/rig/glides/girdle/on") && m.contains("moves with"), "{m}");
-    let m = with(swimmer(), &format!("{g}/bone"), json!("nobody"));
-    assert!(m.contains("/rig/glides/girdle/bone"), "{m}");
-    let m = with(swimmer(), &format!("{g}/blend"), json!(0.05));
-    assert!(m.contains("/blend") && m.contains("Minimum blend for the declared range is 0.16") && m.contains("too short"), "{m}");
-    let m = with(swimmer(), &format!("{g}/end"), json!("held"));
-    assert!(m.contains("/end"), "{m}");
-    let m = with(swimmer(), &format!("{g}/speed"), json!(1));
-    assert!(m.contains("no field"), "{m}");
-    let m = with(swimmer(), "/motion/clips/row/tracks/bone:fin_0_L.glide", json!([[0, 0], [1, 0.2], [2, 0]]));
-    assert!(m.contains("past the glide's range"), "{m}");
-    let m = with(swimmer(), "/motion/clips/row/tracks/bone:fin_1_L.glide", json!([[0, 0]]));
-    assert!(m.contains("does not glide"), "{m}");
-    let m = with(swimmer(), "/motion/clips/row/tracks/bone:fin_0_glide_L.rotation", json!([[0, 0, 0, 0]]));
-    assert!(m.contains("bone:fin_0_L.glide"), "{m}");
+    let m=with(swimmer(),&format!("{g}/along"),json!({"way":[0,0,1],"range":[0,1.4]}));
+    assert_eq!((m.code,m.path.as_str()),("rig.invalidGlide","/rig/glides/girdle/along/range"));
+    assert_eq!(m.received,Some(json!([0.0,1.4])));
+    assert!((0.0..1.4).contains(&m.allowed["maximum"].as_f64().unwrap()));
+    let m=with(swimmer(),&format!("{g}/along"),json!({"way":[1,0,0],"range":[0,0.1]}));
+    assert_eq!((m.code,m.path.as_str()),("rig.invalidGlide","/rig/glides/girdle/along/way"));
+    assert!(m.received.unwrap().as_f64().unwrap()<0.2);assert_eq!(m.allowed["minimum"],0.2);
+    let m=with(swimmer(),&format!("{g}/along"),json!({"way":[0,1,0],"range":[0.02,0.1]}));
+    assert_eq!((m.code,m.path.as_str()),("rig.invalidGlide","/rig/glides/girdle/along/range"));assert_eq!(m.received,Some(json!([0.02,0.1])));assert_eq!(m.allowed["prefixItems"][0]["maximum"],0);
+    let m=with(swimmer(),&format!("{g}/on"),json!("fin"));
+    assert_eq!((m.code,m.path.as_str(),m.received),("rig.invalidGlide","/rig/glides/girdle/on",Some(json!("fin"))));
+    let m=with(swimmer(),&format!("{g}/bone"),json!("nobody"));
+    assert_eq!((m.code,m.path.as_str(),m.received),("rig.invalidGlide","/rig/glides/girdle/bone",Some(json!("nobody"))));assert!(!m.allowed["enum"].as_array().unwrap().contains(&json!("nobody")));
+    let m=with(swimmer(),&format!("{g}/blend"),json!(0.05));
+    assert_eq!((m.code,m.path.as_str(),m.received),("rig.invalidGlide","/rig/glides/girdle/blend",Some(json!(0.05))));
+    assert!((m.allowed["minimum"].as_f64().unwrap()-0.16).abs()<1e-9);
+    let m=with(swimmer(),&format!("{g}/end"),json!("held"));
+    assert_eq!((m.code,m.path.as_str(),m.received),("rig.invalidGlide","/rig/glides/girdle/end",Some(json!("held"))));assert_eq!(m.allowed["enum"],json!(["stay","free"]));
+    let m=with(swimmer(),&format!("{g}/speed"),json!(1));
+    assert_eq!((m.code,m.path.as_str(),m.received),("recipe.unknownField","/rig/glides/girdle/speed",Some(json!("speed"))));
+    let m=with(swimmer(),"/motion/clips/row/tracks/bone:fin_0_L.glide",json!([[0,0],[1,0.2],[2,0]]));
+    assert_eq!((m.code,m.path.as_str()),("motion.glideRange","/motion/clips/row/tracks/bone:fin_0_L.glide/1/1"));
+    assert_eq!(m.received,Some(json!(0.2)));assert!(m.allowed["maximum"].as_f64().unwrap()<0.2);
+    let m=with(swimmer(),"/motion/clips/row/tracks/bone:fin_1_L.glide",json!([[0,0]]));
+    assert_eq!((m.code,m.path.as_str(),m.received),("motion.notGlide","/motion/clips/row/tracks/bone:fin_1_L.glide",Some(json!("fin_1_L"))));
+    let m=with(swimmer(),"/motion/clips/row/tracks/bone:fin_0_glide_L.rotation",json!([[0,0,0,0]]));
+    assert_eq!((m.code,m.path.as_str(),m.received),("motion.glideCarrier","/motion/clips/row/tracks/bone:fin_0_glide_L.rotation",Some(json!("fin_0_glide_L"))));
+    assert_eq!(m.allowed["x-actuator"],"bone:fin_0_L.glide");
     // A root in the very middle of the body has no way to go.
     let mut deep = swimmer();
     deep["limbs"][0]["mount"]["depth"] = json!(0.05);
@@ -446,8 +455,8 @@ fn it_does_not_go_over_what_a_link_moves() {
     r["limbs"].as_array_mut().unwrap().push(bar);
     r["rig"]["glides"] = json!({"girdle": {"bone": "fin_0_L", "on": "bar", "along": {"way": [0, 0, 1], "range": [-0.02, 0.02]}}});
     r["rig"]["links"] = json!({"loop": {"axis": [0, 1, 0], "follow": ["bar_0", "bar_1"], "pins": [{"at": "bar_2", "joins": ["bar_1", "chest"]}]}});
-    let m = format!("{:?}", build(&r).err());
-    assert!(m.contains("/rig/glides/girdle/on") && m.contains("the link loop places"), "{m}");
+    let m=refused(&r);
+    assert_eq!((m.code,m.path.as_str(),m.received),("rig.invalidGlide","/rig/glides/girdle/on",Some(json!("bar"))));
     r["rig"].as_object_mut().unwrap().remove("links");
     let m = build(&r).err();
     assert!(m.is_none(), "{m:?}");

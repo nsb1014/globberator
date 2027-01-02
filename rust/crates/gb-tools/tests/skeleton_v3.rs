@@ -89,7 +89,7 @@ fn retired_named_tips_are_rejected_at_the_recipe_path_without_writing_an_export(
         let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{name}: {err:#}"));
         assert_eq!(d.code, "recipe.retiredTip");
         assert_eq!(d.path, "/limbs/0/tip/part");
-        assert!(d.fix.contains("The accepted tip generator is prims."), "{err:#}");
+        assert_eq!(d.received.as_ref(),Some(&json!(name))); assert_eq!(d.allowed["const"],"prims");
         assert!(!out.join("creature.glb").exists());
         assert_eq!(digest(&src), before);
     }
@@ -610,7 +610,7 @@ fn insert_branch_split_mirror_and_detach_preview_their_effects() {
     let d = &p["diagnostics"][0];
     assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some("rig.orphanTrack"), Some("/motion/clips/flap/tracks/bone:fin_a_L.rotation")));
     let err = preview(&src, &detach, Some(&out)).unwrap_err();
-    assert!(format!("{err:#}").contains("rig.invalidEdit"), "{err:#}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("rig.inapplicableEdit","--out"));assert!(d.received.is_some());
     assert!(!out.exists());
     // Detaching onto another authored joint is reparent's job.
     let err = preview(&src, &json!([{"op": "detachJoint", "joint": "fin_a", "to": "crest"}]), None).unwrap_err();
@@ -1213,7 +1213,7 @@ fn reparent_of_a_mirrored_tree_keeps_both_sides_or_refuses() {
     let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{err:#}"));
     assert_eq!(d.code, "rig.restMoved", "{err:#}");
     assert!(d.path.starts_with("/skeleton/joints/"), "{}", d.path);
-    assert!(d.message.contains("wing_R") && d.message.contains("wing_tip_R") && !d.message.contains("wing_L"), "{}", d.message);
+    let moved=d.received.as_ref().unwrap().as_array().unwrap(); let names:Vec<_>=moved.iter().filter_map(|m|m["joint"].as_str()).collect(); assert!(names.contains(&"wing_R") && names.contains(&"wing_tip_R") && !names.contains(&"wing_L"),"{d:?}");
     assert!(!out.exists());
     assert_eq!(digest(&src), digest0);
 
@@ -1276,7 +1276,7 @@ fn removing_a_joint_named_by_a_deformation_needs_a_remap() {
     let d: Vec<(&str, &str)> = p["diagnostics"].as_array().unwrap().iter().map(|d| (d["code"].as_str().unwrap(), d["path"].as_str().unwrap())).collect();
     assert_eq!(d, [("rig.orphanBinding", "/expectations/deformations/0/bone")]);
     let err = preview(&src, &remove, Some(&out)).unwrap_err();
-    assert!(format!("{err:#}").contains("rig.orphanBinding"), "{err:#}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("rig.inapplicableEdit","--out"));assert!(d.received.is_some());
     assert!(!out.exists());
     assert_eq!(digest(&src), digest0);
 

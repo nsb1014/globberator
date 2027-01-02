@@ -34,34 +34,34 @@ fn remove_a_field_or_array_entry_without_deleting_its_part() {
 fn invalid_edits_never_write_a_partial_candidate() {
     let dir=scratch("apply-remove");let source=dir.join("r.json");let ops=dir.join("ops.json");let out=dir.join("out.json");
     let r=recipe();write_json(&source,&r);
-    for (bad,says) in [
-        (json!({"op":"remove","uid":"skull","path":"mount.missing"}),"path does not exist"),
-        (json!({"op":"remove","uid":"skull","path":"mount..frame"}),"empty segment"),
-        (json!({"op":"remove","uid":"skull","path":".mount.frame"}),"empty segment"),
-        (json!({"op":"remove","uid":"skull","path":"mount.frame."}),"empty segment"),
-        (json!({"op":"set","uid":"skull","path":"mount..frame","value":"local"}),"empty segment"),
-        (json!({"op":"remove","uid":"skull","path":"unknown.inner"}),"parent path does not exist"),
-        (json!({"op":"remove","uid":"skull","path":"/parts/0/offset"}),"relative path"),
-        (json!({"op":"remove","path":"/parts/0"}),"by uid"),
-        (json!({"op":"remove","uid":"skull","path":null}),"needs a path"),
-        (json!({"op":"remove","uid":"skull","value":null}),"unused field"),
-        (json!({"op":"remove","path":"/parts/99/offset"}),"parent path does not exist"),
-        (json!({"op":"remove","uid":null,"path":"parts.0.offset"}),"nonempty string"),
-        (json!({"op":"remove"}),"needs uid"),
-        (json!({"op":"set","path":"parts/0/offset","value":[0.,0.,0.]}),"JSON Pointer"),
-        (json!({"op":"set","uid":"skull","path":"offset"}),"needs a value"),
-        (json!({"op":"set","uid":"skull","path":"offset","value":[0.,0.,0.],"factor":2}),"unused field"),
-        (json!({"op":"scale","path":"parts/0/offset","factor":2}),"JSON Pointer"),
-        (json!({"op":"scale","path":"parts..0.offset","factor":2}),"empty segment"),
-        (json!({"op":"scale","uid":"skull","path":"offset","factor":2,"note":"ignored"}),"unused field"),
-        (json!({"op":"scale","uid":null,"path":"parts.0.offset","factor":2}),"nonempty string"),
-        (json!({"op":"scale","uid":"skull","path":"offset","factor":"2"}),"finite number"),
-        (json!({"op":"scale","uid":"skull","path":"offset","factor":null}),"finite number"),
-        (json!({"op":"scale","uid":"skull","path":"missing","factor":2}),"not numeric")
+    for (bad,code) in [
+        (json!({"op":"remove","uid":"skull","path":"mount.missing"}),"edit.missingPath"),
+        (json!({"op":"remove","uid":"skull","path":"mount..frame"}),"edit.invalidPath"),
+        (json!({"op":"remove","uid":"skull","path":".mount.frame"}),"edit.invalidPath"),
+        (json!({"op":"remove","uid":"skull","path":"mount.frame."}),"edit.invalidPath"),
+        (json!({"op":"set","uid":"skull","path":"mount..frame","value":"local"}),"edit.invalidPath"),
+        (json!({"op":"remove","uid":"skull","path":"unknown.inner"}),"edit.missingParent"),
+        (json!({"op":"remove","uid":"skull","path":"/parts/0/offset"}),"edit.absoluteUidPath"),
+        (json!({"op":"remove","path":"/parts/0"}),"edit.removeWholeItem"),
+        (json!({"op":"remove","uid":"skull","path":null}),"edit.invalidPath"),
+        (json!({"op":"remove","uid":"skull","value":null}),"edit.unknownField"),
+        (json!({"op":"remove","path":"/parts/99/offset"}),"edit.missingParent"),
+        (json!({"op":"remove","uid":null,"path":"parts.0.offset"}),"edit.invalidUid"),
+        (json!({"op":"remove"}),"edit.missingUid"),
+        (json!({"op":"set","path":"parts/0/offset","value":[0.,0.,0.]}),"edit.invalidPath"),
+        (json!({"op":"set","uid":"skull","path":"offset"}),"edit.missingValue"),
+        (json!({"op":"set","uid":"skull","path":"offset","value":[0.,0.,0.],"factor":2}),"edit.unknownField"),
+        (json!({"op":"scale","path":"parts/0/offset","factor":2}),"edit.invalidPath"),
+        (json!({"op":"scale","path":"parts..0.offset","factor":2}),"edit.invalidPath"),
+        (json!({"op":"scale","uid":"skull","path":"offset","factor":2,"note":"ignored"}),"edit.unknownField"),
+        (json!({"op":"scale","uid":null,"path":"parts.0.offset","factor":2}),"edit.invalidUid"),
+        (json!({"op":"scale","uid":"skull","path":"offset","factor":"2"}),"edit.invalidFactor"),
+        (json!({"op":"scale","uid":"skull","path":"offset","factor":null}),"edit.invalidFactor"),
+        (json!({"op":"scale","uid":"skull","path":"missing","factor":2}),"edit.notNumeric")
     ] {
         write_json(&ops,&json!([{"op":"set","path":"name","value":"changed"},bad]));
         let err=cli(&["apply",source.to_str().unwrap(),ops.to_str().unwrap(),"--out",out.to_str().unwrap()]).unwrap_err();
-        assert!(format!("{err:#}").contains(says),"{err:#}");
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{err:#}")); assert_eq!(d.code,code);assert!(d.path.starts_with("/"));assert!(d.allowed.is_object());
         assert!(!out.exists());
         assert_eq!(read_json(&source),r);
     }
@@ -87,5 +87,5 @@ fn scale_valid_paths_and_ambiguous_uid() {
     let mut ambiguous=r.clone();
     ambiguous["spine"][0]["id"]=json!("skull");
     let err=gb_tools::ops::apply_ops(&ambiguous,&[json!({"op":"scale","uid":"skull","path":"offset","factor":2})]).unwrap_err();
-    assert!(format!("{err:#}").contains("ambiguous uid"),"{err:#}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"edit.ambiguousUid");assert_eq!(d.received.as_ref().unwrap()["matches"],2);assert_eq!(d.allowed["matches"]["maximum"],1);
 }

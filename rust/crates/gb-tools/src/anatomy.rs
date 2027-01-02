@@ -340,11 +340,10 @@ pub(crate) fn evaluate(recipe: &Recipe, asset: &Asset) -> Result<(Value, Option<
     let mut names = HashSet::new();
     let mut rows = Vec::new();
     let mut cost = 0.;
-    for c in spec.checks {
+    for (i,c) in spec.checks.into_iter().enumerate() {
         ensure!(
             !c.name.trim().is_empty() && names.insert(c.name.clone()),
-            "empty or duplicate anatomy check {}",
-            c.name
+            gb_core::diagnostic::Diagnostic::error("anatomy.invalidName",&c.name,format!("/anatomy/checks/{i}/name"),"empty or duplicate anatomy name",Some(json!(c.name)),json!({"minLength":1,"unique":true}))
         );
         ensure!(
             !c.source.trim().is_empty()

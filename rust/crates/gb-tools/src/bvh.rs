@@ -1,5 +1,6 @@
 //! Native BVH point observations, not a target-rig Euler retargeter.
 use anyhow::{bail, ensure, Context, Result};
+use gb_core::diagnostic::{Diagnostic,pointer};
 use gb_core::math::*;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -114,7 +115,8 @@ impl<'a> Parser<'a> {
 // Site. A large parent token could otherwise multiply across unnamed sites.
 fn checked_name(n:&str)->Result<String>{
     ensure!(!n.is_empty() && !matches!(n,"{"|"}"),"BVH joint or End Site name missing");
-    ensure!(n.len()<=MAX_NAME_BYTES,"BVH joint or End Site name exceeds {MAX_NAME_BYTES} bytes");
+    if n.len()>MAX_NAME_BYTES {return Err(Diagnostic::error("bvh.nameBytes","joint","/hierarchy/name","BVH joint name exceeds byte limit",
+        Some(json!(n.len())),json!({"maximum":MAX_NAME_BYTES,"unit":"bytes"})).into());}
     Ok(n.into())
 }
 
@@ -237,9 +239,15 @@ fn convert(b:&Bvh,m:&Map)->Result<(Value,Value)> {
     capture::validate_controls(&m.clip,m.length,&m.rotations,m.root_translation,m.landmarks.len(),m.iterations,m.huber_m)?;
     for (name,v) in &m.landmarks {
         ensure!(!name.trim().is_empty() && v.joint<b.nodes.len() && !v.bone.trim().is_empty(),"invalid BVH mapping for {name}: inspect source ID and declare target bone/offsetM");
-        ensure!(crate::landmark_fit::finite(v.offset_m),"BVH landmarks.{name}.offsetM must contain finite components within ±10000 metres (motion fit limit)");
+        if !crate::landmark_fit::finite(v.offset_m) {
+            return Err(Diagnostic::error("bvh.landmarkOffset",name,format!("/landmarks/{}/offsetM",pointer(name)),"Landmark offset outside motion fit range",
+                Some(json!(v.offset_m)),json!({"items":{"type":"number","minimum":-10000,"maximum":10000},"unit":"meters"})).into());
+        }
     }
-    ensure!(!b.position_channels_required() || m.position_channels.is_some(),"BVH has translated joints with nonzero OFFSET; inspect first-frame position evidence and declare positionChannels:absolute or relative (no convention inferred)");
+    if b.position_channels_required() && m.position_channels.is_none() {
+        return Err(Diagnostic::error("bvh.positionConvention","positionChannels","/positionChannels","Translated joints with nonzero OFFSET require explicit position convention",
+            None,json!({"required":true,"enum":["absolute","relative"]})).into());
+    }
     let convention=m.position_channels.unwrap_or(PositionChannels::Relative);
     let plan=capture::select("BVH",b.frames,b.dt,b.dt_rounding,m.frames,m.every,m.length,m.retime)?;
     let landmarks:BTreeMap<_,_>=m.landmarks.iter().map(|(k,v)|(k,json!({"bone":v.bone,"offsetM":v.offset_m}))).collect();
@@ -252,7 +260,11 @@ fn convert(b:&Bvh,m:&Map)->Result<(Value,Value)> {
         let mut points=BTreeMap::new();
         for (name,v) in &m.landmarks {
             let p=add(convert_vector(sub(src[v.joint],origin)),s.target_origin_m);
-            ensure!(crate::landmark_fit::finite(p),"BVH landmark {name} position at source frame {f} after unit/axis/origin conversion must contain finite components within ±10000 metres (motion fit limit)");
+            if !crate::landmark_fit::finite(p) {
+                return Err(Diagnostic::error("bvh.landmarkPosition",name,format!("/landmarks/{}/joint",pointer(name)),"Converted landmark position outside motion fit range",
+                    Some(json!({"frame":f,"position":p.map(|n|if n.is_finite(){json!(n)}else{json!(n.to_string())})})),
+                    json!({"position":{"items":{"type":"number","minimum":-10000,"maximum":10000}},"unit":"meters"})).into());
+            }
             points.insert(name,json!({"position":p}));
         }
         samples.push(json!({"time":time,"points":points}));

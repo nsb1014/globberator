@@ -68,8 +68,8 @@ fn parent_order_and_invalid_frames_are_checked_before_meshing() {
     let mut recipe=gb_core::Recipe::from_value(r).unwrap();
     gb_rig::layout(&recipe).unwrap();
     recipe.0["parts"]=json!([{"uid":"a","on":"b"},{"uid":"b","on":"a"}]);
-    assert!(gb_rig::layout(&recipe).err().unwrap().to_string().contains("rig.cycle"));
+    let e=gb_rig::layout(&recipe).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"rig.cycle");assert!(d.path.starts_with("/parts/"));
     recipe.0["parts"]=json!([]);
     recipe.0["limbs"][0]["tip"]["forward"]=json!([0,1,0]);
-    assert!(gb_rig::layout(&recipe).err().unwrap().to_string().contains("rig.invalidFrame"));
+    let e=gb_rig::layout(&recipe).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"rig.invalidFrame");assert!(d.received.is_some());
 }

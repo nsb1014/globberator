@@ -82,6 +82,7 @@ pub struct LimbEntry {
     /// Constructor output used for both the physical chain and motion.
     pub resolved: Arc<Value>,
     pub uid: String,
+    pub(crate) source_index: usize,
     pub role: String,
     pub side: f64,
     pub suffix: String,
@@ -283,16 +284,16 @@ fn joined_prims(part: &Value, index: usize, bones: &[BoneSpec], cell: f64) -> Re
     let names: Vec<String> = part["params"]["joints"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default();
     if names.len() < 2 {
         return Err(Diagnostic::error("recipe.invalidField", uid, format!("/parts/{index}/params/joints"),
-            "joints needs two or more bone names", "List the joints the shapes follow, root first").into());
+            "joints needs two or more bone names", part["params"].get("joints").cloned(), serde_json::json!({"type":"array","minItems":2,"items":serde_json::json!({"type":"string"})})).into());
     }
     if part.get("mirror") == Some(&Value::Bool(true)) || part.get("mount").is_some() || part.get("on").is_some() || part.get("onLimb").is_some() {
         return Err(Diagnostic::error("rig.ambiguousHost", uid, format!("/parts/{index}/params/joints"),
-            "a part that follows joints takes its place from them", "Remove mount, on, onLimb and mirror").into());
+            "a part that follows joints takes its place from them", Some(serde_json::json!(part)), serde_json::json!({"description":"parts following joints declare no mount, on, onLimb or mirror:true"})).into());
     }
     let mut chain = vec![];
     for (k, n) in names.iter().enumerate() {
         let b = bones.iter().find(|b| &b.name == n).ok_or_else(|| Diagnostic::error("rig.unknownParent", uid,
-            format!("/parts/{index}/params/joints/{k}"), format!("no bone {n}"), "Name an existing joint or bone"))?;
+            format!("/parts/{index}/params/joints/{k}"), format!("no bone {n}"), Some(serde_json::json!(n)), serde_json::json!({"enum":bones.iter().map(|b|b.name.as_str()).collect::<Vec<_>>()})))?;
         chain.push(b.position);
     }
     let origin = chain[0];
@@ -327,25 +328,25 @@ fn attachment_order(recipe:&Recipe)->Result<Vec<&Value>> {
         let uid = json::s(p,"uid").unwrap();
         if ["on","onLimb","mount"].iter().filter(|key| !p[**key].is_null()).count() > 1 {
             return Err(Diagnostic::error("rig.ambiguousHost",uid,path(p,"mount"),
-                "multiple host selectors", "Choose one of on, onLimb or mount").into());
+                "multiple host selectors", Some(serde_json::json!({"mount":p.get("mount"),"on":p.get("on"),"onLimb":p.get("onLimb")})), serde_json::json!({"description":"at most one non-null host selector"})).into());
         }
         if let Some(host)=json::s(p,"onLimb") {
             if !recipe.limbs().iter().any(|l|l["uid"]==host) {
                 return Err(Diagnostic::error("rig.unknownHost",uid,path(p,"onLimb"),
-                    format!("no limb {host}"),"Choose an existing limb UID").into());
+                    format!("no limb {host}"),Some(serde_json::json!(host)), serde_json::json!({"enum":recipe.limbs().iter().filter_map(|l|l["uid"].as_str()).collect::<Vec<_>>()})).into());
             }
         }
         if let Some(host)=json::s(p,"on") {
             if !todo.iter().any(|h|h["uid"]==host) {
                 return Err(Diagnostic::error("rig.unknownHost",uid,path(p,"on"),
-                    format!("no part {host}"),"Choose an existing part UID").into());
+                    format!("no part {host}"),Some(serde_json::json!(host)), serde_json::json!({"enum":recipe.parts().iter().filter_map(|l|l["uid"].as_str()).collect::<Vec<_>>()})).into());
             }
         }
     }
     while !todo.is_empty() {
         let i=todo.iter().position(|p|json::s(p,"on").is_none_or(|h|done.contains(h)))
             .ok_or_else(|| Diagnostic::error("rig.cycle",json::s(todo[0],"uid").unwrap(),
-                path(todo[0],"on"), "cyclic part host dependencies", "Part host dependencies must be acyclic"))?;
+                path(todo[0],"on"), "cyclic part host dependencies", Some(serde_json::json!(todo[0]["on"])), serde_json::json!({"description":"acyclic part host dependencies"})))?;
         let next=todo.remove(i);
         done.insert(json::s(next,"uid").unwrap());
         order.push(next);
@@ -355,34 +356,41 @@ fn attachment_order(recipe:&Recipe)->Result<Vec<&Value>> {
 
 fn validate_chain(limb: &Value, index: usize) -> Result<()> {
     let uid = json::s(limb, "uid").unwrap_or_default();
-    let fail = |code, field, message, fix| Diagnostic::error(
-        code, uid, format!("/limbs/{index}/{field}"), message, fix);
+    let fail = |code, field, message, received: Option<Value>, allowed: Value| Diagnostic::error(
+        code, uid, format!("/limbs/{index}/{field}"), message, received, allowed);
     let spans = limb["segments"].as_array().ok_or_else(|| fail("rig.invalidChain", "segments",
-        "segments must be an array of joint offsets", "Supply one [x,y,z] vector per span"))?;
+        "segments must be an array of joint offsets", limb.get("segments").cloned(), serde_json::json!({"type":"array","minItems":1,"items":crate::sculpt::vector_schema(3)})))?;
     ensure!(!spans.is_empty() && spans.iter().all(|v| {
         v.as_array().is_some_and(|a| a.len() == 3) && json::v3(v).is_some_and(|span| len(span) > 1e-10)
     }), fail("rig.invalidChain", "segments", "empty, malformed or zero-length segment",
-        "Supply nonzero [x,y,z] joint offsets"));
+        limb.get("segments").cloned(), serde_json::json!({"type":"array","minItems":1,"items":crate::sculpt::vector_schema(3),"description":"segment vector length greater than 1e-10"})));
     ensure!(limb["radii"].as_array().is_some_and(|r| {
         r.len() == spans.len() + 1 && r.iter().all(|v| v.as_f64().is_some_and(|n| n >= 0.))
     }), fail("rig.invalidChain", "radii", "missing or negative joint radii",
-        "Supply one nonnegative radius per joint including the terminal"));
-    parts::sections::check(limb).map_err(|w| Diagnostic::error("rig.invalidSection", uid, format!("/limbs/{index}/{}", w.at), w.what, w.fix))?;
-    crate::spread::read(limb, spans.len()).map_err(|(what, fix)| Diagnostic::error("rig.invalidSkinSpread", uid, format!("/limbs/{index}/skinSpread"), what, fix))?;
+        limb.get("radii").cloned(), serde_json::json!({"type":"array","minItems":spans.len()+1,"maxItems":spans.len()+1,"items":serde_json::json!({"type":"number","minimum":0})})));
+    parts::sections::check(limb).map_err(|w| Diagnostic::error("rig.invalidSection", uid, format!("/limbs/{index}/{}", w.at), w.what, w.received, w.allowed))?;
+    crate::spread::read(limb, spans.len()).map_err(|(what, received, allowed)| Diagnostic::error("rig.invalidSkinSpread", uid, format!("/limbs/{index}/skinSpread"), what, received, allowed))?;
     if let Some(names) = limb.get("joints").filter(|v| !v.is_null()) {
         ensure!(names.as_array().is_some_and(|a| {
             a.len() == spans.len() && a.iter().all(|v| v.as_str().is_some_and(|s| !s.is_empty()))
         }), fail("rig.invalidChain", "joints", "segment and joint-name counts disagree",
-            "Supply one name per segment or omit joints for default names"));
+            limb.get("joints").cloned(), serde_json::json!({"type":"array","minItems":spans.len(),"maxItems":spans.len(),"items":serde_json::json!({"type":"string","minLength":1})})));
     }
     for field in ["forward", "up"] {
         if let Some(v) = limb["tip"].get(field).filter(|v| !v.is_null()) {
             ensure!(v.as_array().is_some_and(|a| a.len() == 3) && json::v3(v).is_some(),
-                fail("rig.invalidFrame", "tip", "invalid forward or up vector", "Supply [x,y,z] directions"));
+                Diagnostic::error("rig.invalidFrame", uid, format!("/limbs/{index}/tip/{field}"), "invalid forward or up vector", Some(v.clone()), crate::sculpt::vector_schema(3)));
         }
     }
-    parts::articulation::read(limb, spans.len()).map_err(|e| Diagnostic::error("rig.invalidArticulation", uid,
-        format!("/limbs/{index}/articulation"), e.to_string(), "See globberator describe --field limbs.articulation"))?;
+    parts::articulation::read(limb, spans.len()).map_err(|e| {
+        if let Some(d) = e.downcast_ref::<Diagnostic>() {
+            let mut d = d.clone();
+            d.path = format!("/limbs/{index}{}", d.path);
+            return anyhow::Error::from(d);
+        }
+        Diagnostic::error("rig.invalidArticulation", uid, format!("/limbs/{index}/articulation"),
+            e.to_string(), limb.get("articulation").cloned(), serde_json::json!({"description":"valid limb articulation declaration"})).into()
+    })?;
     Ok(())
 }
 
@@ -429,8 +437,8 @@ fn preflight_authored_triangles(recipe:&Recipe, limit:usize) -> Result<()> {
             };
             let path=format!("{path}/{i}");
             total=n.checked_mul(sides).and_then(|n|total.checked_add(n))
-                .ok_or_else(||anyhow!("{path}: estimated authored mesh/plate triangles exceed integer range; limit {limit}; use fewer mesh triangles, lower plate segments, or lower row.count"))?;
-            ensure!(total<=limit,"{path}: estimated {total} authored mesh/plate triangles; limit {limit}; use fewer mesh triangles, lower plate segments, or lower row.count");
+                .ok_or_else(||anyhow::Error::from(Diagnostic::error("rig.authoredTriangleBudget", recipe.name(), path.clone(), "estimated authored mesh/plate triangles exceed integer range", Some(serde_json::json!("integer overflow")), serde_json::json!({"type":"integer","maximum":limit}))))?;
+            ensure!(total<=limit, Diagnostic::error("rig.authoredTriangleBudget", recipe.name(), path, format!("estimated {total} authored mesh/plate triangles exceeds {limit}"), Some(serde_json::json!(total)), serde_json::json!({"type":"integer","maximum":limit})));
         }
         Ok(())
     };
@@ -502,7 +510,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         if !limb["family"].is_null() {
             return Err(Diagnostic::error("recipe.removedField", json::s(limb, "uid").unwrap_or(""), format!("/limbs/{limb_index}/family"),
                 "joint families came from the part library, which this version no longer has",
-                "Joint limits and poses use articulation; see globberator describe --field limbs.articulation").into());
+                limb.get("family").cloned(), serde_json::json!({"not":{}})).into());
         }
         validate_chain(limb, limb_index)?;
         if let Some(tip)=limb.get("tip").filter(|v|!v.is_null()) {
@@ -520,7 +528,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             } else {
                 let s=crate::core_body::socket(&sockets,&limb["mount"],side).map_err(|error| {
                     Diagnostic::error("socket.incompatible", uid, format!("/limbs/{limb_index}/mount/socket"),
-                        error.to_string(), "The mirrored core socket must exist")
+                        error.to_string(), limb["mount"].get("socket").cloned(), serde_json::json!({"description":"existing compatible core socket"}))
                 })?;
                 (s.point,Some(s.owner.clone()),Some(s.name.clone()))
             };
@@ -561,7 +569,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             }
             let mut entry = LimbEntry {
                 resolved: Arc::new(limb.clone()),
-                uid: uid.into(), role: json::s(limb, "role").unwrap_or("").into(), side, suffix: suffix.into(),
+                uid: uid.into(), source_index: limb_index, role: json::s(limb, "role").unwrap_or("").into(), side, suffix: suffix.into(),
                 joints: lo.joints.clone(), bones: limb_bones, parent_bone, spine_bone,
                 contacts: vec![], tip_contacts: TipContacts::TerminalMesh, tip_bone: None, tip_anim: None,
             };
@@ -657,7 +665,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 Some(n) if joint_sockets.iter().any(|s| s.base == n) => Some(n),
                 Some(n) if spine.is_some() => return Err(Diagnostic::error("socket.unknown", uid, format!("/parts/{part_index}/mount/socket"),
                     format!("no authored joint carries socket {n}{}", joint_socket_note.as_ref().map(|m| format!(": {m}")).unwrap_or_default()),
-                    &format!("Name a joint's socket label ({})", { let mut b: Vec<&str> = joint_sockets.iter().map(|s| s.base.as_str()).collect(); b.dedup(); if b.is_empty() { "none authored".to_string() } else { b.join(", ") } })).into()),
+                    Some(serde_json::json!(n)), serde_json::json!({"enum":joint_sockets.iter().map(|s|s.base.as_str()).collect::<Vec<_>>()})).into()),
                 _ => None,
             };
             if joint_socket.is_some() { socketed = true; }
@@ -1061,11 +1069,10 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             voxel: json::f(recipe.get("clay"), "voxel", 0.008) };
         (crate::sculpt::resolve(&recipe.0, &scene)?, crate::sculpt::shapes(&recipe.0, &scene)?, crate::loose::areas(&recipe.0, &scene, &bones)?, (crate::material::covers(&recipe.0, &scene)?, crate::detail::resolve(&recipe.0, &scene)?, crate::cover::resolve(&recipe.0, &scene)?), crate::cage::resolve(&recipe.0, &scene)?, (crate::pads::resolve(&recipe.0, &scene)?, crate::soft::resolve(&recipe.0, &scene)?))
     };
-    let mut bones = bones;
     bones.extend(loose_bones);
     let glides = crate::glide::glides(&recipe.0, &mut crate::glide::Scene { bones: &mut bones, prims: &primitives, prim_region: &prim_region, regions: &regions,
         voxel: json::f(recipe.get("clay"), "voxel", 0.008), falloff: json::f(recipe.get("clay"), "weightFalloff", 0.012) })?;
-    if !glides.is_empty() && !cages.is_empty() { return Err(crate::sculpt::err("rig.invalidGlide", recipe.name(), "/rig/glides".into(), "a glide can't be worked out on a body that cages reshape".into(), "Glides and cages are not supported together")); }
+    if !glides.is_empty() && !cages.is_empty() { return Err(crate::sculpt::err("rig.invalidGlide", recipe.name(), "/rig/glides".into(), "a glide can't be worked out on a body that cages reshape".into(), Some(serde_json::json!(recipe.get("rig")["glides"])), serde_json::json!({"not":{}}))); }
     crate::skeleton::ensure_skin_joint_count("/rig",bones.len())?;
     let links = crate::links::links(&recipe.0, &bones, |bone| {
         let anim = part_entries.iter().find(|p| p.bone == bone)?.anim.as_ref()?;
@@ -1078,7 +1085,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         let up = |b: &str| std::iter::successors(bones.iter().find(|x| x.name == b), |b| b.parent.as_ref().and_then(|p| bones.iter().find(|x| x.name == *p)));
         for l in &links {
             if let Some(f) = l.follow.iter().find(|f| g.holds.iter().flatten().any(|h| up(&h.0).any(|b| b.name == f.bone))) {
-                return Err(crate::sculpt::err("rig.invalidGlide", recipe.name(), format!("/rig/glides/{}/on", g.name), format!("{} moves with {}, which the link {} places", g.on, f.bone, l.name), "Glide over a part that no link moves, or key that bone in place of linking it"));
+                return Err(crate::sculpt::err("rig.invalidGlide", recipe.name(), format!("/rig/glides/{}/on", gb_core::diagnostic::pointer(&g.source_name)), format!("{} moves with {}, which the link {} places", g.on, f.bone, l.name), Some(serde_json::json!(g.on)), serde_json::json!({"description":"glide host surface is not carried by a link"})));
             }
         }
     }
@@ -1286,7 +1293,10 @@ mod expanded_triangle_budget_tests {
         let one=parts::plate::triangle_upper_bound(&expanded.parts()[0]["params"]["shapes"][0]).unwrap();
         let exact_upper=one*6;
         assert!(preflight_authored_triangles(&expanded,exact_upper).is_ok());
-        let error=preflight_authored_triangles(&expanded,exact_upper-1).unwrap_err().to_string();
-        assert!(error.contains("/parts/2/params/shapes/0") && error.contains(&format!("estimated {exact_upper}")) && error.contains("lower plate segments"), "{error}");
+        let error=preflight_authored_triangles(&expanded,exact_upper-1).unwrap_err();
+        let d=error.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("rig.authoredTriangleBudget","/parts/2/params/shapes/0"));
+        assert_eq!(d.received,Some(serde_json::json!(exact_upper)));
+        assert_eq!(d.allowed,serde_json::json!({"type":"integer","maximum":exact_upper-1}));
     }
 }

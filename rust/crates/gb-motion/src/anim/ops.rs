@@ -977,9 +977,9 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
             }
             "settle" => {
                 let source=format!("/motion/clips/{}/ops/{i}",gb_core::diagnostic::pointer(clip));
-                if rig.pads.is_empty(){return Err(gb_core::diagnostic::Diagnostic::error("motion.settleNoPads",clip,&source,"settle requires at least one pad; recipe has none","").into());}
+                if rig.pads.is_empty(){return Err(gb_core::diagnostic::Diagnostic::error("motion.settleNoPads",clip,&source,"settle requires at least one pad; recipe has none",Some(json!(0)),json!({"type":"integer","minimum":1})).into());}
                 let on: Vec<String> = match r.get("on") { None => rig.pads.clone(), Some(Value::String(s)) => vec![s.clone()], Some(v) => serde_json::from_value(v.clone()).with_context(|| format!("{path}.on: expected pad names"))? };
-                for n in &on { if !rig.pads.contains(n){return Err(gb_core::diagnostic::Diagnostic::error("motion.settleUnknownPad",n.as_str(),format!("{source}/on"),format!("no pad {n:?}; pads: {}",rig.pads.join(", ")),"").into());} }
+                for n in &on { if !rig.pads.contains(n){return Err(gb_core::diagnostic::Diagnostic::error("motion.settleUnknownPad",n.as_str(),format!("{source}/on"),format!("no pad {n:?}"),Some(json!(n)),json!({"enum":rig.pads})).into());} }
                 let press = match r.get("press") { None => 0.5, Some(v) => v.as_f64().filter(|p| (0. ..=1.).contains(p)).with_context(|| format!("{path}.press: expected 0..1, the share of the pad's depth to press in"))? };
                 ensure!(r.get("tilt").is_none_or(Value::is_boolean), "{path}.tilt: expected true or false");
                 ensure!(blend == Blend::Exclusive, "{path}.blend: a settle moves the whole body, so it takes no blend");

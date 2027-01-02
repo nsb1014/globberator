@@ -4,6 +4,7 @@
 //! decoding, source skeleton inference, or vendor long-frame extensions.
 use anyhow::{ensure,Context,Result};
 use gb_core::math::*;
+use gb_core::diagnostic::{Diagnostic,pointer};
 use serde::Deserialize;
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},path::Path};
@@ -128,7 +129,10 @@ fn point_types(p:&Params<'_>,labels:&[String])->Result<Vec<Vec<String>>>{
     if let Some(groups)=p.get("POINT","TYPE_GROUPS"){
         for group in groups.strings("POINT:TYPE_GROUPS")?.into_iter().filter(|n|!n.is_empty()){
             let name=parameter_name(group.as_bytes())?;
-            ensure!(p.get("POINT",&name).is_some(),"C3D POINT:TYPE_GROUPS declares {name} without its label parameter; cannot determine positional markers");
+            if p.get("POINT",&name).is_none() {
+                return Err(Diagnostic::error("c3d.missingTypeLabels","POINT:TYPE_GROUPS","/POINT/TYPE_GROUPS","Point type group lacks label parameter",
+                    Some(json!(name)),json!({"requiredParameter":name})).into());
+            }
             names.insert(name);
         }
     }
@@ -157,7 +161,7 @@ impl C3d {
         let parameter_start=block(header[0] as usize)?;
         ensure!(parameter_start>=BLOCK,"C3D parameter blocks overlap header");
         let ph=part(&data,parameter_start,4)?;
-        ensure!(ph[3]==84,"unsupported C3D processor {} (only Intel/IEEE little-endian 84; DEC/VAX and SGI/MIPS unsupported)",ph[3]);
+        if ph[3]!=84 {return Err(Diagnostic::error("c3d.processor","processor","/header/processor","Unsupported C3D processor",Some(json!(ph[3])),json!({"const":84})).into());}
         ensure!(ph[2]>0,"C3D parameter block count is zero");
         let parameter_size=ph[2] as usize*BLOCK;
         let section=part(&data,parameter_start,parameter_size)?;
@@ -173,7 +177,8 @@ impl C3d {
         ensure!(frames>0 && frames<=MAX_FRAMES,"C3D POINT:FRAMES outside supported frame count");
         let vendor_frame_fields=p.get("POINT","LONG_FRAMES").is_some()||p.get("TRIAL","ACTUAL_START_FIELD").is_some()||p.get("TRIAL","ACTUAL_END_FIELD").is_some();
         // The sentinel is a frame-count value, not a parameter storage type.
-        ensure!(frames!=65535 || !vendor_frame_fields,"C3D POINT:FRAMES=65535 with vendor long-frame fields is unsupported; convert to standard frame count");
+        if frames==65535 && vendor_frame_fields {return Err(Diagnostic::error("c3d.vendorFrames","POINT:FRAMES","/POINT/FRAMES","Vendor long-frame encoding is unsupported",
+            Some(json!({"frames":frames,"vendorFields":vendor_frame_fields})),json!({"vendorFieldsWith65535":false})).into());}
         let labels=p.require("POINT","LABELS")?.labels(used)?;
         let types=point_types(&p,&labels)?;
         let units=p.require("POINT","UNITS")?.string("POINT:UNITS")?;
@@ -232,7 +237,10 @@ impl C3d {
         // Some marker writers (e.g. ezc3d) encode missing coordinates
         // as NaN without setting the packed invalid flag. Do not create a
         // target from them; infinity in a nominally valid marker is malformed.
-        ensure!(!xyz.into_iter().any(f64::is_infinite),"infinite valid C3D XYZ at stored frame {frame}, marker {marker}");
+        if xyz.into_iter().any(f64::is_infinite) {
+            return Err(Diagnostic::error("c3d.infinitePoint","XYZ",format!("/frames/{frame}/markers/{marker}"),"C3D valid marker contains infinity",
+                Some(json!(xyz.map(|n|if n.is_finite(){json!(n)}else{json!(n.to_string())}))),json!({"items":{"not":{"enum":["inf","-inf"]}}})).into());
+        }
         if xyz.into_iter().any(f64::is_nan){return Ok(PointSample::NanMissing)}
         Ok(PointSample::Valid(Point{xyz,residual:(packed as u16&0xff) as f64*self.scale.abs()}))
     }
@@ -303,7 +311,11 @@ fn convert(c:&C3d,m:&Map)->Result<(Value,Value)>{
     capture::validate_controls(&m.clip,m.length,&m.rotations,m.root_translation,m.landmarks.len(),m.iterations,m.huber_m)?;
     for (name,v) in &m.landmarks{
         ensure!(!name.trim().is_empty() && v.marker<c.labels.len() && !v.bone.trim().is_empty(),"invalid C3D mapping for {name}: inspect marker ID and declare target bone/offsetM");
-        ensure!(c.marker_supported(v.marker),"C3D landmark {name} maps to point {} ({}) declared nonposition or unknown type {:?}; choose a positional marker",v.marker,c.labels[v.marker],c.types[v.marker]);
+        if !c.marker_supported(v.marker) {
+            return Err(Diagnostic::error("c3d.nonpositionMarker",name,format!("/landmarks/{}/marker",pointer(name)),"Mapped point does not represent a positional marker",
+                Some(json!({"marker":v.marker,"label":c.labels[v.marker],"type":format!("{:?}",c.types[v.marker])})),
+                json!({"positionalMarker":true})).into());
+        }
         ensure!(crate::landmark_fit::finite(v.offset_m),"C3D landmarks.{name}.offsetM must contain finite components within ±10000 metres (motion fit limit)");
     }
     let plan=capture::select("C3D",c.frames,c.dt(),c.dt()*f32::EPSILON as f64,m.frames,m.every,m.length,m.retime)?;

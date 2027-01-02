@@ -76,6 +76,7 @@ fn invoke(r: &Value, o: &Value, tag: &str) -> anyhow::Result<(Value, std::path::
     let digest=common::digest(&rp);
     let result=common::cli(&["motion","fit",rp.to_str().unwrap(),"--observations",op.to_str().unwrap(),"--out",out.to_str().unwrap()]);
     assert_eq!(digest,common::digest(&rp),"source recipe unchanged");
+    if result.is_err(){assert!(!out.join("recipe.json").exists() && !out.join("landmark_fit.json").exists());}
     result.map(|v|(v,out))
 }
 
@@ -267,7 +268,15 @@ fn refuses_unsupported_intent_and_units_without_candidate() {
             _=>{r["skeleton"]["joints"][0]["constraint"]=json!({"type":"fixed"});}
         }
         let e=invoke(&r,&o,&format!("landmark-fit-reject-{tag}")).unwrap_err();
-        assert!(e.to_string().contains("motion fit"),"{tag}: {e:#}");
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        match tag {
+            "ground"=>{assert_eq!((d.code,d.path.as_str()),("fit.directClip","/motion/clips/act"));assert_eq!(d.received.as_ref().unwrap()["ground"],true);assert_eq!(d.allowed["properties"]["ground"]["const"],false);},
+            "units"=>{assert_eq!((d.code,d.path.as_str()),("fit.imageCameras","/cameras"));assert!(d.received.is_none());},
+            "interval"=>{assert_eq!((d.code,d.path.as_str()),("fit.interval","/interval"));assert_eq!(d.received,Some(json!([0.1,1.2])));assert_eq!(d.allowed["const"],json!([0.0,1.2]));},
+            "copy"=>{assert_eq!((d.code,d.path.as_str()),("fit.copiedClip","/motion/clips/other/copy"));assert_eq!(d.received,Some(json!("act")));},
+            "fixed"=>{assert_eq!((d.code,d.path.as_str()),("fit.fixedRotation","/rotations"));assert_eq!(d.received,Some(json!("a")));},
+            _=>unreachable!(),
+        }
     }
 }
 
@@ -276,7 +285,8 @@ fn blend_source_cannot_be_fitted_independently() {
     let mut r=rig();let o=observations(&r);
     r["motion"]["clips"]["graded"]=json!({"blend":["act","other"],"weight":0.5});
     let e=invoke(&r,&o,"landmark-fit-blend-source").unwrap_err();
-    assert!(format!("{e:#}").contains("another clip blends this one"),"{e:#}");
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("fit.blendedClip","/motion/clips/graded/blend"));assert_eq!(d.received,Some(json!(["act","other"])));
 }
 
 #[test]
@@ -446,8 +456,12 @@ fn unrequested_tail_dynamics_are_off_but_active_one_shot_dynamics_are_named() {
     assert_eq!(common::read_json(&dir.join("recipe.json"))["limbs"],common::read_json(&dir.parent().unwrap().join("r.json"))["limbs"]);
     let mut on=r.clone();
     on["limbs"][0]["dynamics"]=json!({"freq":2.5,"damping":0.3});
-    let e=invoke(&on,&o,"landmark-active-tail").unwrap_err().to_string();
-    assert!(e.contains("one-shot") && e.contains("tail") && e.contains("dynamics:false"),"{e}");
+    let e=invoke(&on,&o,"landmark-active-tail").unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("fit.activeDynamics","/motion/clips/act"));
+    assert_eq!(d.received.as_ref().unwrap()["periodic"],false);
+    assert!(d.received.as_ref().unwrap()["chains"].as_array().unwrap().contains(&json!("tail")));
+    assert_eq!(d.allowed["chains"]["maxItems"],0);
     // Explicitly requested dynamics actually run in a direct-rest one-shot.
     let active=built(&on);
     assert!(active.report["clips"][0]["secondary"].as_array().is_some_and(|a|!a.is_empty()),"{}",active.report["clips"][0]);
@@ -700,7 +714,23 @@ fn calibrated_infeasible_targets_keep_limits_and_bad_calibration_is_refused() {
             _=>unreachable!(),
         }
         let e=invoke(&r,&wrong,&format!("landmark-fit-image-invalid-{problem}")).unwrap_err();
-        assert!(format!("{e:#}").contains("motion fit"),"{problem}: {e:#}");
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{problem}: {e:#}"));
+        let (code,path)=match problem {
+            "handedness"|"nonorthogonal"=>("fit.cameraBasis","/cameras/ortho"),
+            "intrinsics"=>("fit.orthographicIntrinsics","/cameras/ortho"),
+            "near"|"behind"=>("fit.nearPlane","/cameras/ortho/nearM"),
+            "sigma"=>("fit.imageObservation","/samples/0/views/ortho/tip"),
+            "mixed"=>("fit.mixedObservation","/samples/0/points"),
+            "unknown"=>("fit.unknownCamera","/samples/0/views/unknown"),
+            "bounds"=>("fit.imageBounds","/cameras/ortho/imageSize"),
+            "huber"=>("fit.imageHuberM","/huberM"),
+            _=>unreachable!(),
+        };
+        assert_eq!((d.code,d.path.as_str()),(code,path),"{problem}: {d:?}");
+        assert!(d.received.is_some());
+        if problem=="sigma"{assert_eq!(d.received.as_ref().unwrap()["sigmaPx"],0.0);}
+        if problem=="bounds"{assert_eq!(d.received,Some(json!([1001.0,20.0])));}
+        if problem=="unknown"{assert_eq!(d.received,Some(json!("unknown")));}
     }
     // A bad projection in one positive-confidence view is an error even
     // with a separate valid view. It cannot vanish from the objective.
@@ -709,7 +739,10 @@ fn calibrated_infeasible_targets_keep_limits_and_bad_calibration_is_refused() {
     two["cameras"]["perspective"]["nearM"]=json!(100.);
     two["samples"][0]["views"]["perspective"]=json!({"tip":{"position":[520.,310.],"sigmaPx":2.}});
     let e=invoke(&r,&two,"landmark-fit-image-invalid-second-view").unwrap_err();
-    assert!(format!("{e:#}").contains("perspective projection"),"{e:#}");
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("fit.nearPlane","/cameras/perspective/nearM"));
+    assert_eq!(d.allowed["exclusiveMinimum"],100.0);
+    assert!(d.received.as_ref().unwrap().as_f64().unwrap()<=100.0);
 }
 
 #[test]
@@ -805,8 +838,9 @@ fn unavailable_image_midpoints_are_advisory_but_observed_depth_is_strict() {
     let middle=json!({"time":0.6,"views":observed["samples"][0]["views"]});
     observed["samples"].as_array_mut().unwrap().insert(1,middle);
     let e=invoke(&source,&observed,"landmark-fit-observed-invalid-midpoint").unwrap_err();
-    let msg=format!("{e:#}");
-    assert!(msg.contains("0.6")&&msg.contains("front projection")&&msg.contains("near plane"),"{msg}");
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("fit.nearPlane","/cameras/front/nearM"));
+    assert!(d.received.as_ref().unwrap().as_f64().unwrap()<=d.allowed["exclusiveMinimum"].as_f64().unwrap());
 }
 
 #[test]
@@ -1197,8 +1231,10 @@ fn periodic_contradictory_endpoint_observations_share_one_solution() {
     assert!(actual_seam(&a,"a").0<0.0001);
     println!("periodic contradictory: both endpoint residuals {left:.6}/{right:.6}m, shared local pose");
     let mut unsupported=o.clone();unsupported["rootTranslation"]=json!(true);
-    let e=invoke(&r,&unsupported,"landmark-periodic-root-refused").unwrap_err().to_string();
-    assert!(e.contains("rootTranslation")&&e.contains("rootMotion"),"{e}");
+    let e=invoke(&r,&unsupported,"landmark-periodic-root-refused").unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.received.clone()),("fit.periodicRoot","/rootTranslation",Some(json!(true))));
+    assert_eq!(d.allowed["const"],false);
 }
 
 #[test]
@@ -1417,8 +1453,12 @@ fn explicit_positive_micrometre_sole_target_preserves_actual_plant_contract(){
     let bound=plant["heightToleranceM"].as_f64().unwrap();
     for (name,height) in [("below",-0.00005),("above",bound+0.0001)]{
         o["contactAnchors"]["plant"]["positionM"][1]=json!(floor+height);
-        let e=invoke(&source,&o,&format!("landmark-grounded-height-{name}")).unwrap_err().to_string();
-        assert!(e.contains("recipeWorld floor Y")&&e.contains("positive plant height bound"),"{e}");
+        let e=invoke(&source,&o,&format!("landmark-grounded-height-{name}")).unwrap_err();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("fit.anchorHeight","/contactAnchors/plant/positionM/1"));
+        assert!((d.received.as_ref().unwrap().as_f64().unwrap()-(floor+height)).abs()<1e-9);
+        let min=d.allowed["minimum"].as_f64().unwrap();let max=d.allowed["maximum"].as_f64().unwrap();
+        assert!(height+floor<min||height+floor>max);
     }
 }
 
@@ -1489,16 +1529,22 @@ fn grounded_fit_reports_impossible_anchors_without_weakening_plant_checks() {
     // Wrong floor, unknown or missing anchor ids and non-support socket
     // identity all refuse rather than silently skip a plant.
     o["contactAnchors"]["plant"]["positionM"][1]=json!(anchors["plant"]["positionM"][1].as_f64().unwrap()+0.1);
-    let e=invoke(&swept,&o,"landmark-grounded-wrong-floor").unwrap_err().to_string();
-    assert!(e.contains("recipeWorld floor Y"),"{e}");
+    let e=invoke(&swept,&o,"landmark-grounded-wrong-floor").unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("fit.anchorHeight","/contactAnchors/plant/positionM/1"));
+    assert_eq!(d.received,Some(o["contactAnchors"]["plant"]["positionM"][1].clone()));
     let mut missing=grounded_observations(&target,&anchors,json!(["a"]),false);
     missing["contactAnchors"]=json!({"wrong":anchors["plant"]});
-    let e=invoke(&swept,&missing,"landmark-grounded-unknown-anchor").unwrap_err().to_string();
-    assert!(e.contains("every plant op"),"{e}");
+    let e=invoke(&swept,&missing,"landmark-grounded-unknown-anchor").unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("fit.contactAnchorIds","/contactAnchors"));
+    assert_eq!(d.received,Some(json!(["wrong"])));assert_eq!(d.allowed["required"],json!(["plant"]));
     let mut wrong=swept.clone();
     wrong["sockets"]=json!([{"name":"socket_probe","bone":"a_tip","at":[0.,0.,0.]}]);
-    let e=invoke(&wrong,&grounded_observations(&target,&anchors,json!(["a"]),false),"landmark-grounded-overridden-sole").unwrap_err().to_string();
-    assert!(e.contains("does not match recorder"),"{e}");
+    let e=invoke(&wrong,&grounded_observations(&target,&anchors,json!(["a"]),false),"landmark-grounded-overridden-sole").unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("fit.contactMarker","/contactAnchors/plant"));
+    assert_eq!(d.received.as_ref().unwrap()["parent"],"a_tip");
 }
 
 /// Two unlike authored support chains. A known target is constructed from
@@ -1699,11 +1745,16 @@ fn grounded_periodic_wrapped_stance_uses_actual_root_lap_and_shared_local_bounda
     let mut full=r.clone();
     full["motion"]["clips"]["act"]["ops"]=json!([{"id":"cross_seam","op":"plant","limb":"wrap_sole","at":0.7}]);
     let mut full_o=o.clone();full_o["contactAnchors"]=json!({"cross_seam":anchors["cross_seam"]});
-    let e=invoke(&full,&full_o,"landmark-grounded-periodic-full-lap").unwrap_err().to_string();
-    assert!(e.contains("whole-lap stationary anchor")&&e.contains("nonzero authored lap"),"{e}");
+    let e=invoke(&full,&full_o,"landmark-grounded-periodic-full-lap").unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("fit.wholeLapAnchor","/contactAnchors/cross_seam"));
+    let lap:V3=serde_json::from_value(d.received.as_ref().unwrap()["lapM"].clone()).unwrap();
+    assert!(len(lap)>1e-6);
     let mut root_o=o.clone();root_o["rootTranslation"]=json!(true);
-    let e=invoke(&r,&root_o,"landmark-grounded-periodic-root-refused").unwrap_err().to_string();
-    assert!(e.contains("rootTranslation")&&e.contains("rootMotion"),"{e}");
+    let e=invoke(&r,&root_o,"landmark-grounded-periodic-root-refused").unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.received.clone()),("fit.periodicRoot","/rootTranslation",Some(json!(true))));
+    assert_eq!(d.allowed["const"],false);
 }
 
 #[test]
@@ -1735,8 +1786,11 @@ fn late_ground_contact_keeps_authored_sample_on_same_encoded_baked_tick() {
     let mut duplicate=o["samples"][0].clone();
     duplicate["time"]=json!(t+1e-10);
     o["samples"].as_array_mut().unwrap().push(duplicate);
-    let e=invoke(&r,&o,"landmark-grounded-late-clock-duplicate").unwrap_err().to_string();
-    assert!(e.contains("authored observation times must be distinguishable"),"{e}");
+    let e=invoke(&r,&o,"landmark-grounded-late-clock-duplicate").unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("fit.clockCollision","/samples"));
+    let times:Vec<f64>=serde_json::from_value(d.received.clone().unwrap()).unwrap();
+    assert!(times.windows(2).any(|w|(w[0] as f32)==(w[1] as f32)));
     println!("late contact: authored {t}s retained; baked {encoded:.12}s shares tick; duplicate authored observation refused");
 }
 
@@ -2112,15 +2166,19 @@ fn directional_target_pair_degeneracy_and_image_mode_are_refused() {
         "landmarks":{"base":{"bone":"a","fitPosition":false},"tip":{"bone":"a_tip","fitPosition":false}},
         "directions":{"axis":{"from":"base","to":"tip"}},"samples":[{"time":0.6,"points":{"base":{"position":[0.,0.,0.]},"tip":{"position":[0.1,0.,0.]}}}]});
     let e=invoke(&r,&o,"landmark-direction-target-degenerate").unwrap_err();
-    assert!(format!("{e:#}").contains("target pair is coincident"),"{e:#}");
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("fit.directionPoseSpan","/directions/axis"));
+    assert!(d.received.as_ref().unwrap().as_f64().unwrap()<=1e-9);
     let mut same=o.clone();
     same["landmarks"]["tip"]["bone"]=json!("a");
     let e=invoke(&r,&same,"landmark-direction-rest-degenerate").unwrap_err();
-    assert!(format!("{e:#}").contains("coincident target-rest"),"{e:#}");
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("fit.directionRestSpan","/directions/axis"));
+    assert!(d.received.as_ref().unwrap().as_f64().unwrap()<=1e-9);
     let mut image=image_observations(&rig());
     image["directions"]=json!({"axis":{"from":"center","to":"up"}});
     let e=invoke(&rig(),&image,"landmark-direction-image-refused").unwrap_err();
-    assert!(format!("{e:#}").contains("directions require metre"),"{e:#}");
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("fit.directionUnits","/units"));assert_eq!(d.received,Some(json!("normalized")));
 }
 
 #[test]
@@ -2309,6 +2367,7 @@ fn declared_bend_without_resolved_axis_refuses_motion_fit_selection() {
         "rotations":[names[1]],"landmarks":{"tip":{"bone":names[2]}},"samples":[{"time":0.,"points":{"tip":{"position":p}}}]});
     assert_eq!(r["limbs"][0]["bendLimits"],json!([[18,68]]));
     assert!(r["limbs"][0].get("articulation").is_none());
-    let e=invoke(&r,&o,"landmark-generated-unresolved-axis").unwrap_err().to_string();
-    assert!(e.contains(names[1].as_str())&&e.contains("unresolved rotation intent")&&e.contains("declare a hinge/bend axis"),"{e}");
+    let e=invoke(&r,&o,"landmark-generated-unresolved-axis").unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!(d.code,"fit.unresolvedRotation");assert_eq!(d.received,Some(json!(names[1])));assert_eq!(d.allowed["resolvedRotationIntent"],true);
 }

@@ -36,19 +36,18 @@ fn sideways_ends_and_degenerate_frames_name_the_ring() {
         (json!([[0,0,0,0.05,0.05],[0,0.5,0,0.05,0.05],[0,0,0,0.05,0.05]]),1,"no tangent direction"),
     ] {
         let error = gb_rig::layout(&Recipe::from_value(recipe(params(rings))).unwrap()).err().expect("degenerate loft must be refused");
-        let text = format!("{error:#}");
-        assert!(text.contains(&format!("shape 0 ring {ring}")) && text.contains(cause), "{text}");
+        let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.path,format!("/params/shapes/0/rings/{ring}"));assert_eq!(d.code,if cause=="no tangent direction"{"prims.loftTangent"}else{"prims.loftAcross"});assert!(d.received.is_some());
     }
     let mut p = params(straight());
     p["shapes"][0]["across"] = json!([0,0,0]);
     let error = gb_rig::layout(&Recipe::from_value(recipe(p)).unwrap()).err().unwrap();
-    assert!(format!("{error:#}").contains("ring 0"));
+    let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("prims.loftAcross","/params/shapes/0/rings/0"));
     // A placed frame can collapse a direction even if the authored rings
     // differ. Test the same generator boundary used by tips and parts.
     let mut p = params(straight());
     p["_frame"] = json!([[1,0,0],[0,0,0],[0,0,1]]);
     let e = gb_parts::prims::prims("shaft",1.,"",[0.;3],"host",&p,0.01).err().unwrap();
-    assert!(format!("{e:#}").contains("ring 0: loft has no tangent direction"));
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("prims.loftTangent","/params/shapes/0/rings/0"));
 }
 
 #[test]

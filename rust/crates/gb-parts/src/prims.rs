@@ -147,13 +147,13 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
         for (k, v) in so {
             if !plate && crate::plate::PLATE_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: only a plate has {k}"); }
             if json::s(sh, "type") != Some("sweep") && crate::sweep::SWEEP_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: only a sweep has {k}"); }
-            if plate && ["subtract", "intersect", "blend", "keep", "size"].contains(&k.as_str()) {return Err(shape_diagnostic("prims.plateField",uid,si,k,format!("a plate keeps its own surface; field {k} is unsupported")));}
+            if plate && ["subtract", "intersect", "blend", "keep", "size"].contains(&k.as_str()) {return Err(shape_diagnostic("prims.plateField",uid,si,k,format!("a plate keeps its own surface; field {k} is unsupported"),Some(v.clone()),serde_json::json!({"not":{}})));}
             if !SHAPE_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: unknown key \"{k}\" (valid: {})", SHAPE_KEYS.join(", ")); }
-            if ["subtract", "intersect"].contains(&k.as_str()) && !v.is_boolean() {return Err(shape_diagnostic("prims.booleanField",uid,si,k,format!("{k} is true or false; received {v}")));}
+            if ["subtract", "intersect"].contains(&k.as_str()) && !v.is_boolean() {return Err(shape_diagnostic("prims.booleanField",uid,si,k,format!("{k} is true or false; received {v}"),Some(v.clone()),serde_json::json!({"type":"boolean"})));}
             if k == "intersect" && v == true {
-                if si==0 {return Err(shape_diagnostic("prims.intersectPredecessor",uid,si,k,"an intersect shape needs a solid shape before it; no preceding shape".into()));}
+                if si==0 {return Err(shape_diagnostic("prims.intersectPredecessor",uid,si,k,"an intersect shape needs a solid shape before it; no preceding shape".into(),Some(v.clone()),serde_json::json!({"const":false})));}
                 let excluded:Vec<_>=["subtract","keep","bone","hinge","tone"].into_iter().filter(|field|so.contains_key(*field)).collect();
-                if !excluded.is_empty(){return Err(shape_diagnostic("prims.intersectFields",uid,si,k,format!("an intersect shape excludes these present fields: {}",excluded.join(", "))));}
+                if !excluded.is_empty(){return Err(shape_diagnostic("prims.intersectFields",uid,si,k,format!("an intersect shape excludes these present fields: {}",excluded.join(", ")),Some(serde_json::json!(excluded)),serde_json::json!({"type":"array","maxItems":0})));}
             }
             if ["center", "radii", "a", "b", "across"].contains(&k.as_str()) { vec3(v, &format!("shape {si} {k}"))?; }
         }
@@ -161,10 +161,10 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
     Ok(())
 }
 
-fn shape_diagnostic(code:&'static str,uid:&str,si:usize,key:&str,message:String)->anyhow::Error{
+fn shape_diagnostic(code:&'static str,uid:&str,si:usize,key:&str,message:String,received:Option<Value>,allowed:Value)->anyhow::Error{
     // The part compiler receives one part's params and its uid, not the
     // containing recipe array index. The path is relative to that part.
-    gb_core::diagnostic::Diagnostic::error(code,uid,format!("/params/shapes/{si}/{}",gb_core::diagnostic::pointer(key)),message,"").into()
+    gb_core::diagnostic::Diagnostic::error(code,uid,format!("/params/shapes/{si}/{}",gb_core::diagnostic::pointer(key)),message,received,allowed).into()
 }
 pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, params: &Value, cell: f64) -> Result<PartOut, anyhow::Error> {
     validate(uid, params)?;
@@ -278,7 +278,7 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                 Prim::loft(rings)
             }
             "sweep" => {
-                let at = crate::sweep::stations(s).map_err(|e| anyhow::anyhow!("part {uid} shape {si}: {e}"))?;
+                let at = crate::sweep::stations_at(s,uid,&format!("/params/shapes/{si}"))?;
                 let c = json::v3k(s, "center").unwrap_or([0.0; 3]);
                 let r2 = rot_xyz(json::f_or(s, "pitch", 0.0) * D2R, json::f_or(s, "yaw", 0.0) * D2R, json::f_or(s, "roll", 0.0) * D2R);
                 crate::sweep::solid(&at.into_iter().map(|(p, r)| (world(add(c, r2(p))), r)).collect::<Vec<_>>())
@@ -329,10 +329,10 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
             other => anyhow::bail!("part {uid} shape {si}: unknown type \"{other}\" (ellipsoid, cone, loft, sweep, mesh, plate)"),
         };
         if json::b(s, "intersect") == Some(true) {
-            if !out.meshes.is_empty() {return Err(shape_diagnostic("prims.intersectSurface",uid,si,"intersect","a plate or kept mesh has its own surface, which an intersect shape cannot cut".into()));}
-            if !out.primitives.iter().any(|p| !p.subtract) {return Err(shape_diagnostic("prims.intersectPredecessor",uid,si,"intersect","an intersect shape needs a solid shape before it; no preceding non-subtractive solid".into()));}
+            if !out.meshes.is_empty() {return Err(shape_diagnostic("prims.intersectSurface",uid,si,"intersect","a plate or kept mesh has its own surface, which an intersect shape cannot cut".into(),Some(serde_json::json!(true)),serde_json::json!({"const":false})));}
+            if !out.primitives.iter().any(|p| !p.subtract) {return Err(shape_diagnostic("prims.intersectPredecessor",uid,si,"intersect","an intersect shape needs a solid shape before it; no preceding non-subtractive solid".into(),Some(serde_json::json!(true)),serde_json::json!({"const":false})));}
             out.primitives = Prim::within(std::mem::take(&mut out.primitives), &prim, json::f(s, "blend", 0.0));
-            if out.primitives.last().unwrap().is_empty(cell) {return Err(shape_diagnostic("prims.emptyIntersection",uid,si,"intersect",format!("none of the shapes before it is inside it, so nothing is left at cell size {cell}")));}
+            if out.primitives.last().unwrap().is_empty(cell) {return Err(shape_diagnostic("prims.emptyIntersection",uid,si,"intersect",format!("none of the shapes before it is inside it, so nothing is left at cell size {cell}"),Some(serde_json::json!({"cellSize":cell,"insideCount":0})),serde_json::json!({"type":"object","properties":{"insideCount":{"type":"integer","minimum":1}}})));}
             continue;
         }
         prim = prim.blend(json::f(s, "blend", blend)).tone(json::fo(s, "tone").or(tone)).tag(&tag);

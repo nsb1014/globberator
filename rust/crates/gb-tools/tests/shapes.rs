@@ -135,13 +135,13 @@ fn a_renamed_limb_keeps_its_shapes_and_sculpting() {
 #[test]
 fn mistakes_are_named() {
     let still = json!({"length": 1, "tracks": {}});
-    let fails = |r: Value| format!("{:#}", build(r).err().expect("built"));
+    let fails = |r: Value| build(r).err().expect("built").downcast::<gb_core::diagnostic::Diagnostic>().unwrap();
     let op = |o: Value| json!({"s": {"ops": [o]}});
-    assert!(fails(recipe(op(json!({"op": "smooth", "mask": {"sphere": UNDER}})), still.clone())).contains("shape moves the finished skin"));
-    assert!(fails(recipe(op(json!({"op": "inflate", "mask": {"sphere": [3, 3, 3]}})), still)).contains("moves nothing"));
+    let d=fails(recipe(op(json!({"op":"smooth","mask":{"sphere":UNDER}})),still.clone()));assert_eq!((d.code,d.path.as_str()),("shape.unsupportedOp","/shapes/s/ops/0/op"));assert_eq!(d.received.as_ref(),Some(&json!("smooth")));
+    let d=fails(recipe(op(json!({"op":"inflate","mask":{"sphere":[3,3,3]}})),still));assert_eq!((d.code,d.path.as_str()),("shape.missesSkin","/shapes/s"));assert!(d.received.is_some());
     let e = fails(recipe(shapes(), json!({"length": 1, "tracks": {"shape:grin": [[0, 1]]}})));
-    assert!(e.contains("no shape \"grin\"; shapes: pouch, cheek_L, cheek_R"), "{e}");
-    assert!(fails(recipe(shapes(), json!({"length": 1, "tracks": {"shape:pouch": [[0, 1.5]]}}))).contains("from 0 to 1"));
+    assert_eq!(e.code,"motion.unknownShape");assert!(e.path.ends_with("/shape:grin"));assert_eq!(e.received.as_ref(),Some(&json!("grin")));
+    let d=fails(recipe(shapes(),json!({"length":1,"tracks":{"shape:pouch":[[0,1.5]]}})));assert_eq!(d.code,"motion.shapeTrackRange");assert!(d.path.ends_with("/shape:pouch/0/1"));assert_eq!(d.received.as_ref().unwrap().as_f64(),Some(1.5));assert_eq!(d.allowed["maximum"].as_f64(),Some(1.));
 }
 
 /// A shape that follows a bend comes on in any clip that makes it, tracks or not.
@@ -194,8 +194,7 @@ fn a_mistake_in_a_follow_or_a_fold_is_named() {
         (json!({"ops": [{"op": "folds", "mask": {"capsule": [UNDER, SIDE]}, "size": 0.1, "strength": 0.06}]}), "half as high"),
         (json!({"ops": [{"op": "inflate", "mask": {"sphere": UNDER}, "uneven": 0.3}]}), "uneven is for folds"),
     ] {
-        let e = format!("{:#}", build(recipe(json!({"x": shape}), json!({"length": 1}))).err().expect("it built"));
-        assert!(e.contains(says), "{e}");
+        let e=build(recipe(json!({"x":shape}),json!({"length":1}))).err().expect("it built");let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();let (code,path)=match says{"no bone nope"=>("recipe.invalidField","/shapes/x/follow/bones/0"),"/follow/by"|"1 to 180"=>("recipe.invalidField","/shapes/x/follow/by"),"side by side along a line"=>("sculpt.invalidMask","/shapes/x/ops/0/mask"),"half as high"=>("recipe.invalidField","/shapes/x/ops/0/strength"),_=>("recipe.invalidField","/shapes/x/ops/0/uneven")};assert_eq!((d.code,d.path.as_str()),(code,path));assert!(d.allowed.is_object());
     }
     let shape = json!({"follow":{"bones":["chest"],"by":[30,0,0]},"stretch":{"bones":["chest"],"by":1.2}});
     let error = build(recipe(json!({"x":shape}),json!({"length":1}))).err().expect("incompatible shape built");
@@ -306,7 +305,7 @@ fn folds_need_a_line_with_a_length() {
         for r in [&mut shaped, &mut sculpted] {
             match build(r.take()) {
                 Ok(_) => assert!(good, "{mask} built"),
-                Err(e) => assert!(!good && format!("{e:#}").contains("no length"), "{mask}: {e:#}"),
+                Err(e)=>{assert!(!good);let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"sculpt.invalidMask");assert!(d.path.ends_with("/mask"));},
             }
         }
     }

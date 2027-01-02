@@ -40,36 +40,37 @@ pub struct Place {
 pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Place>> {
     let Some(all) = recipe["clay"].get("detail") else { return Ok(vec![]) };
     let rid = json::s(recipe, "name").unwrap_or("recipe");
-    let bad = |path: String, message: String, fix: &str| err("recipe.invalidField", rid, path, message, fix);
+    let bad = |path: String, message: String, received: Option<Value>, allowed: Value| err("recipe.invalidField", rid, path, message, received, allowed);
     let mut out = vec![];
-    for (name, v) in all.as_object().ok_or_else(|| bad("/clay/detail".into(), "clay.detail is an object".into(), "Write {\"NAME\": {\"on\": \"head\", \"voxel\": 0.003}}"))? {
+    for (name, v) in all.as_object().ok_or_else(|| bad("/clay/detail".into(), "clay.detail is an object".into(), Some(all.clone()), serde_json::json!({"type":"object"})))? {
         let root = format!("/clay/detail/{}", gb_core::diagnostic::pointer(name));
-        if !v.is_object() { return Err(bad(root, "a place with finer clay is an object".into(), "Write {\"on\": \"head\", \"voxel\": 0.003}")); }
+        if !v.is_object() { return Err(bad(root, "a place with finer clay is an object".into(), Some(v.clone()), serde_json::json!({"type":"object"}))); }
         unknown(v, &KEYS, &root, rid, "a place with finer clay")?;
-        if v.get("voxel").is_none() { return Err(bad(format!("{root}/voxel"), "finer clay needs a voxel".into(), &format!("Give a size below clay.voxel, {}", scene.voxel))); }
+        if v.get("voxel").is_none() { return Err(bad(format!("{root}/voxel"), "finer clay needs a voxel".into(), None, serde_json::json!({"type":"number","exclusiveMaximum":scene.voxel}))); }
         let voxel = number(v, "voxel", &root, name, 0.0, 1e-6, 10.0)?;
         let least = scene.voxel / (1u32 << MOST_LEVELS) as f64;
-        if voxel >= scene.voxel { return Err(bad(format!("{root}/voxel"), format!("{voxel} is no finer than clay.voxel, {}", scene.voxel), "The local voxel must be smaller than clay.voxel")); }
-        if voxel < 0.999 * least { return Err(bad(format!("{root}/voxel"), format!("{voxel} is more than {} times as fine as clay.voxel, {}", 1 << MOST_LEVELS, scene.voxel), &format!("The minimum local voxel for this clay.voxel is {least}"))); }
+        if voxel >= scene.voxel { return Err(bad(format!("{root}/voxel"), format!("{voxel} is no finer than clay.voxel, {}", scene.voxel), Some(serde_json::json!(voxel)), serde_json::json!({"type":"number","exclusiveMaximum":scene.voxel}))); }
+        if voxel < 0.999 * least { return Err(bad(format!("{root}/voxel"), format!("{voxel} is more than {} times as fine as clay.voxel, {}", 1 << MOST_LEVELS, scene.voxel), Some(serde_json::json!(voxel)), serde_json::json!({"type":"number","minimum":0.999*least}))); }
         let levels = ((scene.voxel / voxel).log2() - 1e-3).ceil().max(1.0) as u32;
         let margin = number(v, "margin", &root, name, 2.0 * scene.voxel, 0.0, 10.0)?;
         let (mut regions, mut boxes) = (vec![], vec![]);
         match (v.get("on"), v.get("mask")) {
             (Some(on), None) => {
                 if let Some(k) = ["frame", "radius", "pair"].iter().find(|k| v.get(**k).is_some()) {
-                    return Err(bad(format!("{root}/{k}"), format!("{k} does nothing without a mask"), "Remove it. `on` takes both sides unless the name ends in _L or _R"));
+                    return Err(bad(format!("{root}/{k}"), format!("{k} does nothing without a mask"), v.get(*k).cloned(), serde_json::json!({"not":{}})));
                 }
                 for (i, w) in on.as_array().cloned().unwrap_or_else(|| vec![on.clone()]).iter().enumerate() {
+                    let raw=w;
                     let w = w.as_str().unwrap_or("");
                     let at = if on.is_array() { format!("{root}/on/{i}") } else { format!("{root}/on") };
                     let found: Vec<u32> = (0..scene.regions.len()).filter(|&r| { let r = &scene.regions[r]; r == w || r.strip_suffix("_L").or_else(|| r.strip_suffix("_R")) == Some(w) }).map(|r| r as u32).collect();
-                    if found.is_empty() { return Err(bad(at, format!("no region {w:?}"), &format!("Name one or more of: {}", scene.regions.join(", ")))); }
+                    if found.is_empty() { return Err(bad(at, format!("no region {w:?}"), Some(raw.clone()), serde_json::json!({"enum":scene.regions}))); }
                     let had = boxes.len();
                     for r in found {
                         let shapes = scene.primitives.iter().zip(scene.prim_region).filter(|(q, x)| **x == r && !q.subtract).map(|(q, _)| Bounds::padded(q.bounds.min, q.bounds.max, margin));
                         if let Some(b) = shapes.reduce(around) { regions.push(r); boxes.push(b); }
                     }
-                    if boxes.len() == had { return Err(bad(at, format!("{w} has no clay"), "Name a region made of clay. Plates and kept meshes have the detail they came with")); }
+                    if boxes.len() == had { return Err(bad(at, format!("{w} has no clay"), Some(serde_json::json!(w)), serde_json::json!({"description":"region has clay"}))); }
                 }
             }
             (None, Some(m)) => {
@@ -77,12 +78,12 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Place>> {
                 for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
                     let (f, _) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
                     let m = mask(scene, m, &f, radius, margin, &format!("{root}/mask"), name, suffix)?;
-                    let b = m.bounds().ok_or_else(|| bad(format!("{root}/mask"), "this mask goes on without end".into(), "Intersect it with a sphere, a capsule or a region"))?;
+                    let b = m.bounds().ok_or_else(|| bad(format!("{root}/mask"), "this mask goes on without end".into(), v.get("mask").cloned(), serde_json::json!({"description":"bounded mask"})))?;
                     boxes.push(Bounds::padded(b.min, b.max, margin));
                 }
             }
-            (Some(_), Some(_)) => return Err(bad(format!("{root}/mask"), "a place is given by on or by mask, not both".into(), "Remove one of them")),
-            (None, None) => return Err(bad(root, "this doesn't say where the finer clay is".into(), &format!("Add \"on\" with a region ({}), or a mask", scene.regions.join(", ")))),
+            (Some(_), Some(_)) => return Err(bad(format!("{root}/mask"), "a place is given by on or by mask, not both".into(), v.get("mask").cloned(), serde_json::json!({"not":{}}))),
+            (None, None) => return Err(bad(root, "this doesn't say where the finer clay is".into(), Some(v.clone()), crate::sculpt::one_of_fields(&["on","mask"]))),
         }
         out.push(Place { name: name.clone(), regions, boxes, levels });
     }

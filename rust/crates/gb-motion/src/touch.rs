@@ -10,6 +10,7 @@
 //! comes back to its own shoulder is not in its seat.
 use gb_core::bvh::{between_edges, cuts, Bvh, Winding};
 use gb_core::math::*;
+use serde_json::{json,Value};
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -1256,7 +1257,7 @@ mod field_tests {
         assert!(read[2].on("walk", 10.));
         let mut invalid=recipe.clone();
         invalid.0["motion"]["touches"][0]["unknown"] = json!(true);
-        assert!(Meant::read(&invalid).unwrap_err().to_string().contains("a touch has no such field"));
+        let e=Meant::read(&invalid).unwrap_err(); let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap(); assert_eq!(d.code,"motion.touchField"); assert_eq!(d.path,"/motion/touches/0/unknown"); assert_eq!(d.received,Some(json!("unknown"))); assert!(d.allowed["enum"].as_array().unwrap().iter().any(|x|x=="depth"));
         for group in field_groups() { for field in group.fields {
             assert!(!field.fact.is_empty());
             if let Some(example) = field.example { serde_json::from_str::<Value>(example).unwrap(); }
@@ -1296,27 +1297,27 @@ impl Meant {
     /// A recipe's `motion.touches`.
     pub fn read(recipe: &gb_core::Recipe) -> anyhow::Result<Vec<Meant>> {
         let Some(all) = recipe.get("motion").get("touches") else { return Ok(vec![]) };
-        let bad = |path: &str, message: &str, fix: &str| anyhow::Error::from(gb_core::diagnostic::Diagnostic::error("recipe.invalidField", gb_core::json::s(&recipe.0, "name").unwrap_or("recipe"), path.to_string(), message.to_string(), fix.to_string()));
-        let rows = all.as_array().ok_or_else(|| bad("/motion/touches", "touches is a list", "Write [{\"between\": [\"hand_L\", \"body\"], \"as\": \"rest\"}]"))?;
+        let bad = |code:&'static str,path: &str, message: &str, received:Option<Value>,allowed:Value| anyhow::Error::from(gb_core::diagnostic::Diagnostic::error(code, gb_core::json::s(&recipe.0, "name").unwrap_or("recipe"), path, message,received,allowed));
+        let rows = all.as_array().ok_or_else(|| bad("motion.touchesType","/motion/touches", "touches is a list",Some(all.clone()),json!({"type":"array"})))?;
         rows.iter().enumerate().map(|(i, v)| {
             let path = format!("/motion/touches/{i}");
-            let o = v.as_object().ok_or_else(|| bad(&path, "a touch is an object", "Write {\"between\": [\"hand_L\", \"body\"], \"as\": \"rest\"}"))?;
+            let o = v.as_object().ok_or_else(|| bad("motion.touchType",&path, "a touch is an object",Some(v.clone()),json!({"type":"object"})))?;
             if let Some(k) = o.keys().find(|k| !TOUCH_FIELDS.iter().any(|f| f.key == k.as_str())) {
-                return Err(bad(&format!("{path}/{}", gb_core::diagnostic::pointer(k)), "a touch has no such field", "Use between, as, gap, depth, clips, start, end or note"));
+                return Err(bad("motion.touchField",&format!("{path}/{}", gb_core::diagnostic::pointer(k)), "a touch has no such field",Some(json!(k)),json!({"enum":TOUCH_FIELDS.iter().map(|f|f.key).collect::<Vec<_>>() })));
             }
             let two: Vec<String> = v["between"].as_array().into_iter().flatten().filter_map(|s| s.as_str().map(String::from)).collect();
-            let between: [String; 2] = two.try_into().map_err(|_| bad(&format!("{path}/between"), "a touch is between two parts", "Name two parts, such as [\"hand_L\", \"body\"]"))?;
+            let between: [String; 2] = two.try_into().map_err(|_| bad("motion.touchBetween",&format!("{path}/between"), "a touch is between two parts",v.get("between").cloned(),json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"string"}})))?;
             let kind = match v["as"].as_str() { Some("clear") => Kind::Clear, Some("rest") => Kind::Rest, Some("press") => Kind::Press,
-                _ => return Err(bad(&format!("{path}/as"), "as is clear, rest or press", "Use clear to keep them apart, rest where they touch, and press where soft skin gives way")) };
-            let n = |k: &str, d: f64| match v.get(k) { None => Ok(d), Some(x) => x.as_f64().filter(|x| x.is_finite() && *x >= 0.0).ok_or_else(|| bad(&format!("{path}/{k}"), "expected a number, 0 or more", "Lengths are in recipe units and times in seconds")) };
+                _ => return Err(bad("motion.touchKind",&format!("{path}/as"), "as is clear, rest or press",v.get("as").cloned(),json!({"enum":["clear","rest","press"]}))) };
+            let n = |k: &str, d: f64| match v.get(k) { None => Ok(d), Some(x) => x.as_f64().filter(|x| x.is_finite() && *x >= 0.0).ok_or_else(|| bad("motion.touchNumber",&format!("{path}/{k}"), "expected a number, 0 or more",Some(x.clone()),json!({"type":"number","minimum":0}))) };
             for (k, on) in [("gap", Kind::Clear), ("depth", Kind::Press)] {
-                if v.get(k).is_some() && kind != on { return Err(bad(&format!("{path}/{k}"), &format!("{k} is only for a touch that is {:?}", on.name()), "Leave it out, or change as")); }
+                if v.get(k).is_some() && kind != on { return Err(bad("motion.touchFieldKind",&format!("{path}/{k}"), &format!("{k} is only for a touch that is {:?}", on.name()),v.get(k).cloned(),json!({"not":{},"description":format!("Field is absent unless as={}",on.name())}))); }
             }
-            if kind == Kind::Press && n("depth", 0.0)? == 0.0 { return Err(bad(&format!("{path}/depth"), "a press needs a depth: the most the skin may give", "Add depth, in recipe units")); }
+            if kind == Kind::Press && n("depth", 0.0)? == 0.0 { return Err(bad("motion.touchPressDepth",&format!("{path}/depth"), "press requires positive depth",v.get("depth").cloned(),json!({"type":"number","exclusiveMinimum":0}))); }
             let clips = match v.get("clips") { None => vec![], Some(c) => c.as_array().filter(|c| !c.is_empty() && c.iter().all(|x| x.is_string())).map(|c| c.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-                .ok_or_else(|| bad(&format!("{path}/clips"), "clips is a list of clip names", "Leave it out for every clip"))? };
+                .ok_or_else(|| bad("motion.touchClips",&format!("{path}/clips"), "clips is a list of clip names",Some(c.clone()),json!({"type":"array","minItems":1,"items":{"type":"string"}})))? };
             let span = (n("start", 0.0)?, n("end", f64::INFINITY)?);
-            if span.0 >= span.1 { return Err(bad(&format!("{path}/end"), "a touch ends after it starts", "Give end a later time, in seconds")); }
+            if span.0 >= span.1 { return Err(bad("motion.touchEnd",&format!("{path}/end"), "a touch ends after it starts",v.get("end").cloned(),json!({"type":"number","exclusiveMinimum":span.0}))); }
             Ok(Meant { gap: n("gap", 0.0)?, depth: n("depth", 0.0)?, path, between, kind, clips, span })
         }).collect()
     }

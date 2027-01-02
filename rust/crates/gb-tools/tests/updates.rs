@@ -243,7 +243,7 @@ fn two_models_improve_a_preset_in_turn_and_both_changes_last() {
         if flip { models.reverse(); }
         let give = |f: &Path| pr.run(&["preset", "derive", "local-part", "horn", "--recipe", p(f), "--replace"]);
         // One that was never a copy can't say what it changed.
-        assert!(give(&ram).unwrap_err().to_string().contains("not a tracked copy"));
+        let e=give(&ram).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("preset.untrackedCopy","/presets"));assert_eq!(d.received.as_ref().unwrap()["as"],"horn");
         give(&models[0]).unwrap();
         let first = std::fs::read(&preset).unwrap();
         let err = give(&models[1]).unwrap_err();

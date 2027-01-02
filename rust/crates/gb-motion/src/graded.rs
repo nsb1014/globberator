@@ -115,7 +115,7 @@ impl Blend {
             return Err(gb_core::diagnostic::Diagnostic::error(
                 "motion.blendSupportEvents",name,format!("/motion/clips/{}/blend",gb_core::diagnostic::pointer(name)),
                 format!("{} has {} support events, {} has {}{detail}",a.name,ea.len(),b.name,eb.len()),
-                "Blend requires equal event counts and matching support identities and event order").into());
+                Some(json!({"sources":[a.name,b.name],"counts":[ea.len(),eb.len()],"firstMismatch":mismatch})),json!({"type":"object","description":"Source support event counts, identities and order must agree"})).into());
         }
         let mut pairs=vec![[0.,0.],[1.,1.]];
         pairs.extend(self.pairs.iter().copied());
@@ -200,7 +200,10 @@ impl Blend {
                 if let Some(prev)=rot[k].last().copied() {
                     let prev:[f32;4]=prev;
                     let dot=(0..4).map(|i|prev[i] as f64*q[i]).sum::<f64>();
-                    if self.weight>0. && self.weight<1. { ensure!(dot.abs()>0.7071067, "{at}: incompatible rotation winding or too-large adjacent blend step at {}",asset.bones[k].name); }
+                    // A slightly relaxed bound for the previous f32 quaternion, not the exact trigonometric constant.
+                    #[expect(clippy::approx_constant, reason = "preserve authored blend tolerance after f32 storage")]
+                    const MIN_ADJACENT_DOT:f64=0.7071067;
+                    if self.weight>0. && self.weight<1. { ensure!(dot.abs()>MIN_ADJACENT_DOT, "{at}: incompatible rotation winding or too-large adjacent blend step at {}",asset.bones[k].name); }
                     if dot<0. {q=q.map(|x|-x);}
                 }
                 rot[k].push(q.map(|x|x as f32));

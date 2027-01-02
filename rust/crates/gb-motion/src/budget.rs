@@ -2,7 +2,8 @@
 //! durations and source dependencies as recording, without allocating frames.
 use anyhow::{ensure, Context, Result};
 use gb_rig::Asset;
-use serde_json::Value;
+use serde_json::{json,Value};
+use gb_core::diagnostic::{Diagnostic,pointer};
 
 const MAX_KEYS: u64 = 4_000_000;
 const MAX_BYTES: u64 = 768 * 1024 * 1024;
@@ -66,9 +67,11 @@ impl Budget {
         self.bytes=self.bytes.checked_add(row.bytes).context("motion.clips: aggregate sample working-set estimate overflow")?;
         self.dependencies=self.dependencies.max(row.dependencies);
         let total=self.bytes.checked_add(self.dependencies).context("motion.clips: aggregate dependency working-set estimate overflow")?;
-        ensure!(self.keys<=MAX_KEYS && total<=MAX_BYTES,
-            "motion.clips.{name}: aggregate selected motion estimates {} keys and {} bytes (including live source dependencies); limits are {} keys and {} bytes. Select fewer clips with --clips or motion.include, lower motion.fps, shorten clips, or reduce animated bones/shapes.",
-            self.keys,total,MAX_KEYS,MAX_BYTES);
+        if self.keys>MAX_KEYS || total>MAX_BYTES {
+            return Err(Diagnostic::error("motion.aggregateBudget",name,format!("/motion/clips/{}",pointer(name)),
+                "aggregate selected motion estimates exceed the resource limit",Some(json!({"keys":self.keys,"bytes":total})),
+                json!({"type":"object","properties":{"keys":{"maximum":MAX_KEYS},"bytes":{"maximum":MAX_BYTES}}})).into());
+        }
         Ok(())
     }
 }
@@ -152,8 +155,12 @@ mod tests {
         let row=cost.footprint("minute",60.,keys,0,0).unwrap();
         let mut b=Budget::default();
         for _ in 0..200 {b.add("minute",row).unwrap();}
-        let err=(200..5000).find_map(|_|b.add("minute",row).err()).unwrap().to_string();
-        assert!(err.contains("motion.clips.minute")&&err.contains("aggregate selected motion")&&err.contains("--clips"),"{err}");
+        let err=(200..5000).find_map(|_|b.add("minute",row).err()).unwrap();
+        let d=err.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("motion.aggregateBudget","/motion/clips/minute"));
+        let r=d.received.as_ref().unwrap(); assert!(r["keys"].as_u64().unwrap()>4_000_000 || r["bytes"].as_u64().unwrap()>768*1024*1024);
+        assert_eq!(d.allowed["properties"]["keys"]["maximum"],4_000_000);
+        assert_eq!(d.allowed["properties"]["bytes"]["maximum"],768*1024*1024);
     }
     #[test]
     fn copy_and_blend_source_clocks_are_budgeted(){
@@ -174,6 +181,9 @@ mod tests {
         assert_eq!(direct_keys("still",0.1,30.,&serde_json::json!({})).unwrap(),4);
         assert!(Cost::layout(u64::MAX,0,0,0).is_err());
         let shapes=Cost::layout(1,1000,0,0).unwrap();
-        assert!(shapes.footprint("many shapes",60.,200_000,0,0).unwrap_err().to_string().contains("aggregate"));
+        let e=shapes.footprint("many shapes",60.,200_000,0,0).unwrap_err(); let d=e.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("motion.aggregateBudget","/motion/clips/many shapes"));
+        assert_eq!(d.received.as_ref().unwrap()["keys"],200_000);
+        assert!(d.received.as_ref().unwrap()["bytes"].as_u64().unwrap()>768*1024*1024);
     }
 }

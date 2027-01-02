@@ -57,7 +57,7 @@ fn default_try_retries_once_but_build_and_explicit_sizes_do_not() {
     invalid["parts"][0]["params"]["shapes"][0]["type"] = json!("not_a_shape");
     let e = Bench::default().draw(None, &invalid, &args(), false).err().unwrap();
     assert!(e.downcast_ref::<EmptyIndependentSurface>().is_none());
-    assert!(format!("{e:#}").contains("only a sweep has path"), "{e:#}");
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"prims.sweepOnlyField");assert!(d.path.ends_with("/path"));assert_eq!(d.allowed["requiresType"],"sweep");
 }
 
 #[test]

@@ -251,13 +251,18 @@ fn it_says_when_it_has_no_answer() {
     let w = (1.5 * GRAVITY / long).sqrt();
     let at = |t: f64| (QID, [0.004 * (w * t).sin(), 0.0, 0.0]);
     let e = swing(&[rod(None, long, 1.0, 0.0, 0.001)], &drive(1, TAU / w, 24.0 / (TAU / w), true, at), RATE).unwrap_err();
-    assert!(e.contains("still doesn't repeat") && e.contains("rotation difference") && e.contains("degrees per second") && !e.contains("--damping"), "{e}");
+    assert_eq!((e.code,e.path.as_str()),("physics.unsettled","/drive/round"));
+    let received=e.received.unwrap();
+    assert!(received["rounds"].as_u64().unwrap()>0 && received["rotationDegrees"].is_number() && received["angularVelocityDegreesPerSecond"].is_number());
     let many = |n: usize| -> Vec<Link> { (0..n).map(|i| rod(i.checked_sub(1), 0.02, 0.01, 2.0, 0.5)).collect() };
     let began = std::time::Instant::now();
     let e = swing(&many(400), &drive(400, 0.2, 30.0, false, |_| (QID, [0.0; 3])), RATE).unwrap_err();
-    assert!(e.contains("too many"), "{e}");
+    assert_eq!((e.code,e.path.as_str()),("physics.pieceBudget","/links"));
+    assert_eq!(e.received,Some(json!(400))); assert_eq!(e.allowed["maximum"],64);
     let e = swing(&many(20), &drive(20, 400.0, 30.0, true, |_| (QID, [0.0; 3])), RATE).unwrap_err();
-    assert!(e.contains("too long") && began.elapsed().as_secs_f64() < 0.5, "{e}");
+    assert_eq!((e.code,e.path.as_str()),("physics.workBudget","/drive"));
+    assert!(e.received.unwrap()["estimatedWork"].as_u64().unwrap()>12_000_000 && began.elapsed().as_secs_f64()<0.5);
+    assert_eq!(e.allowed["properties"]["estimatedWork"]["maximum"],12_000_000);
     assert!(swing(&many(PIECES), &drive(PIECES, 0.2, 30.0, false, |_| (QID, [0.0; 3])), RATE).is_ok());
     println!("the most pieces: {:?}", began.elapsed());
 }
@@ -419,15 +424,19 @@ fn a_crowd_is_given_up_in_good_time() {
     d.touch = Touch { solids: (0..n).map(|i| bar(On::Piece(i), 0.3)).collect(), pairs: (0..n).flat_map(|a| (a + 1..n).map(move |b| (a, b, 0.001))).collect(), ..Default::default() };
     let began = std::time::Instant::now();
     let e = swing(&links, &d, RATE).map(|s| s.rounds).unwrap_err();
-    assert!(e.contains("contact work budget exceeded")&&e.contains(" > ") && began.elapsed().as_secs_f64() < 10.0, "{e}");
+    assert_eq!((e.code,e.path.as_str()),("physics.contactBudget","/drive/touch"));
+    let r=e.received.unwrap(); assert_eq!(r["stage"],"clip"); assert!(r["work"].as_u64().unwrap()>3_000_000 && began.elapsed().as_secs_f64()<10.0);
+    assert_eq!(e.allowed["properties"]["work"]["maximum"],3_000_000);
     // Before a clip that plays once it first has to hang still, and that counts too.
     let once = Drive { touch: d.touch.clone(), ..drive(n, 0.1, 30.0, false, |_| (QID, [0.0; 3])) };
     let began = std::time::Instant::now();
     let loose: Vec<Link> = (0..n).map(|_| rod(None, 0.3, 0.1, 0.0, 0.0)).collect();
     let e = swing(&loose, &once, RATE).map(|s| s.still).unwrap_err();
-    assert!(e.contains("contact work budget exceeded before clip start") && e.contains(" > ") && began.elapsed().as_secs_f64() < 10.0, "{e}");
+    assert_eq!((e.code,e.path.as_str()),("physics.contactBudget","/drive/touch"));
+    let r=e.received.unwrap(); assert_eq!(r["stage"],"settling"); assert!(r["work"].as_u64().unwrap()>3_000_000 && began.elapsed().as_secs_f64()<10.0);
+    assert_eq!(e.allowed["properties"]["work"]["maximum"],3_000_000);
     d.touch.solids = (0..=SOLIDS).map(|_| bar(On::Piece(0), 0.3)).collect();
-    assert!(swing(&links, &d, RATE).unwrap_err().contains("shapes are too many"));
+    let e=swing(&links,&d,RATE).unwrap_err(); assert_eq!((e.code,e.path.as_str()),("physics.solidBudget","/drive/touch/solids")); assert_eq!(e.received,Some(json!(257))); assert_eq!(e.allowed["maximum"],256);
 }
 
 /// A long body whose hand is held up: the body comes first and the hand hangs on it, as in a skeleton.
@@ -533,7 +542,8 @@ fn a_crowd_of_hands_is_refused_at_once() {
         (swing(&links, &d, RATE).map(|_| ()), began.elapsed().as_secs_f64())
     };
     let (a, t) = run(60, 20.0);
-    assert!({ let e=a.unwrap_err(); e.contains("estimated work") && e.contains("exceeds") && !e.contains("hold fewer") } && t < 1.0);
+    let e=a.unwrap_err(); assert_eq!((e.code,e.path.as_str()),("physics.heldWorkBudget","/drive/held"));
+    assert!(e.received.unwrap()["estimatedWork"].as_f64().unwrap()>2e10 && t<1.0); assert_eq!(e.allowed["properties"]["estimatedWork"]["maximum"].as_f64(),Some(2e10));
     run(6, 0.5).0.unwrap();
 }
 
@@ -603,9 +613,9 @@ fn fluid_load_trace_is_sampled_by_interval_and_rotating_laps_refuse() {
     let short=swing(&link,&d,RATE*0.5).unwrap();
     assert!(out.turns[0].iter().zip(&short.turns[0]).all(|(a,b)|apart(*a,*b)<0.002));
     d.lap.0=quat_axis_angle([0.0,1.0,0.0],0.2);
-    assert!(swing(&link,&d,RATE).unwrap_err().contains("rotating lap"));
+    let e=swing(&link,&d,RATE).unwrap_err(); assert_eq!((e.code,e.path.as_str()),("physics.fluidRotatingLap","/drive/lap/0")); near(e.received.unwrap().as_f64().unwrap(),0.2,1e-9); assert_eq!(e.allowed["maximum"],1e-6);
     d.lap.0=QID;d.fluid.pop();
-    assert!(swing(&link,&d,RATE).unwrap_err().contains("one finite COM wrench"));
+    let e=swing(&link,&d,RATE).unwrap_err(); assert_eq!((e.code,e.path.as_str()),("physics.fluidWrenches","/drive/fluid")); assert_eq!(e.received.unwrap()["intervals"],59); assert_eq!(e.allowed["properties"]["intervals"]["const"],60);
 }
 
 /// The effective weight is evaluated in the same upright reference as the
@@ -674,8 +684,8 @@ fn held_rejects_any_fluid_drive_before_dispatch() {
     let links = hung(1.0, 2.0, 1.0, 0.5);
     let mut d = hang(0.0, 1.0, 0.1);
     d.fluid = vec![vec![Wrench::default(); links.len()]; d.aim[0].len()-1];
-    assert!(swing(&links, &d, RATE).unwrap_err().contains("held and fluid"));
+    let e=swing(&links,&d,RATE).unwrap_err(); assert_eq!((e.code,e.path.as_str()),("physics.heldFluid","/drive/held")); let r=e.received.unwrap(); assert!(r["held"].as_u64().unwrap()>0 && (r["fluidIntervals"].as_u64().unwrap()>0 || r["buoyancyPieces"].as_u64().unwrap()>0)); assert_eq!(e.allowed["anyOf"][0]["properties"]["held"]["const"],0);
     d.fluid.clear();
     d.buoyancy = vec![Buoyancy::default(); links.len()];
-    assert!(swing(&links, &d, RATE).unwrap_err().contains("held and fluid"));
+    let e=swing(&links,&d,RATE).unwrap_err(); assert_eq!((e.code,e.path.as_str()),("physics.heldFluid","/drive/held")); let r=e.received.unwrap(); assert!(r["held"].as_u64().unwrap()>0 && (r["fluidIntervals"].as_u64().unwrap()>0 || r["buoyancyPieces"].as_u64().unwrap()>0)); assert_eq!(e.allowed["anyOf"][0]["properties"]["held"]["const"],0);
 }

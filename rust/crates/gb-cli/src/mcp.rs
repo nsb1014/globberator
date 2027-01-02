@@ -742,7 +742,11 @@ mod tests {
             "held":"hinge","medium":"water","density":0});
         let result = call("motion", &args);
         assert_eq!(result["isError"], true);
-        assert!(result["content"][0]["text"].as_str().unwrap().contains("--held and fluid"), "{result}");
+        let e: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(e["diagnostic"]["code"], "swing.heldFluid");
+        assert_eq!(e["diagnostic"]["path"], "--held");
+        assert_eq!(e["diagnostic"]["received"], json!(["hinge"]));
+        assert_eq!(e["diagnostic"]["allowed"], json!({"maxItems":0,"when":{"--medium":true}}));
     }
     /// The table that makes the tools is tested beside it. This asks the server.
     #[test]
@@ -839,7 +843,10 @@ mod tests {
         assert!(listed["lods"][0]["parts"].as_array().unwrap().contains(&json!("body")),"{listed}");
         let incompatible = call("motion",&json!({"action":"touch","recipe":at("walker.json"),"list":true,"between":["fore_L,body"]}));
         assert_eq!(incompatible["isError"],true,"{incompatible}");
-        assert!(incompatible["content"][0]["text"].as_str().unwrap().contains("--list only discovers names"),"{incompatible}");
+        let d:Value=serde_json::from_str(incompatible["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(d["diagnostic"]["code"],"touch.listOptions");
+        assert_eq!(d["diagnostic"]["path"],"--list");
+        assert_eq!(d["diagnostic"]["received"]["--between"],json!(["fore_L,body"]));
         let broad=ok("motion",json!({"action":"touch","recipe":at("walker.json"),"clips":"walk","voxel":0.04})).0;
         let shown=broad["pairs"].as_array().unwrap().len();
         assert!(shown<=12 && broad["pairCount"].as_u64().unwrap()>=shown as u64 && broad["shownPairs"]==shown,"{broad}");
@@ -875,7 +882,8 @@ mod tests {
                 assert_eq!(error, crate::error_json(&cli.unwrap_err()));
                 assert_eq!(error["diagnostic"]["code"], "rig.unknownTip");
                 assert_eq!(error["diagnostic"]["path"], "/limbs/0/tip/part");
-                assert_eq!(error["diagnostic"]["fix"], "The accepted tip generator is prims.");
+                assert_eq!(error["diagnostic"]["received"], arg);
+                assert_eq!(error["diagnostic"]["allowed"]["const"], "prims");
             }
         }
         std::fs::remove_file(tip_path).unwrap();

@@ -148,7 +148,10 @@ fn refuses_malformed_storage_and_mapping(){
     let f=sample_frames();let a=fixture(0.5,RATE,&["a","b"],"mm",&f,[2,3],false,false);
     for processor in [85,86,0]{
         let mut bad=a.clone();bad[P+3]=processor;let e=inspect(&d,&bad).unwrap_err();
-        assert!(format!("{e:#}").contains("unsupported C3D processor"));
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("c3d.processor","/header/processor"));
+        assert_eq!(d.received,Some(json!(processor)));
+        assert_eq!(d.allowed["const"],84);
     }
     for (i,x) in [(1,0),(0,1),(P+2,0),(2,3),(4,5),(16,4),(18,2)]{
         let mut bad=a.clone();bad[i]=x;assert!(inspect(&d,&bad).is_err(),"{i}");
@@ -163,7 +166,9 @@ fn refuses_malformed_storage_and_mapping(){
     let pos=bad[P..D].windows(4).position(|x|x==needle).unwrap()+P;
     putf(&mut bad,pos,9.);assert!(inspect(&d,&bad).is_err());
     let bad=fixture(0.5,RATE,&["a","b"],"mm",&f,[2,3],false,true);
-    let e=inspect(&d,&bad).unwrap_err();assert!(format!("{e:#}").contains("long-frame"));
+    let e=inspect(&d,&bad).unwrap_err();let error=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((error.code,error.path.as_str()),("c3d.vendorFrames","/POINT/FRAMES"));
+    assert_eq!(error.received,Some(json!({"frames":65535,"vendorFields":true})));
     let b=fixture(-0.5,RATE,&["a","b"],"mm",&f,[2,3],true,false);
     for value in [0.5,65536.,f32::NAN]{
         let mut bad=b.clone();putf(&mut bad,D+12,value);assert!(inspect(&d,&bad).is_err());
@@ -287,10 +292,15 @@ fn mixed_computed_channels_are_not_positional_markers(){
     for marker in [1,2]{
         m["landmarks"]["one"]["marker"]=json!(marker);
         let e=call(&d,&b,&m,"not-marker").unwrap_err();
-        assert!(format!("{e:#}").contains("declared nonposition or unknown type"),"{e:#}");
+        let error=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((error.code,error.path.as_str()),("c3d.nonpositionMarker","/landmarks/one/marker"));
+        assert_eq!(error.received.as_ref().unwrap()["marker"],marker);
+        assert_eq!(error.allowed["positionalMarker"],true);
     }
     let e=inspect(&d,&mixed_fixture(true)).unwrap_err();
-    assert!(format!("{e:#}").contains("without its label parameter"),"{e:#}");
+    let error=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((error.code,error.path.as_str()),("c3d.missingTypeLabels","/POINT/TYPE_GROUPS"));
+    assert_eq!(error.received.as_ref().unwrap(),&error.allowed["requiredParameter"]);
 }
 
 #[test]
@@ -320,9 +330,15 @@ fn long_frame_sentinel_is_a_value_not_storage_type(){
         let extended=fixture(-0.5,RATE,&["point"],"mm",&frames,[0,0],float_count,true);
         assert_eq!(extended.len()-D,65536*16);
         let e=inspect(&d,&extended).unwrap_err();
-        assert!(format!("{e:#}").contains("65535 with vendor long-frame fields"),"{e:#}");
+        let diagnostic=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((diagnostic.code,diagnostic.path.as_str()),("c3d.vendorFrames","/POINT/FRAMES"));
+        assert_eq!(diagnostic.received,Some(json!({"frames":65535,"vendorFields":true})));
+        assert_eq!(diagnostic.allowed["vendorFieldsWith65535"],false);
         let e=call(&d,&extended,&m,"new").unwrap_err();
-        assert!(format!("{e:#}").contains("65535 with vendor long-frame fields"),"{e:#}");
+        let diagnostic=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((diagnostic.code,diagnostic.path.as_str()),("c3d.vendorFrames","/POINT/FRAMES"));
+        assert_eq!(diagnostic.received,Some(json!({"frames":65535,"vendorFields":true})));
+        assert_eq!(diagnostic.allowed["vendorFieldsWith65535"],false);
         assert!(call(&d,&extended,&m,"kept").is_err());
         assert_eq!(common::digest(&d.join("kept.json")),prior);
     }
@@ -350,6 +366,8 @@ fn valid_packed_nan_coordinate_is_missing_but_infinity_is_malformed(){
     assert!(r["endpointSnapSeconds"].as_f64().unwrap().abs()<0.01/RATE as f64);
     f[1][0].xyz=[f32::NAN,f32::INFINITY,60.];
     let b=fixture(-0.5,RATE,&["a","b"],"mm",&f,[2,3],true,false);
-    let e=inspect(&d,&b).unwrap_err();assert!(format!("{e:#}").contains("infinite valid C3D XYZ"));
+    let e=inspect(&d,&b).unwrap_err();let error=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((error.code,error.path.as_str()),("c3d.infinitePoint","/frames/1/markers/0"));
+    assert_eq!(error.received.as_ref().unwrap()[1],"inf");
     assert!(call(&d,&b,&mapping(),"infinity").is_err());
 }

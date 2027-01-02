@@ -46,13 +46,33 @@ fn invalid_padding_is_refused_early() {
     let out = tmp.join("bad");
     for v in ["0","-1","1.2","1.0000000000000001","NaN","inf","129","10000000000000000000"] {
         let err = cli(&["build",r,"--out",out.to_str().unwrap(),"--texture-padding",v]).unwrap_err();
-        assert!(format!("{err:#}").contains("texture-padding"), "{err:#}");
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("build.texturePaddingRange","--texture-padding"));
+        let expected=match v {
+            "0"=>json!(0),"-1"=>json!(-1),"1.2"=>json!(1.2),"1.0000000000000001"=>json!(1.0000000000000001),
+            "129"=>json!(129),"10000000000000000000"=>json!(10_000_000_000_000_000_000u64),_=>json!(v)
+        };
+        assert_eq!(d.received,Some(expected));
+        assert_eq!(d.allowed["minimum"],1);
+        assert_eq!(d.allowed["maximum"],128);
         assert!(!out.exists());
     }
     for extra in [vec!["--dense"],vec!["--texture","8"]] {
         let mut a = vec!["build",r,"--out",out.to_str().unwrap(),"--texture-padding","4"];
+        let dense=extra[0]=="--dense";
         a.extend(extra);
-        assert!(format!("{:#}",cli(&a).unwrap_err()).contains("texture-padding"));
+        let err=cli(&a).unwrap_err();
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!(d.path,"--texture-padding");
+        if dense {
+            assert_eq!(d.code,"build.texturePaddingDense");
+            assert_eq!(d.received,Some(json!({"padding":4,"dense":true})));
+            assert_eq!(d.allowed["dense"]["const"],false);
+        }else{
+            assert_eq!(d.code,"build.texturePaddingFit");
+            assert_eq!(d.received,Some(json!({"padding":4,"resolution":8})));
+            assert_eq!(d.allowed["padding"]["doubleExclusiveMaximum"],8);
+        }
         assert!(!out.exists());
     }
     let _ = std::fs::remove_dir_all(tmp);

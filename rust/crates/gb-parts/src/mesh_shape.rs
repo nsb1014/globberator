@@ -68,7 +68,7 @@ impl MeshShape {
 
     pub fn from_json(value: &Value) -> Result<Self> {
         let o = value.as_object().ok_or_else(|| anyhow::anyhow!("mesh must be an object written by `globberator import`"))?;
-        if let Some(k) = o.keys().find(|k| !MESH_KEYS.contains(&k.as_str())) { bail!("unknown mesh key \"{k}\" (valid: {})", MESH_KEYS.join(", ")); }
+        if let Some(k) = o.keys().find(|k| !MESH_KEYS.contains(&k.as_str())) { return Err(gb_core::diagnostic::Diagnostic::error("mesh.unknownField","mesh",format!("/mesh/{}",gb_core::diagnostic::pointer(k)),format!("unknown mesh key {k:?}"),Some(j!(k)),j!({"enum":MESH_KEYS})).into()); }
         let bytes = |k: &str| decode(json::s(value, k).ok_or_else(|| anyhow::anyhow!("mesh needs {k}"))?);
         let (v, t) = (bytes("vertices")?, bytes("triangles")?);
         ensure!(v.len() % 12 == 0 && t.len() % 12 == 0, "mesh data is cut short");
@@ -84,7 +84,9 @@ impl MeshShape {
         ensure!(!self.tris.is_empty(), "mesh has no triangles");
         ensure!(self.tris.len() <= MAX_TRIANGLES, "mesh has {} triangles; the limit is {MAX_TRIANGLES}. Decimate it first", self.tris.len());
         ensure!(self.verts.iter().flatten().all(|x| x.is_finite()), "mesh has a non-finite position");
-        ensure!(self.tris.iter().flatten().all(|&i| (i as usize) < self.verts.len()), "mesh has an index outside its vertices");
+        if let Some((row,col,i))=self.tris.iter().enumerate().find_map(|(r,t)|t.iter().enumerate().find(|(_,i)|(**i as usize)>=self.verts.len()).map(|(c,i)|(r,c,*i))) {
+            return Err(gb_core::diagnostic::Diagnostic::error("mesh.index","mesh",format!("/mesh/triangles/{row}/{col}"),"mesh has an index outside its vertices",Some(j!(i)),j!({"type":"integer","minimum":0,"exclusiveMaximum":self.verts.len()})).into());
+        }
         Ok(())
     }
 
@@ -176,10 +178,16 @@ mod tests {
         assert_eq!(mesh.open_edges(),0);
         let mut invalid=value.clone();
         invalid["texture"]=j!("unread.png");
-        assert!(MeshShape::from_json(&invalid).err().unwrap().to_string().contains("texture"));
+        let e=MeshShape::from_json(&invalid).err().unwrap().downcast::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((e.code,e.path.as_str()),("mesh.unknownField","/mesh/texture"));
+        assert_eq!(e.received,Some(j!("texture")));
+        assert_eq!(e.allowed["enum"],j!(["vertices","triangles","source"]));
         invalid=value.clone();
         invalid["triangles"]=j!(encode(&[0u32,1,4].into_iter().flat_map(u32::to_le_bytes).collect::<Vec<_>>()));
-        assert!(MeshShape::from_json(&invalid).err().unwrap().to_string().contains("outside"));
+        let e=MeshShape::from_json(&invalid).err().unwrap().downcast::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((e.code,e.path.as_str()),("mesh.index","/mesh/triangles/0/2"));
+        assert_eq!(e.received,Some(j!(4)));
+        assert_eq!(e.allowed["exclusiveMaximum"],j!(4));
     }
 
     #[test]

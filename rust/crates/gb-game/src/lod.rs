@@ -164,7 +164,8 @@ pub const MAX_TEXTURE_SIZE: usize = 8192;
 
 pub fn validate_texture_size(resolution: usize) -> Result<()> {
     if !(1..=MAX_TEXTURE_SIZE).contains(&resolution) {
-        bail!("--texture requested {resolution} px per side; limit is {MAX_TEXTURE_SIZE} px per side (minimum 1)");
+        return Err(gb_core::diagnostic::Diagnostic::error("build.textureRange","build","--texture","Texture size outside supported range",
+            Some(serde_json::json!(resolution)),serde_json::json!({"type":"integer","minimum":1,"maximum":MAX_TEXTURE_SIZE,"unit":"px"})).into());
     }
     Ok(())
 }
@@ -172,7 +173,8 @@ pub fn validate_texture_size(resolution: usize) -> Result<()> {
 /// Validate an explicit per-chart gutter (pixels in the final atlas).
 pub fn validate_padding(resolution: usize, padding: u32) -> Result<()> {
     if !(1..=128).contains(&padding) || 2 * padding as usize >= resolution {
-        bail!("--texture-padding needs 1–128 whole pixels and room for two margins inside the {} px atlas; choose a smaller padding or omit it for the default", resolution);
+        return Err(gb_core::diagnostic::Diagnostic::error("build.texturePaddingFit","build","--texture-padding","Texture padding outside atlas bounds",
+            Some(serde_json::json!({"padding":padding,"resolution":resolution})),serde_json::json!({"padding":{"type":"integer","minimum":1,"maximum":128,"doubleExclusiveMaximum":resolution},"unit":"px"})).into());
     }
     Ok(())
 }

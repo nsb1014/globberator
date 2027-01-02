@@ -121,7 +121,7 @@ fn omitted_required_clip_is_not_an_approval_and_explicit_absence_is_refused() {
     assert_eq!(invalid_clip["requiredClipsReadable"],false);
     assert_eq!(invalid_clip["missingRequiredClips"],json!(["bow"]));
     let e=p.run(&["build","r.json","--clips","bow","--out","invalid"]).unwrap_err();
-    assert!(e.contains("bow"),"{e}");assert!(!p.0.join("invalid").exists());
+    let d=serde_json::from_str::<Value>(&e).unwrap()["diagnostic"].clone();assert_eq!(d["code"],"motion.unavailable");assert_eq!(d["received"],"bow");assert!(!p.0.join("invalid").exists());
 }
 
 fn deformation_recipe(p:&Project)->Value {

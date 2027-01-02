@@ -48,13 +48,14 @@ pub const MAX_AUTHORED_MESH_TRIANGLES: usize = 2_000_000;
 const MAX_EXPANDED_MESH_TEXT_BYTES: usize = 256 * 1024 * 1024;
 
 fn resource_limit(path: &str, count: usize, limit: usize, what: &str) -> anyhow::Error {
-    let fix = match what {
-        "expanded instances" => "use fewer parts/limbs or lower row.count (mirrored copies also count)",
-        "authored mesh triangles" => "use fewer mesh triangles in shapes[].mesh.triangles or lower row.count",
-        "expanded mesh payload bytes" => "use smaller shapes[].mesh.vertices/triangles payloads or lower row.count",
-        _ => "reduce the estimated input size",
+    let code = match what {
+        "expanded instances" => "recipe.instanceBudget",
+        "authored mesh triangles" => "recipe.meshTriangleBudget",
+        "expanded mesh payload bytes" => "recipe.meshPayloadBudget",
+        _ => unreachable!("unknown row budget"),
     };
-    anyhow::anyhow!("{path}: estimated {count} {what}; limit {limit}; {fix}")
+    Diagnostic::error(code, "", path, format!("estimated {count} {what}; limit {limit}"), Some(json!(count)),
+        json!({"type":"integer","maximum":limit})).into()
 }
 
 // Count only. No cloning or generating shapes, and no interpolation of row
@@ -76,7 +77,7 @@ fn preflight(recipe: &Recipe, instance_limit: usize, triangle_limit: usize, text
             let copies = if item.get("row").is_some() {
                 count(item).filter(|n| (1..=MAX_PIECES).contains(n))
                     .ok_or_else(|| Diagnostic::error("recipe.invalidRow", json::s(item, "uid").unwrap_or(""),
-                        format!("{path}/row/count"), format!("count must be a whole number from 1 to {MAX_PIECES}"), "Supply a count within the supported range"))?
+                        format!("{path}/row/count"), format!("count must be a whole number from 1 to {MAX_PIECES}"), item["row"].get("count").cloned(),json!({"type":"integer","minimum":1,"maximum":MAX_PIECES})))?
             } else { 1 };
             // Socket sides require the resolved rig to know exactly; charge
             // both possible sides before generating it.
@@ -119,7 +120,7 @@ fn preflight(recipe: &Recipe, instance_limit: usize, triangle_limit: usize, text
     for (name, cover) in recipe.get("cover").as_object().into_iter().flatten() {
         let path=format!("/cover/{}",crate::diagnostic::pointer(name));
         let n=cover["count"].as_u64().and_then(|n|usize::try_from(n).ok()).filter(|&n|(1..=instance_limit).contains(&n))
-            .ok_or_else(||anyhow::anyhow!("{path}/count: expected positive count within {instance_limit}"))?;
+            .ok_or_else(||Diagnostic::error("recipe.invalidRow",name,format!("{path}/count"),format!("expected positive count within {instance_limit}"),cover.get("count").cloned(),json!({"type":"integer","minimum":1,"maximum":instance_limit})))?;
         instances=instances.checked_add(n).ok_or_else(||resource_limit(&path,usize::MAX,instance_limit,"expanded instances"))?;
         if instances>instance_limit { return Err(resource_limit(&path,instances,instance_limit,"expanded instances")); }
         for shape in json::arr(&cover["params"],"shapes").iter().filter(|s|s["type"]=="mesh") {
@@ -141,14 +142,16 @@ pub fn piece(uid: &str, k: usize) -> String { format!("{uid}_{}", k + 1) }
 /// How many pieces a part stands for, when it is a row.
 pub fn count(part: &Value) -> Option<usize> { part["row"]["count"].as_u64().and_then(|n| usize::try_from(n).ok()) }
 
+type RowIssue = (String, String, Option<Value>, Value);
+
 /// `base` at `t`, given the stops that name it, in order.
-fn blend(base: &Value, stops: &[(f64, &Value)], t: f64, path: &str) -> std::result::Result<Value, (String, String)> {
+fn blend(base: &Value, stops: &[(Option<usize>, f64, &Value)], t: f64, path: &str) -> std::result::Result<Value, RowIssue> {
     if stops.is_empty() { return Ok(base.clone()); }
     match base {
         Value::Number(first) => {
             let mut from = (0.0, first.as_f64().unwrap_or(0.0));
-            for (at, v) in stops {
-                let Some(v) = v.as_f64() else { return Err((path.into(), format!("the first piece has the number {first} here, not {v}"))) };
+            for (i, at, v) in stops {
+                let Some(v) = v.as_f64() else { return Err((stop_path(*i,path), format!("the first piece has the number {first} here, not {v}"),Some((*v).clone()),json!({"type":"number"}))) };
                 if t <= *at { return Ok(json!(if t == *at { v } else { lerp(from.1, v, (t - from.0) / (at - from.0)) })); }
                 from = (*at, v);
             }
@@ -156,14 +159,14 @@ fn blend(base: &Value, stops: &[(f64, &Value)], t: f64, path: &str) -> std::resu
         }
         Value::Object(o) => {
             let mut out = o.clone();
-            for (_, s) in stops {
-                let Some(s) = s.as_object() else { return Err((path.into(), "the first piece has an object here".into())) };
+            for (i, _, s) in stops {
+                let Some(s) = s.as_object() else { return Err((stop_path(*i,path), "the first piece has an object here".into(),Some((*s).clone()),json!({"type":"object"}))) };
                 if let Some(k) = s.keys().find(|k| !o.contains_key(*k)) {
-                    return Err((format!("{path}/{}", crate::diagnostic::pointer(k)), format!("the first piece has no {k}, so there is nothing to blend from. Give it one")));
+                    return Err((stop_path(*i,&format!("{path}/{}", crate::diagnostic::pointer(k))), format!("the first piece has no {k}, so there is nothing to blend from"),Some(json!(k)),json!({"enum":o.keys().collect::<Vec<_>>()})));
                 }
             }
             for (k, v) in out.iter_mut() {
-                let named: Vec<(f64, &Value)> = stops.iter().filter_map(|(at, s)| Some((*at, s.get(k)?))).collect();
+                let named: Vec<(Option<usize>, f64, &Value)> = stops.iter().filter_map(|(i, at, s)| Some((*i,*at, s.get(k)?))).collect();
                 *v = blend(v, &named, t, &format!("{path}/{}", crate::diagnostic::pointer(k)))?;
             }
             Ok(Value::Object(out))
@@ -171,21 +174,23 @@ fn blend(base: &Value, stops: &[(f64, &Value)], t: f64, path: &str) -> std::resu
         Value::Array(a) => {
             // A list of shapes may name only the first few. A vector is given whole.
             let partial = a.iter().all(Value::is_object);
-            for (_, s) in stops {
+            for (i, _, s) in stops {
                 let n = s.as_array().map(Vec::len);
-                if !n.is_some_and(|n| n == a.len() || partial && n < a.len()) { return Err((path.into(), format!("the first piece has a list of {} here", a.len()))); }
+                if !n.is_some_and(|n| n == a.len() || partial && n < a.len()) { return Err((stop_path(*i,path), format!("the first piece has a list of {} here", a.len()),Some((*s).clone()),json!({"type":"array","minItems":if partial {0} else {a.len()},"maxItems":a.len()}))); }
             }
             a.iter().enumerate().map(|(i, v)| {
-                let named: Vec<(f64, &Value)> = stops.iter().filter_map(|(at, s)| Some((*at, s.get(i)?))).collect();
+                let named: Vec<(Option<usize>, f64, &Value)> = stops.iter().filter_map(|(index, at, s)| Some((*index,*at, s.get(i)?))).collect();
                 blend(v, &named, t, &format!("{path}/{i}"))
             }).collect::<std::result::Result<Vec<_>, _>>().map(Value::Array)
         }
-        _ => match stops.iter().find(|(_, v)| *v != base) {
-            Some((_, v)) => Err((path.into(), format!("only numbers can change along a row, and this goes from {base} to {v}"))),
+        _ => match stops.iter().find(|(_, _, v)| *v != base) {
+            Some((i, _, v)) => Err((stop_path(*i,path), format!("only numbers can change along a row, and this goes from {base} to {v}"),Some((*v).clone()),json!({"const":base}))),
             None => Ok(base.clone()),
         },
     }
 }
+
+fn stop_path(index: Option<usize>, path: &str) -> String { index.map_or_else(||path.to_string(), |i|format!("/{i}{path}")) }
 
 /// A number from -1 to 1 for each seed and place. A piece keeps its own when
 /// the count changes.
@@ -198,25 +203,25 @@ fn chance(seed: u64, k: usize, path: &str) -> f64 {
 }
 
 /// Move each number of `v` that `by` names, by up to that much either way.
-fn vary(v: &mut Value, by: &Value, path: &str, chance: &dyn Fn(&str) -> f64) -> std::result::Result<(), (String, String)> {
+fn vary(v: &mut Value, by: &Value, path: &str, chance: &dyn Fn(&str) -> f64) -> std::result::Result<(), RowIssue> {
     match by {
         Value::Number(n) => {
-            let Some(x) = v.as_f64() else { return Err((path.into(), format!("the piece has {v} here, not a number"))) };
+            let Some(x) = v.as_f64() else { return Err((path.into(), format!("the piece has {v} here, not a number"),Some(by.clone()),json!({"not":{}}))) };
             *v = json!(x + n.as_f64().unwrap_or(0.0) * chance(path));
         }
         Value::Object(o) => for (k, by) in o {
             let at = format!("{path}/{}", crate::diagnostic::pointer(k));
-            let Some(v) = v.get_mut(k) else { return Err((at, format!("the first piece has no {k} to vary. Give it one"))) };
+            let Some(v) = v.get_mut(k) else { return Err((at, format!("the first piece has no {k} to vary"),Some(json!(k)),json!({"not":{}}))) };
             vary(v, by, &at, chance)?;
         },
         Value::Array(a) => for (i, by) in a.iter().enumerate() {
             let at = format!("{path}/{i}");
             // A name in a list stays as it is.
             if by.as_f64() == Some(0.0) || by.is_null() { continue; }
-            let Some(v) = v.get_mut(i) else { return Err((at, "the first piece's list is shorter".into())) };
+            let Some(v) = v.get_mut(i) else { return Err((at, "the first piece's list is shorter".into(),Some(by.clone()),json!({"not":{}}))) };
             vary(v, by, &at, chance)?;
         },
-        _ => return Err((path.into(), format!("give how far the number may go either way, not {by}"))),
+        _ => return Err((path.into(), format!("variation must be numeric, not {by}"),Some(by.clone()),json!({"type":"number"}))),
     }
     Ok(())
 }
@@ -224,18 +229,18 @@ fn vary(v: &mut Value, by: &Value, path: &str, chance: &dyn Fn(&str) -> f64) -> 
 // Check the original authored numeric leaves, including a stop no generated
 // piece visits, before the existing interpolation/variation logic.
 fn authored_numbers(base: &Value, edit: &Value, id: &str, path: &str, varying: bool) -> std::result::Result<(), Diagnostic> {
-    let structure = |expected: &str| Diagnostic::error("recipe.invalidField", id, path,
-        format!("expected {expected} matching the authored value, got {edit}"), "Use the same structure and edit its numeric members");
+    let structure = |expected: &str, kind:&str| Diagnostic::error("recipe.invalidField", id, path,
+        format!("expected {expected} matching the authored value, got {edit}"), Some(edit.clone()),json!({"type":kind}));
     match base {
         Value::Number(_) => crate::numeric::check(edit, id, path, crate::numeric::Kind::Number)?,
         Value::Object(o) => {
-            let e = edit.as_object().ok_or_else(|| structure("an object"))?;
+            let e = edit.as_object().ok_or_else(|| structure("an object","object"))?;
             for (key, v) in e {
                 if let Some(b) = o.get(key) { authored_numbers(b, v, id, &format!("{path}/{}", crate::diagnostic::pointer(key)), varying)?; }
             }
         }
         Value::Array(a) => {
-            let e = edit.as_array().ok_or_else(|| structure("an array"))?;
+            let e = edit.as_array().ok_or_else(|| structure("an array","array"))?;
             for (i, v) in e.iter().enumerate() {
                 // Vary arrays deliberately use null or zero to leave a member alone.
                 if varying && (v.is_null() || v.as_f64() == Some(0.0)) { continue; }
@@ -259,20 +264,20 @@ pub fn cover_variants(part: &Value, index: usize) -> Result<Vec<Value>> {
 
 fn pieces_limit(part: &Value, index: usize, limit: usize) -> Result<Vec<Value>> {
     let uid = json::s(part, "uid").unwrap_or("");
-    let fail = |path: String, message: String, fix: &str| -> anyhow::Error {
-        Diagnostic::error("recipe.invalidRow", uid, format!("/parts/{index}/row{path}"), format!("part {uid}: {message}"), fix).into()
+    let fail = |path: String, message: String, received:Option<Value>,allowed:Value| -> anyhow::Error {
+        Diagnostic::error("recipe.invalidRow", uid, format!("/parts/{index}/row{path}"), format!("part {uid}: {message}"), received,allowed).into()
     };
-    let row = part["row"].as_object().ok_or_else(|| fail(String::new(), "row must be an object".into(), "Give {\"count\": 9, \"to\": {...}}"))?;
+    let row = part["row"].as_object().ok_or_else(|| fail(String::new(), "row must be an object".into(), part.get("row").cloned(),json!({"type":"object"})))?;
     if let Some(k) = row.keys().find(|k| !ROW_KEYS.contains(&k.as_str())) {
-        return Err(fail(format!("/{}", crate::diagnostic::pointer(k)), format!("row has no field {k:?}"), "Use count, to, vary, clump and seed"));
+        return Err(fail(format!("/{}", crate::diagnostic::pointer(k)), format!("row has no field {k:?}"), Some(json!(k)),json!({"enum":ROW_KEYS})));
     }
     let path = format!("/parts/{index}/row");
     crate::numeric::numbers(&part["row"], uid, &path, &["count", "seed"])?;
     crate::numeric::numbers(&part["row"]["clump"], uid, &format!("{path}/clump"), &["size", "by"])?;
     let n = count(part).filter(|n| (1..=limit).contains(n))
-        .ok_or_else(|| fail("/count".into(), format!("count must be a whole number from 1 to {limit}"), "The count is limited per declaration and by the aggregate instance budget"))?;
+        .ok_or_else(|| fail("/count".into(), format!("count must be a whole number from 1 to {limit}"), row.get("count").cloned(),json!({"type":"integer","minimum":1,"maximum":limit})))?;
     if part["part"] != "prims" || part["params"].get("joints").is_some() {
-        return Err(fail(String::new(), "only a prims part without joints can be a row".into(), "Build the piece from prims shapes"));
+        return Err(fail(String::new(), "only a prims part without joints can be a row".into(), Some(json!({"part":part.get("part"),"joints":part["params"].get("joints")})),json!({"properties":{"part":{"const":"prims"},"joints":{"not":{}}}})));
     }
     let mut base = part.clone();
     base.as_object_mut().unwrap().remove("row");
@@ -297,17 +302,17 @@ fn pieces_limit(part: &Value, index: usize, limit: usize) -> Result<Vec<Value>> 
     };
     let mut last = 0.0;
     for (i, (t, _)) in stops.iter().enumerate() {
-        if !(*t > last && *t <= 1.0) { return Err(fail(format!("/to/{i}/t"), "each stop needs a t above the one before it, up to 1".into(), "The part as written is the stop at 0")); }
+        if !(*t > last && *t <= 1.0) { return Err(fail(format!("/to/{i}/t"), "each stop needs a t above the one before it, up to 1".into(), row.get("to").and_then(|v|v.get(i)).and_then(|v|v.get("t")).cloned(),json!({"type":"number","exclusiveMinimum":last,"maximum":1}))); }
         last = *t;
     }
-    let stops: Vec<(f64, &Value)> = stops.iter().map(|(t, v)| (*t, v)).collect();
-    let seed = match row.get("seed") { None => 0, Some(s) => s.as_u64().ok_or_else(|| fail("/seed".into(), "seed must be a whole number".into(), "seed is an unsigned whole number controlling deterministic variation"))? };
+    let stops: Vec<(Option<usize>,f64, &Value)> = stops.iter().enumerate().map(|(i,(t,v))| ((row.get("to").is_some_and(Value::is_array)).then_some(i),*t, v)).collect();
+    let seed = match row.get("seed") { None => 0, Some(s) => s.as_u64().ok_or_else(|| fail("/seed".into(), "seed must be a whole number".into(), Some(s.clone()),json!({"type":"integer","minimum":0})))? };
     let clump = match row.get("clump") {
         None => None,
         Some(c) => {
-            if let Some(k) = c.as_object().and_then(|o| o.keys().find(|k| !CLUMP_KEYS.contains(&k.as_str()))) { return Err(fail(format!("/clump/{}", crate::diagnostic::pointer(k)), format!("clump has no field {k:?}"), "Use size and by")); }
+            if let Some(k) = c.as_object().and_then(|o| o.keys().find(|k| !CLUMP_KEYS.contains(&k.as_str()))) { return Err(fail(format!("/clump/{}", crate::diagnostic::pointer(k)), format!("clump has no field {k:?}"), Some(json!(k)),json!({"enum":CLUMP_KEYS}))); }
             let (size, by) = (c["size"].as_u64().filter(|s| *s >= 2), c.get("by").map_or(Some(0.5), Value::as_f64).filter(|b| (0.0..=0.9).contains(b)));
-            let (Some(size), Some(by)) = (size, by) else { return Err(fail("/clump".into(), "clump needs a size of 2 or more pieces, and by from 0 to 0.9".into(), "Write {\"size\": 3, \"by\": 0.5}")) };
+            let (Some(size), Some(by)) = (size, by) else { return Err(fail("/clump".into(), "clump needs a size of 2 or more pieces, and by from 0 to 0.9".into(), Some(c.clone()),json!({"type":"object","required":["size"],"properties":{"size":{"type":"integer","minimum":2},"by":{"type":"number","minimum":0,"maximum":0.9}}}))) };
             Some((usize::try_from(size).unwrap_or(usize::MAX).min(n.max(2)), by))
         }
     };
@@ -319,9 +324,9 @@ fn pieces_limit(part: &Value, index: usize, limit: usize) -> Result<Vec<Value>> 
             let middle = 0.5 * (first + (first + size).min(n) - 1) as f64;
             lerp(place(k as f64), place(middle), by)
         });
-        let mut p = blend(&base, &stops, t, "").map_err(|(at, why)| fail(format!("/to{at}"), format!("to{at}: {why}"), "Name only numbers that the first piece has"))?;
+        let mut p = blend(&base, &stops, t, "").map_err(|(at, why,received,allowed)| fail(format!("/to{at}"), format!("to{at}: {why}"), received,allowed))?;
         if let Some(by) = row.get("vary") {
-            vary(&mut p, by, "", &|at| chance(seed, k, at)).map_err(|(at, why)| fail(format!("/vary{at}"), format!("vary{at}: {why}"), "Name only numbers that the first piece has"))?;
+            vary(&mut p, by, "", &|at| chance(seed, k, at)).map_err(|(at, why,received,allowed)| fail(format!("/vary{at}"), format!("vary{at}: {why}"), received,allowed))?;
         }
         p["uid"] = json!(piece(uid, k));
         // A piece knows its place, for the order it lies in.
@@ -349,7 +354,7 @@ impl Recipe {
         for (i, p) in parts.iter().enumerate() {
             if let Some((uid, names)) = row(&p["on"]) {
                 return Err(Diagnostic::error("rig.unknownHost", json::s(p, "uid").unwrap_or(""), format!("/parts/{i}/on"),
-                    format!("{uid} is a row of {} pieces", names.len()), format!("Name one piece, such as {}", names[0])).into());
+                    format!("{uid} is a row of {} pieces", names.len()), Some(json!(uid)),json!({"enum":names})).into());
             }
         }
         let mut v = self.0.clone();
@@ -394,7 +399,7 @@ mod tests {
             {"uid": "quill", "part": "prims", "onLimb": "arm", "at": 0.1, "orient": "face", "params": {"yaw": 10, "shapes": [{"type": "plate", "length": 1.0, "width": 0.2}, {"type": "plate", "length": 0.5}]}, "row": row},
             {"uid": "eye", "part": "prims"}]}))
     }
-    fn why(row: Value) -> String { format!("{:#}", recipe(row).expanded().unwrap_err()) }
+    fn why(row: Value) -> Diagnostic { recipe(row).expanded().unwrap_err().downcast::<Diagnostic>().unwrap() }
 
     #[test]
     fn aggregate_row_count_is_checked_before_expansion() {
@@ -402,8 +407,10 @@ mod tests {
             "uid":format!("row{i}"),"part":"prims","mirror":false,"row":{"count":200}
         })).collect::<Vec<_>>()}));
         let many = make(100);
-        let error = many.expanded().unwrap_err().to_string();
-        assert!(error.contains("/parts/40") && error.contains("8200") && error.contains("8192") && error.contains("lower row.count"), "{error}");
+        let d=many.expanded().unwrap_err().downcast::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("recipe.instanceBudget","/parts/40"));
+        assert_eq!(d.received,Some(json!(8200)));
+        assert_eq!(d.allowed["maximum"],json!(8192));
         assert_eq!(preflight(&make(2),400,100,100).unwrap().0,400);
         assert!(preflight(&make(2),399,100,100).is_err());
         let pair = Recipe(json!({"parts":[{"uid":"row","mirror":true,"row":{"count":64}}]}));
@@ -416,8 +423,12 @@ mod tests {
         let r = Recipe(json!({"parts":[{"uid":"row","mirror":false,"row":{"count":3},
             "params":{"shapes":[{"type":"mesh","mesh":{"triangles":"AAAAAAAAAAAAAAAA","vertices":"AAAAAAAAAAAAAAAA"}}]}}]}));
         assert_eq!(preflight(&r,3,3,96).unwrap(),(3,3));
-        assert!(preflight(&r,3,2,96).unwrap_err().to_string().contains("estimated 3 authored mesh triangles; limit 2; use fewer mesh triangles"));
-        assert!(preflight(&r,3,3,95).unwrap_err().to_string().contains("estimated 96 expanded mesh payload bytes; limit 95"));
+        for (e,code,count,limit) in [(preflight(&r,3,2,96).unwrap_err(),"recipe.meshTriangleBudget",3,2),(preflight(&r,3,3,95).unwrap_err(),"recipe.meshPayloadBudget",96,95)] {
+            let d=e.downcast::<Diagnostic>().unwrap();
+            assert_eq!((d.code,d.path.as_str()),(code,"/parts/0/params/shapes/0/mesh"));
+            assert_eq!(d.received,Some(json!(count)));
+            assert_eq!(d.allowed["maximum"],json!(limit));
+        }
     }
 
     #[test]
@@ -473,16 +484,26 @@ mod tests {
 
     #[test]
     fn a_row_that_cannot_be_built_says_what_to_change() {
-        assert!(why(json!({"count": 0})).contains("count must be"));
-        assert!(why(json!({"count": 2, "too": {}})).contains("no field"));
-        assert!(why(json!({"count": 2, "to": {"orient": "native"}})).contains("only numbers"));
-        assert!(why(json!({"count": 2, "to": {"theta": 9}})).contains("has no theta"));
-        assert!(why(json!({"count": 2, "to": [{"t": 0.5, "at": 1}, {"t": 0.5, "at": 2}]})).contains("needs a t above"));
-        assert!(why(json!({"count": 2, "vary": {"theta": 9}})).contains("no theta to vary"));
-        assert!(why(json!({"count": 2, "vary": {"orient": 9}})).contains("not a number"));
-        assert!(why(json!({"count": 2, "clump": {"size": 1}})).contains("size of 2"));
+        for (row,path,actual) in [
+            (json!({"count":0}),"/count",json!(0)),
+            (json!({"count":2,"too":{}}),"/too",json!("too")),
+            (json!({"count":2,"to":{"orient":"native"}}),"/to/orient",json!("native")),
+            (json!({"count":2,"to":{"theta":9}}),"/to/theta",json!("theta")),
+            (json!({"count":2,"to":[{"t":0.5,"at":1},{"t":0.5,"at":2}]}),"/to/1/t",json!(0.5)),
+            (json!({"count":2,"vary":{"theta":9}}),"/vary/theta",json!("theta")),
+            (json!({"count":2,"vary":{"orient":9}}),"/vary/orient",json!(9)),
+            (json!({"count":2,"clump":{"size":1}}),"/clump",json!({"size":1})),
+        ] {
+            let d=why(row);
+            assert_eq!(d.code,"recipe.invalidRow");
+            assert_eq!(d.path,format!("/parts/0/row{path}"));
+            assert_eq!(d.received,Some(actual));
+        }
         let mut r = recipe(json!({"count": 2}));
         r.0["parts"][1]["on"] = json!("quill");
-        assert!(format!("{:#}", r.expanded().unwrap_err()).contains("quill_1"));
+        let d=r.expanded().unwrap_err().downcast::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("rig.unknownHost","/parts/1/on"));
+        assert_eq!(d.received,Some(json!("quill")));
+        assert_eq!(d.allowed["enum"],json!(["quill_1","quill_2"]));
     }
 }

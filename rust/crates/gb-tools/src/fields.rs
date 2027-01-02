@@ -1,5 +1,5 @@
 //! Exact, standalone lookup of the parser-owned field facts. No recipe I/O.
-use anyhow::{anyhow, bail, ensure, Context, Result};
+use anyhow::{anyhow, ensure, Context, Result};
 use gb_core::field_fact::{FieldAlias, FieldFact, FieldGroup};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -315,8 +315,7 @@ impl Registry {
     fn describe(&self, path: &str) -> Result<Value> {
         let written = if self.known(path) { None } else { self.written(path) };
         if let Some(Written::Ambiguous(paths)) = &written {
-            bail!("no exact field lookup for {path:?}; ambiguous written path; use one exact field path: {}.",
-                paths.join(", "));
+            return Err(gb_core::diagnostic::Diagnostic::error("field.ambiguous","describe","--field",format!("no exact field lookup for {path:?}; ambiguous written path; use one exact field path: {}.",paths.join(", ")),Some(json!(path)),json!({"enum":paths})).into());
         }
         let canonical = match &written {
             Some(Written::Known(at)) => at.as_str(),
@@ -328,15 +327,14 @@ impl Registry {
             let mut tried = path.to_owned();
             if let Some(Written::Missing { at, tail }) = &written {
                 if let Some((kinds, paths)) = self.required_op_kind(at, tail) {
-                    bail!("no exact field lookup for {path:?}; put the op's kind after ops: {at}.KIND.{tail}, where KIND is {}; try {}.",
-                        kinds.join(", "), paths.join(", "));
+                    return Err(gb_core::diagnostic::Diagnostic::error("field.missingKind","describe","--field",format!("no exact field lookup for {path:?}; put the op's kind after ops: {at}.KIND.{tail}, where KIND is {}; try {}.",kinds.join(", "),paths.join(", ")),Some(json!(path)),json!({"enum":paths,"kind":kinds,"pattern":format!("{at}.KIND.{tail}")})).into());
                 }
                 tried = format!("{at}.{tail}");
             }
             let suggestions = self.suggestions(&tried);
             let hint = if suggestions.is_empty() { String::new() }
                 else { format!("; try {}", suggestions.join(", ")) };
-            bail!("no exact field lookup for {path:?}{hint}. Other descriptions remain available through describe --part and help.");
+            return Err(gb_core::diagnostic::Diagnostic::error("field.unknown","describe","--field",format!("no exact field lookup for {path:?}{hint}. Other descriptions remain available through describe --part and help."),Some(json!(path)),json!({"type":"string","format":"known-field-path","suggestions":suggestions})).into());
         }
         let mut value = json!({"field": canonical});
         if let Some(f) = fact {
@@ -438,8 +436,9 @@ pub(crate) fn canonical(path: &str) -> Result<Option<String>> {
 
 
 pub(crate) fn describe(path: &str) -> Result<Value> {
-    ensure!(!path.is_empty() && path.len() <= 256 && !path.chars().any(char::is_whitespace),
-        "describe --field needs one exact path (up to 256 characters), e.g. motion.clips.rootMotion");
+    if path.is_empty() || path.len()>256 || path.chars().any(char::is_whitespace) {
+        return Err(gb_core::diagnostic::Diagnostic::error("field.invalidPath","describe","--field","expected one exact field path",Some(json!(path)),json!({"type":"string","minLength":1,"maxLength":256,"pattern":"^\\S+$"})).into());
+    }
     registry()?.describe(path)
 }
 

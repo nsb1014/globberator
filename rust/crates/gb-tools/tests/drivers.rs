@@ -194,20 +194,20 @@ fn a_driver_at_zero_leaves_a_clip_as_it_was_springs_and_all() {
 
 #[test]
 fn mistakes_are_named() {
-    let fails = |r: Value| format!("{:#}", build(r).err().expect("built"));
-    assert!(fails(recipe(json!({"driver:fold": [[0, 0], [1, 1.2]]}))).contains("from 0 to 1"));
+    let fails = |r: Value| build(r).err().expect("built").downcast::<gb_core::diagnostic::Diagnostic>().unwrap();
+    let d=fails(recipe(json!({"driver:fold": [[0,0],[1,1.2]]})));assert_eq!(d.code,"motion.driverRange");assert_eq!(d.received.as_ref(),Some(&json!(1.2)));assert_eq!(d.allowed["maximum"],1);
     let e = fails(recipe(json!({"driver:flod": [[0, 0]]})));
-    assert!(e.contains("no driver \"flod\"; drivers: fold, raise"), "{e}");
+    assert_eq!(e.code,"motion.unknownDriver");assert_eq!(e.received.as_ref(),Some(&json!("flod")));assert_eq!(e.allowed["enum"],json!(["fold","raise"]));
     let mut r = recipe(json!({"driver:fold": [[0, 0]]}));
     r["motion"]["drivers"]["fold"]["moves"]["pose:arm"][0] = json!({"aim": [0, 0, 0]});
-    assert!(fails(r).contains("segment 0: aim has no direction"));
+    let d=fails(r);assert_eq!(d.code,"motion.driverDirection");assert!(d.path.ends_with("/pose:arm/0/aim"));assert_eq!(d.received.as_ref(),Some(&json!([0.0,0.0,0.0])));
     let mut r = recipe(json!({"driver:raise": [[0, 0]]}));
     r["motion"]["drivers"]["raise"]["moves"] = json!({"row:blade.rotation": {"first": [[0, 0, 0, 0]], "last": [[0, 0, 0, 0]]}});
-    assert!(fails(r).contains("set pair on the driver"));
+    let d=fails(r);assert_eq!(d.code,"motion.driverUnknownRow");assert!(d.path.ends_with("/row:blade.rotation"));
     for late in [json!([[0, 40, 0, 0], [1, 0, 0, 0]]), json!([[0.5, 40, 0, 0]])] {
         let mut r = recipe(json!({"driver:raise": [[0, 0]]}));
         r["motion"]["drivers"]["raise"]["moves"] = json!({"bone:crest_1.rotation": late});
-        assert!(fails(r).contains("every move starts from 0"));
+        let d=fails(r);assert_eq!(d.code,"motion.driverRestMove");assert_eq!(d.received.as_ref(),Some(&late));
     }
 }
 
@@ -265,5 +265,5 @@ fn renames_reach_one_sided_poses_and_the_bones_down_a_chain() {
     // Two bones may not land on one name.
     crossed["motion"]["drivers"]["wave"]["moves"]["bone:arm_1.rotation"] = json!([[0, 0, 0, 0]]);
     let both = [("arm_0_L", "wing_0_L"), ("arm_1_L", "wing_0_L")].map(|(a, b)| (a.to_string(), b.to_string())).into();
-    assert!(format!("{:#}", gb_tools::topology::remap_references(&mut crossed, &both, false).unwrap_err()).contains("both become"));
+    let err=gb_tools::topology::remap_references(&mut crossed,&both,false).unwrap_err();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"rig.remapCollision");assert_eq!(d.received.as_ref(),Some(&json!("bone:wing_0.rotation")));
 }

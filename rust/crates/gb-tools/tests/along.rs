@@ -199,8 +199,7 @@ fn authored_joint_limits_are_checked_too() {
         gb_tools::try_edit::Bench::default().draw(None, &r, &look, false).err().expect("invalid path cannot preview an accepted clip"),
         build(r).err().expect("invalid path cannot export an accepted GLB"),
     ] {
-        let message = format!("{e:#}");
-        assert!(message.contains("motion.jointIntent") && (message.contains("reed_b") || message.contains("reed_c")), "{message}");
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.jointIntent");assert!(d.received.is_some());
     }
 }
 
@@ -219,7 +218,6 @@ fn mistakes_are_named() {
     ] {
         let mut op = op;
         op["op"] = json!("along");
-        let e = format!("{:#}", build(recipe(json!([op]), json!({}))).err().unwrap());
-        assert!(e.contains(say), "{say}: {e}");
+        let e=build(recipe(json!([op]),json!({}))).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();let code=match say{"give a path"=>"motion.alongPathChoice","two or more"=>"motion.alongPathPoints","the same"=>"motion.alongDuplicatePoint","\"repeat\": true"=>"motion.alongCycles","nowhere to go"=>"motion.alongRepeatDisplacement","Draw a longer repeat"=>"motion.alongRepeatBudget","go up"=>"motion.alongKeyOrder",_=>"motion.alongChainLength"};assert_eq!(d.code,code);assert!(d.path.contains("/motion/clips/"));assert!(d.allowed.is_object());
     }
 }

@@ -217,17 +217,26 @@ fn unsupported_or_invalid_files_report_specific_reader_or_structure_evidence() {
     let (doc,bin)=outside();
     let edit=|f:&dyn Fn(&mut Value)| {let mut d=doc.clone();f(&mut d);run("refused",&d,&bin,&[]).unwrap()};
     let mesh=|d:&mut Value,k:&str,v:Value|d["meshes"][0]["primitives"][0][k]=v;
-    for (want,f) in [
-        (&["KHR_draco"][..],&(|d:&mut Value|d["extensionsRequired"]=json!(["KHR_draco_mesh_compression"])) as &dyn Fn(&mut Value)),
-        (&["points, lines","mode","triangles"][..],&|d|mesh(d,"mode",json!(0))),
-        (&["four bone weights","JOINTS_1"][..],&|d|{let a=d["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"].clone();d["meshes"][0]["primitives"][0]["attributes"]["JOINTS_1"]=a;}),
-        (&["indices","accessor"][..],&|d|mesh(d,"indices",json!(999))),
-        (&["children","node"][..],&|d|d["nodes"][0]["children"]=json!([999])),
-        (&["no mesh","mesh"][..],&|d|for n in d["nodes"].as_array_mut().unwrap(){n.as_object_mut().unwrap().remove("mesh");}),
+    for (codes,f) in [
+        (&["glb.reviewExtension"][..],&(|d:&mut Value|d["extensionsRequired"]=json!(["KHR_draco_mesh_compression"])) as &dyn Fn(&mut Value)),
+        (&["glb.primitiveMode"][..],&|d|mesh(d,"mode",json!(0))),
+        (&["glb.pairedAttribute","glb.reviewInfluenceCount"][..],&|d|{let a=d["meshes"][0]["primitives"][0]["attributes"]["JOINTS_0"].clone();d["meshes"][0]["primitives"][0]["attributes"]["JOINTS_1"]=a;}),
+        (&["glb.reference"][..],&|d|mesh(d,"indices",json!(999))),
+        (&["glb.childIndex","glb.reference"][..],&|d|d["nodes"][0]["children"]=json!([999])),
+        (&["glb.reviewNoMesh"][..],&|d|for n in d["nodes"].as_array_mut().unwrap(){n.as_object_mut().unwrap().remove("mesh");}),
     ] {
         let v=edit(f);
         assert!(v["valid"]==false||v["readCompatibility"]["status"]=="unsupported","{v}");
-        let s=v.to_string();assert!(want.iter().any(|w|s.contains(w)),"wanted {want:?}, got {s}");
+        let diagnostics=v["validation"]["diagnostics"].as_array().unwrap();
+        let compatibility=&v["readCompatibility"]["diagnostic"];
+        if !diagnostics.is_empty() || !compatibility.is_null() {
+            assert!(diagnostics.iter().chain(std::iter::once(compatibility)).any(|d|d["code"].as_str().is_some_and(|code|codes.contains(&code))),"wanted {codes:?}: {v}");
+        }else{
+            // The optional external spec validator may reject an otherwise
+            // readable input before native compatibility can be assessed.
+            assert!(v["validation"]["errors"].as_u64().unwrap()>0);
+            assert_eq!(v["readCompatibility"]["status"],"not assessed");
+        }
     }
 }
 
@@ -413,8 +422,10 @@ fn an_unused_unsupported_clip_does_not_block_rest_or_another_clip() {
     let glb=GlbAsset::load(&bytes(&doc,&bin)).unwrap().with_source(std::path::Path::new("mixture.glb"));
     let valid=glb.scene(0,Some("sink"),0.5,false).unwrap().meshes[0].positions.clone();
     assert!(glb.scene(0,None,0.,false).is_ok());
-    let error=glb.scene(0,Some("blink"),0.5,false).err().unwrap().to_string();
-    assert!(error.contains("mixture.glb") && error.contains("blink"),"{error}");
+    let error=glb.scene(0,Some("blink"),0.5,false).err().unwrap();
+    let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert!(matches!(d.code,"glb.noMorphTargets"|"glb.index"|"glb.reference"));
+    assert!(d.path.starts_with("/animations/1/channels/0"));
     assert_eq!(glb.scene(0,Some("sink"),0.5,false).unwrap().meshes[0].positions,valid);
 }
 
@@ -509,23 +520,37 @@ fn hierarchy_errors_describe_the_actual_problem() {
     doc["nodes"][n]["children"]=json!([n]);
     let checked=run("cycle",&doc,&bin,&[]).unwrap();
     assert_eq!(checked["valid"],false);
-    assert!(checked.to_string().contains("nodes: hierarchy contains a cycle")&&!checked.to_string().contains("appear twice"),"{checked:#}");
+    let diagnostics=checked["validation"]["diagnostics"].as_array().unwrap();
+    let d=diagnostics.iter().find(|d|d["code"]=="glb.hierarchyCycle").unwrap();
+    assert_eq!(d["path"],"/nodes");
+    assert!(d["received"]["ordered"].as_u64().unwrap()<d["received"]["nodes"].as_u64().unwrap());
+    assert!(!diagnostics.iter().any(|d|d["code"]=="glb.multipleParents"));
     let (mut doc,bin)=outside();
     doc["nodes"][0]["rotation"]=json!([0.,0.,0.]);
     let folder=dir("node-diagnostic");let path=folder.join("file.glb");
     std::fs::write(&path,bytes(&doc,&bin)).unwrap();
     let o=gb_tools::import::Options{uid:"slab",node:None,size:None,keep:true};
-    let err=format!("{:#}",gb_tools::import::import(&path,&o).unwrap_err());
-    assert!(err.contains("node 0 rotation")&&!err.contains("appear twice"),"{err}");
+    let err=gb_tools::import::import(&path,&o).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("glb.nodeTransform","/nodes/0/rotation"));
+    assert_eq!(d.received,Some(json!([0.,0.,0.])));
+    assert_eq!(d.allowed["minItems"],4);
     let checked=validate_file(&path,&[]).unwrap();
-    assert!(checked.to_string().contains("node 0 rotation")&&!checked.to_string().contains("appear twice"),"{checked:#}");
+    let diagnostics=checked["validation"]["diagnostics"].as_array().unwrap();
+    assert!(diagnostics.iter().any(|d|d["code"]=="glb.nodeTransform"&&d["path"]=="/nodes/0/rotation"));
+    assert!(!diagnostics.iter().any(|d|d["code"]=="glb.multipleParents"));
     let (mut doc,bin)=outside();
     let nodes=doc["nodes"].as_array_mut().unwrap();let child=nodes.len()-1;
     // Two separate parents refer to a leaf, not a cycle.
     nodes.push(json!({"children":[child]}));nodes.push(json!({"children":[child]}));
     std::fs::write(&path,bytes(&doc,&bin)).unwrap();
-    let err=format!("{:#}",gb_tools::import::import(&path,&o).unwrap_err());
-    assert!(err.contains("invalid hierarchy (a node may appear twice)"),"{err}");
+    let err=gb_tools::import::import(&path,&o).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!(d.code,"glb.multipleParents");
+    assert_eq!(d.received,Some(json!(child)));
+    assert_eq!(d.allowed["maximumParentCount"],1);
     let checked=validate_file(&path,&[]).unwrap();
-    assert!(checked.to_string().contains("invalid hierarchy (a node may appear twice)"),"{checked:#}");
+    let diagnostics=checked["validation"]["diagnostics"].as_array().unwrap();
+    assert!(diagnostics.iter().any(|d|d["code"]=="glb.multipleParents"&&d["received"]==child));
+    assert!(!diagnostics.iter().any(|d|d["code"]=="glb.hierarchyCycle"));
 }

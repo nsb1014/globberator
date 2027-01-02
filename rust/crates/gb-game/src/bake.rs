@@ -44,8 +44,10 @@ pub const MAX_AO_RAYS: usize = 1024;
 pub const MAX_AO_EVALUATIONS: u128 = 256_000_000;
 
 pub fn validate_ao_rays(rays: usize) -> anyhow::Result<()> {
-    anyhow::ensure!((1..=MAX_AO_RAYS).contains(&rays),
-        "--ao-rays requested {rays} rays per vertex; limit is {MAX_AO_RAYS} (at least 1)");
+    if !(1..=MAX_AO_RAYS).contains(&rays) {
+        return Err(gb_core::diagnostic::Diagnostic::error("build.aoRaysRange","build","--ao-rays","AO ray count outside supported range",
+            Some(serde_json::json!(rays)),serde_json::json!({"type":"integer","minimum":1,"maximum":MAX_AO_RAYS,"unit":"rays per vertex"})).into());
+    }
     Ok(())
 }
 
@@ -55,8 +57,11 @@ pub fn validate_ao_work(vertices: usize, rays: usize) -> anyhow::Result<()> {
     // Widen first: the multiplication cannot overflow for usize inputs
     // (rays is bounded above even on a 64-bit host).
     let evaluations = vertices as u128 * rays as u128;
-    anyhow::ensure!(evaluations <= MAX_AO_EVALUATIONS,
-        "--ao-rays {rays} on {vertices} dense vertices requests {evaluations} ray evaluations; limit is {MAX_AO_EVALUATIONS} total");
+    if evaluations>MAX_AO_EVALUATIONS {
+        return Err(gb_core::diagnostic::Diagnostic::error("build.aoWorkBudget","build","--ao-rays","AO ray evaluation budget exceeded",
+            Some(serde_json::json!({"rays":rays,"vertices":vertices,"evaluations":if evaluations<=u64::MAX as u128{serde_json::json!(evaluations as u64)}else{serde_json::json!(evaluations.to_string())}})),
+            serde_json::json!({"evaluations":{"maximum":MAX_AO_EVALUATIONS as u64}})).into());
+    }
     Ok(())
 }
 

@@ -61,7 +61,7 @@ fn named_at(asset: &Asset, recipe: &Recipe, name: &str, option:&str) -> Result<V
     if out.is_empty() { out = asset.named(name); }
     if out.is_empty() {
         return Err(gb_core::diagnostic::Diagnostic::error("swing.unknownSelection",name,option,
-            format!("nothing is called {name:?}; accepted selectors are a limb, chained part or bone; available bone names: {}",asset.bones.iter().map(|b|b.name.as_str()).collect::<Vec<_>>().join(", ")),"").into());
+            format!("nothing is called {name:?}"),Some(json!(name)),json!({"type":"string","selectorKinds":["limb","chainedPart","bone"],"boneNames":asset.bones.iter().map(|b|b.name.as_str()).collect::<Vec<_>>()})).into());
     }
     Ok(out)
 }
@@ -108,11 +108,11 @@ fn keys(times: &[f64], turns: &[V3], round: bool, near: f64, write: &dyn Fn(f64)
 pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let began = std::time::Instant::now();
     if a.fluid.is_some() {
-        ensure!(a.held.is_empty(), "--held and fluid swing (--medium) cannot be combined");
-        ensure!(a.hits.is_empty(), "fluid swing does not combine external fluid loads with --hits");
+        ensure!(a.held.is_empty(), Diagnostic::error("swing.heldFluid","motion swing","--held","--held and fluid swing (--medium) cannot be combined",Some(json!(a.held)),json!({"maxItems":0,"when":{"--medium":true}})));
+        ensure!(a.hits.is_empty(), Diagnostic::error("swing.hitsFluid","motion swing","--hits","fluid swing does not combine external fluid loads with --hits",Some(json!(a.hits)),json!({"maxItems":0,"when":{"--medium":true}})));
     }
     if path.extension().is_some_and(|e|e=="glb") {
-        return Err(gb_core::diagnostic::Diagnostic::error("swing.inputKind","motion swing",path.display().to_string(),"motion swing requires a recipe; input is an exported GLB","").into());
+        return Err(gb_core::diagnostic::Diagnostic::error("swing.inputKind","motion swing","input","motion swing requires a recipe; input is an exported GLB",Some(json!(path.display().to_string())),json!({"fileKind":"recipe"})).into());
     }
     let source = Recipe::load(path)?;
     let mut given = source.0.clone();
@@ -145,11 +145,11 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let under = |b: usize| (0..asset.bones.len()).filter(|x| std::iter::once(*x).chain(up(*x)).find(|y| bones.contains(y)) == Some(b)).collect::<Vec<_>>();
     ensure!(bones.len() <= 2 * gb_physics::PIECES, "{parts} selects {} bones; preflight limit {} selected bones, simulation limit {} pieces", bones.len(), 2 * gb_physics::PIECES, gb_physics::PIECES);
     if let Some(b) = bones.iter().find(|b| asset.bones[**b].parent.is_none()) {
-        return Err(gb_core::diagnostic::Diagnostic::error("swing.rootBone",name(*b),"--part",format!("{} is a root bone with no parent; swing requires a parent carrier",name(*b)),"").into());
+        return Err(gb_core::diagnostic::Diagnostic::error("swing.rootBone",name(*b),"--part",format!("{} is a root bone with no parent; swing requires a parent carrier",name(*b)),Some(json!(name(*b))),json!({"type":"string","hasParent":true})).into());
     }
     let heavy: Vec<usize> = bones.iter().copied().filter(|b| under(*b).iter().any(|x| weights.bones[*x].mass != 0.0)).collect();
     // A bone with no skin weighs nothing. Skin that can't be weighed is another matter.
-    for x in bones.iter().flat_map(|b| under(*b)) { weights.known(&asset, x).map_err(|why| anyhow!("{why}; mass is required for descendants of selected swinging bones"))?; }
+    for x in bones.iter().flat_map(|b| under(*b)) { weights.known(&asset, x).map_err(|why| Diagnostic::error("swing.massRequired",name(x),"--part",why.to_string(),Some(json!(name(x))),json!({"massKnown":true})))?; }
     // A tip has no weight of its own, and nothing hangs on it.
     let at = |b: usize| heavy.iter().position(|h| *h == b);
     if let Some(b) = bones.iter().find(|b| at(**b).is_none() && heavy.iter().any(|h| up(*h).any(|u| u == **b))) { bail!("{} has no weight, but is an ancestor of selected weighted bones", name(*b)); }
@@ -158,16 +158,16 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         if let Some(u) = up(*b).find(|u| at(*u).is_some()) {
             let p=asset.bones[*b].parent.unwrap();
             if p!=u { return Err(gb_core::diagnostic::Diagnostic::error("swing.disconnectedSelection",name(p),"--part",
-                format!("{} is an intervening unselected or unweighted parent between selected swinging bones {} and {}",name(p),name(u),name(*b)),"").into()); }
+                format!("{} is an intervening unselected or unweighted parent between selected swinging bones {} and {}",name(p),name(u),name(*b)),Some(json!({"parent":name(p),"ancestor":name(u),"bone":name(*b)})),json!({"contiguousWeightedSelection":true})).into()); }
         }
     }
 
     // What is held: a limb by its last bone that weighs something.
     let mut held: Vec<usize> = vec![];
     for h in &a.held {
-        if h.contains('@') {return Err(gb_core::diagnostic::Diagnostic::error("swing.heldInterval",h,"--held","interval syntax is unsupported; this option accepts bare names for the whole clip","").into());}
+        if h.contains('@') {return Err(gb_core::diagnostic::Diagnostic::error("swing.heldInterval",h,"--held","interval syntax is unsupported; this option accepts bare names for the whole clip",Some(json!(h)),json!({"type":"string","pattern":"^[^@]+$"})).into());}
         let all: Vec<usize> = named_at(&asset, &recipe, h,"--held")?.into_iter().filter(|b| at(*b).is_some()).collect();
-        if all.is_empty() {return Err(gb_core::diagnostic::Diagnostic::error("swing.heldNoWeight",h,"--held",format!("nothing in {h} has a weight"),"").into());}
+        if all.is_empty() {return Err(gb_core::diagnostic::Diagnostic::error("swing.heldNoWeight",h,"--held",format!("nothing in {h} has a weight"),Some(json!(h)),json!({"type":"string","selectsWeightedBone":true})).into());}
         held.extend(all.iter().filter(|b| !all.iter().any(|x| asset.bones[*x].parent == Some(**b))).filter_map(|b| at(*b)));
     }
     held.sort_unstable();
@@ -288,7 +288,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let spans: Vec<(f64, f64)> = j::rows(&before.report["groundTimes"]).into_iter().filter(|s| s.len() == 2).map(|s| (s[0], s[1])).collect();
     let ground: Vec<[f64; 2]> = if !hits.as_ref().is_some_and(|h| h.ground) || before.report["grounded"] == json!(false) { vec![] } else if spans.is_empty() { vec![[0.0, d]] } else { spans.iter().map(|s| [s.0, s.1]).collect() };
     if hits.as_ref().is_some_and(|h| h.ground) {
-        ensure!(!ground.is_empty(), "--hits: {} has no grounded intervals; motion.clips.{}.ground selects no ground contact", a.clip, a.clip);
+        ensure!(!ground.is_empty(), Diagnostic::error("swing.noGround",a.clip.clone(),format!("/motion/clips/{}/ground",gb_core::diagnostic::pointer(&a.clip)),"clip has no grounded intervals",recipe.get("motion")["clips"][&a.clip].get("ground").cloned(),json!({"hasGroundContact":true})));
         ensure!(way.iter().all(|w| w.1[1].abs() < 0.002 * size(&asset) * s), "--hits: {} has vertical root travel {:.6}m; level ground proxy requires < {:.6}m", a.clip, way.iter().map(|w|w.1[1].abs()).fold(0.0,f64::max), 0.002*size(&asset)*s);
         // On a treadmill the ground slides back under it, which rubs.
         if looped && !travels { for (w, t) in way.iter_mut().zip(&times) { w.1 = [0.0, 0.0, speed * s * t]; } }
@@ -333,7 +333,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         for (b, l) in heavy.iter().zip(&links) {
             if l.on.is_none() { continue; }
             let slid = len(sub(p.t[*b], joint(*b)));
-            if slid * s > 0.002 * size(&asset) * s { bail!("{} slides along {} in {} at {:.3}s by {:.6}m; swing supports translation residual at most {:.6}m", name(*b), name(asset.bones[*b].parent.unwrap()), a.clip, t, slid*s, 0.002*size(&asset)*s); }
+            if slid * s > 0.002 * size(&asset) * s { bail!(Diagnostic::error("swing.translationResidual",name(*b),format!("/motion/clips/{}",gb_core::diagnostic::pointer(&a.clip)),"joint translation residual exceeds the rigid swing model's bound",Some(json!({"bone":name(*b),"parent":name(asset.bones[*b].parent.unwrap()),"timeS":t,"residualM":slid*s})),json!({"residualM":{"maximum":0.002*size(&asset)*s}}))); }
         }
     }
     let posed_q: Vec<Vec<Quat>> = times.iter().map(|t| pose(&asset, &posed, *t).0.q).collect();
@@ -349,7 +349,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
         let touch = hits.as_ref().map(|h| h.touch(body[heavy.len()..].to_vec(), ground.clone(), a.gap.unwrap_or(0.0), a.friction.unwrap_or(FRICTION))).unwrap_or_default();
         let drive = Drive { body: body[..heavy.len()].to_vec(), aim: aims.clone(), room: room.clone(), fps, round: looped, lap, start: begins, held: hands.clone(), touch,
             fluid: fluid_before.as_ref().map_or_else(Vec::new,|a|a.wrenches.clone()), buoyancy: buoyancy.clone() };
-        let mut swung = gb_physics::swing(&links, &drive, gb_physics::RATE).map_err(|why| anyhow!("{}: {why}", a.clip))?;
+        let mut swung = gb_physics::swing(&links, &drive, gb_physics::RATE).with_context(|| a.clip.to_string())?;
         // Reconstruct the physical solve in the same signed quaternion chart
         // used by the final bake. Report any numerical projection explicitly.
         let mut projection: f64=0.;

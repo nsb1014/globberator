@@ -172,17 +172,17 @@ pub(crate) fn validate(recipe: &Value, id: &str) -> Result<(), Diagnostic> {
     // Migration errors precede numeric validation, even for unselected clips
     // and declarations with malformed obsolete controls.
     for (name, spec) in motion["clips"].as_object().into_iter().flatten() {
-        if spec.get("supportSchedule").is_some() { return Err(crate::diagnostic::removed_support_schedule(name)); }
+        if let Some(value)=spec.get("supportSchedule") { return Err(crate::diagnostic::removed_support_schedule(name, Some(value.clone()))); }
     }
     let retired = |v: &Value, who: &str, ptr: &str, dot: &str, keys: &[&str]| -> Result<(), Diagnostic> {
         for key in keys {
             if let Some(value)=v.get(*key) {
-                let (path, dotted)=if *key=="style" {
-                    if let Some((field,_))=value.as_object().and_then(|o|o.iter().next()) {
-                        (format!("{ptr}/style/{}",pointer(field)),format!("{dot}.style.{field}"))
-                    } else { (format!("{ptr}/{key}"),format!("{dot}.{key}")) }
-                } else { (format!("{ptr}/{key}"),format!("{dot}.{key}")) };
-                return Err(crate::diagnostic::removed_gait_control(who,&path,&dotted));
+                let (path, dotted, received)=if *key=="style" {
+                    if let Some((field,leaf))=value.as_object().and_then(|o|o.iter().next()) {
+                        (format!("{ptr}/style/{}",pointer(field)),format!("{dot}.style.{field}"),leaf)
+                    } else { (format!("{ptr}/{key}"),format!("{dot}.{key}"),value) }
+                } else { (format!("{ptr}/{key}"),format!("{dot}.{key}"),value) };
+                return Err(crate::diagnostic::removed_gait_control(who,&path,&dotted,Some(received.clone())));
             }
         }
         Ok(())

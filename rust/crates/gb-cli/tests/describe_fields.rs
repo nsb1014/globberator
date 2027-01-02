@@ -29,12 +29,17 @@ fn describe_field_is_exact_short_and_discoverable() {
     assert!(literal.status.success(),"{}",String::from_utf8_lossy(&literal.stderr));
     let unknown=run(&["describe","--field","motion.clips.ops.hold.gpa"]);
     assert!(!unknown.status.success());
-    assert!(String::from_utf8_lossy(&unknown.stderr).contains(leaf));
+    let err:Value=serde_json::from_slice(&unknown.stderr).unwrap();
+    assert_eq!(err["diagnostic"]["code"],"field.unknown");
+    assert_eq!(err["diagnostic"]["received"],"motion.clips.ops.hold.gpa");
+    assert!(err["diagnostic"]["allowed"]["suggestions"].as_array().unwrap().contains(&json!(leaf)));
     let ambiguous=run(&["describe","--field","motion.clips.ops.at"]);
     assert!(!ambiguous.status.success());
-    let error=String::from_utf8_lossy(&ambiguous.stderr);
+    let error:Value=serde_json::from_slice(&ambiguous.stderr).unwrap();
+    assert_eq!(error["diagnostic"]["received"],"motion.clips.ops.at");
+    assert!(["field.ambiguous","field.missingKind"].contains(&error["diagnostic"]["code"].as_str().unwrap()));
     for p in ["motion.clips.ops.hold.at","motion.clips.ops.plant.at","motion.clips.ops.release.at"] {
-        assert!(error.contains(p),"{error}");
+        assert!(error["diagnostic"]["allowed"]["enum"].as_array().unwrap().contains(&json!(p)),"{error}");
     }
     for (written, canonical) in [
         ("format", "format"),
@@ -75,7 +80,9 @@ fn describe_field_is_exact_short_and_discoverable() {
     ] {
         let o=run(&args);
         assert!(!o.status.success(),"{args:?}");
-        assert!(String::from_utf8_lossy(&o.stderr).contains("--field PATH on its own"));
+        let error:Value=serde_json::from_slice(&o.stderr).unwrap();
+        assert_eq!(error["diagnostic"]["code"],"field.exclusive");
+        assert_eq!(error["diagnostic"]["path"],"--field");
     }
     let help=run(&["help","describe"]);
     assert!(help.status.success() && String::from_utf8_lossy(&help.stdout).contains("--field PATH"));

@@ -14,7 +14,6 @@ const PIECES: f64 = 100_000.;
 
 /// A path at one key, as drawn and as a fine line.
 struct Drawn {
-    path: Vec<V3>,
     /// The whole path, or one time through it when it repeats.
     fine: Vec<V3>,
     /// How far on each repeat starts from the one before.
@@ -40,7 +39,7 @@ impl Drawn {
             }
         };
         let long = fine.windows(2).map(|w| len(sub(w[1], w[0]))).sum();
-        Drawn { path, fine, on, long }
+        Drawn { fine, on, long }
     }
 
     /// Point `i` of the line, which has no end when it repeats.
@@ -131,9 +130,6 @@ impl Along {
     }
 
     pub fn length(&self) -> f64 { self.steps[..self.steps.len() - 1].iter().map(|s| len(*s)).sum() }
-
-    /// Whether the last pose of a full window is the first one again.
-    pub fn closes(&self) -> bool { (self.cycles - self.cycles.round()).abs() < 1e-6 && self.keys[0].1.path == self.keys.last().unwrap().1.path }
 
     /// Clip times in a window of `span` from `start` that show what the chain does:
     /// evenly spread, at every key, and right through a running shape, however fast it runs.

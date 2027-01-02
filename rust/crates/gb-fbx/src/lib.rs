@@ -15,6 +15,7 @@ mod textures;
 pub use textures::TextureLimits;
 
 use anyhow::{ensure, Context, Result};
+use gb_core::diagnostic::Diagnostic;
 use glb_out::GlbBuilder;
 use report::{axis_name, collect_node_metadata, collect_scene_unsupported, elem_name, push_unsupported};
 use serde_json::{json, Map, Value};
@@ -151,14 +152,18 @@ fn unsupported_material_texture(out: &mut Vec<Value>, material: &str, slot: &str
     }));
 }
 
+fn limit_error(field: &str, received: Value, maximum: Value) -> Diagnostic {
+    Diagnostic::error("fbx.resourceLimit",field,format!("/limits/{field}"),
+        format!("FBX exceeds {field}"),Some(received),json!({"maximum":maximum}))
+}
+fn check_limit(field: &str, received: usize, maximum: usize) -> Result<()> {
+    if received>maximum {return Err(limit_error(field,json!(received),json!(maximum)).into());}
+    Ok(())
+}
+
 fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Result<FbxReadResult> {
     ensure!(!bytes.is_empty(), "FBX input is empty");
-    ensure!(
-        bytes.len() <= limits.max_file_bytes,
-        "FBX input is {} bytes, exceeding max_file_bytes limit of {}",
-        bytes.len(),
-        limits.max_file_bytes
-    );
+    check_limit("max_file_bytes",bytes.len(),limits.max_file_bytes)?;
     validate_limits(limits)?;
 
     let mut opts = ufbx::LoadOpts::default();
@@ -1513,10 +1518,13 @@ fn validate_limits(limits: &Limits) -> Result<()> {
         ("max_morph_targets", limits.max_morph_targets),
         ("max_textures", limits.max_textures),
     ] {
-        ensure!(value > 0, "{name} must be positive");
+        if value==0 {return Err(Diagnostic::error("fbx.invalidLimit",name,format!("/limits/{name}"),"Limit must be positive",Some(json!(value)),json!({"exclusiveMinimum":0})).into());}
     }
-    ensure!((28..=gb_core::asset_io::GLB_BYTES as usize).contains(&limits.max_output_bytes),
-        "max_output_bytes must be between 28 and {} (the GLB reader limit)", gb_core::asset_io::GLB_BYTES);
+    if !(28..=gb_core::asset_io::GLB_BYTES as usize).contains(&limits.max_output_bytes) {
+        return Err(Diagnostic::error("fbx.invalidLimit","max_output_bytes","/limits/max_output_bytes",
+            "FBX output byte limit is outside GLB range",Some(json!(limits.max_output_bytes)),
+            json!({"minimum":28,"maximum":gb_core::asset_io::GLB_BYTES})).into());
+    }
     ensure!(limits.max_clip_seconds.is_finite() && limits.max_clip_seconds > 0.,
         "max_clip_seconds must be finite and positive");
     ensure!(limits.max_sample_rate_hz.is_finite() && limits.max_sample_rate_hz > 0.,
@@ -1538,35 +1546,13 @@ fn enforce_limits(scene: &ufbx::Scene, limits: &Limits) -> Result<()> {
     for mesh in &scene.meshes {
         bounded_add(&mut total_verts, mesh.num_vertices, "source mesh vertices")?;
     }
-    ensure!(
-        total_verts <= limits.max_vertices,
-        "FBX has {total_verts} vertices, exceeding max_vertices limit of {}",
-        limits.max_vertices
-    );
+    check_limit("max_vertices",total_verts,limits.max_vertices)?;
     let bones = count_bones(scene);
-    ensure!(
-        bones <= limits.max_bones,
-        "FBX has {bones} bones, exceeding max_bones limit of {}",
-        limits.max_bones
-    );
+    check_limit("max_bones",bones,limits.max_bones)?;
     let max_depth = scene.nodes.iter().map(|n| n.node_depth).max().unwrap_or(0);
-    ensure!(
-        max_depth <= limits.max_node_depth,
-        "FBX node depth {max_depth} exceeds max_node_depth limit of {}",
-        limits.max_node_depth
-    );
-    ensure!(
-        scene.blend_channels.len() <= limits.max_morph_targets,
-        "FBX has {} blend shape channels, exceeding max_morph_targets limit of {}",
-        scene.blend_channels.len(),
-        limits.max_morph_targets
-    );
-    ensure!(
-        scene.textures.len() <= limits.max_textures,
-        "FBX has {} textures, exceeding max_textures limit of {}",
-        scene.textures.len(),
-        limits.max_textures
-    );
+    check_limit("max_node_depth",max_depth as usize,limits.max_node_depth as usize)?;
+    check_limit("max_morph_targets",scene.blend_channels.len(),limits.max_morph_targets)?;
+    check_limit("max_textures",scene.textures.len(),limits.max_textures)?;
 
     // Account the actual conversion traversal, not just unique FBX meshes.
     // Every node instance can emit another mesh. Count before identical-corner
@@ -1610,9 +1596,7 @@ fn enforce_limits(scene: &ufbx::Scene, limits: &Limits) -> Result<()> {
             }
         }
         bounded_add(&mut expanded, corners, "expanded triangle corners")?;
-        ensure!(expanded <= limits.max_expanded_vertices && expanded <= u32::MAX as usize,
-            "FBX has {expanded} expanded triangle corners, exceeding max_expanded_vertices limit of {} or glTF u32",
-            limits.max_expanded_vertices);
+        check_limit("max_expanded_vertices",expanded,limits.max_expanded_vertices.min(u32::MAX as usize))?;
 
         let mut targets = 0usize;
         let mut offsets = 0usize;
@@ -1627,9 +1611,7 @@ fn enforce_limits(scene: &ufbx::Scene, limits: &Limits) -> Result<()> {
         if corners > 0 { bounded_add(&mut morph_channels, targets, "instantiated morph channels")?; }
         let dense = bounded_mul(corners, targets, "expanded morph vertices")?;
         bounded_add(&mut morph_vertices, dense, "expanded morph vertices")?;
-        ensure!(morph_vertices <= limits.max_morph_vertices,
-            "FBX has {morph_vertices} expanded morph vertices, exceeding max_morph_vertices limit of {}",
-            limits.max_morph_vertices);
+        check_limit("max_morph_vertices",morph_vertices,limits.max_morph_vertices)?;
 
         let mut bytes_per_corner = 24 + 4; // position, normal, u32 index
         if mesh.vertex_uv.exists { bytes_per_corner += 8; }
@@ -1659,8 +1641,7 @@ fn enforce_limits(scene: &ufbx::Scene, limits: &Limits) -> Result<()> {
     }
 
     let hz = native_sample_rate(scene)?;
-    ensure!(hz <= limits.max_sample_rate_hz,
-        "FBX native sample rate {hz} Hz exceeds max_sample_rate_hz limit of {}", limits.max_sample_rate_hz);
+    if hz>limits.max_sample_rate_hz {return Err(limit_error("max_sample_rate_hz",json!(hz),json!(limits.max_sample_rate_hz)).into());}
     let lanes = nodes.checked_add(morph_channels).context("FBX animation channels overflow")?.max(1);
     let frame_bytes = bounded_mul(nodes, 80, "sampled TRS bytes")?
         .checked_add(bounded_mul(morph_channels, 8, "sampled weight bytes")?)
@@ -1677,19 +1658,15 @@ fn enforce_limits(scene: &ufbx::Scene, limits: &Limits) -> Result<()> {
             stack.time_begin,
             stack.time_end
         );
-        ensure!(
-            dur <= limits.max_clip_seconds,
-            "FBX clip {:?} is {:.2}s long, exceeding max_clip_seconds limit of {:.2}s",
-            elem_name(&stack.element, "clip"),
-            dur,
-            limits.max_clip_seconds
-        );
+        if dur>limits.max_clip_seconds {
+            return Err(Diagnostic::error("fbx.resourceLimit",elem_name(&stack.element,"clip"),"/limits/max_clip_seconds","FBX clip duration exceeds the supported limit",
+                Some(json!(dur)),json!({"maximum":limits.max_clip_seconds,"unit":"seconds"})).into());
+        }
         // The same native frame lattice as the actual exporter, including
         // one sample for a still clip.
         let frames = native_frame_count(stack.time_begin, stack.time_end, hz)?;
         bounded_add(&mut samples, bounded_mul(frames, lanes, "animation samples")?, "animation samples")?;
-        ensure!(samples <= limits.max_animation_samples,
-            "FBX has {samples} animation samples, exceeding max_animation_samples limit of {}", limits.max_animation_samples);
+        check_limit("max_animation_samples",samples,limits.max_animation_samples)?;
         // Animation metadata accumulates; the sampled TRS/weight arrays are
         // per clip and only their peak remains relevant.
         bounded_add(&mut conversion_bytes, bounded_mul(lanes, 3072, "animation channel metadata")?, "conversion bytes")?;

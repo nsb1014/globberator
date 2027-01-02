@@ -29,7 +29,8 @@ pub enum Limit {
     Swing { axis: V3, cone: f64, twist: [f64; 2] },
 }
 
-pub fn angle_wrap(a: f64) -> f64 { let mut a = a % (2.0 * PI); if a > PI { a -= 2.0 * PI; } if a <= -PI { a += 2.0 * PI; } a }
+pub fn angle_wrap(a: f64) -> f64 { let mut a = a % (2.0 * PI); if a > PI { a -= 2.0 * PI; }
+    if a <= -PI { a += 2.0 * PI; } a }
 
 /// Choose the signed equivalent nearest the permitted interval, then the
 /// prior chart (if supplied). A physical half-turn is not automatically the

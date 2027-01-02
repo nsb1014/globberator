@@ -41,7 +41,7 @@ pub fn check_name(id: &str) -> Result<()> {
             && id
                 .chars()
                 .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)),
-        "use a name with letters, digits, hyphens, underscores or internal dots"
+        gb_core::diagnostic::Diagnostic::error("project.invalidName",id,"--id","invalid project reference name",Some(json!(id)),json!({"type":"string","pattern":"^[A-Za-z0-9_-][A-Za-z0-9_.-]*$"}))
     );
     Ok(())
 }
@@ -62,7 +62,7 @@ pub fn selected(root: &Path, requested: Option<&str>) -> Result<Option<PathBuf>>
     let dir = root.join("references").join(&id);
     ensure!(
         gb_core::file_access::is_file(dir.join("standard.json")) && gb_core::file_access::is_file(dir.join("asset.glb")),
-        "unknown or incomplete project reference {id}"
+        gb_core::diagnostic::Diagnostic::error("project.unknownReference",&id,"--id","unknown or incomplete project reference",Some(json!(id)),json!({"required":["standard.json","asset.glb"]}))
     );
     Ok(Some(dir))
 }
@@ -93,11 +93,11 @@ pub fn select(root: &Path, id: &str) -> Result<Value> {
 /// Make a standard of a delivery, whose files must still be the ones that were saved.
 pub fn promote(root: &Path, delivery: &Path, id: &str) -> Result<Value> {
     check_name(id)?;
-    ensure!(id != "none", "none is reserved to disable comparisons");
+    ensure!(id != "none", gb_core::diagnostic::Diagnostic::error("project.reservedName",id,"--id","reserved name",Some(json!(id)),json!({"not":{"const":"none"}})));
     let mut made = read(&delivery.join(crate::keep::DELIVERY)).context("--dir is the folder that kept RECIPE --deliver wrote")?;
-    ensure!(made["format"] == crate::keep::DELIVERY_FORMAT, "{} is not a delivery", delivery.join(crate::keep::DELIVERY).display());
-    ensure!(made["artifactReady"] == true && made["decision"]["is"]!="rejected", "the delivery has no ready immutable artifact; deliver the saved version again");
-    for kind in ["recipe", "glb", "report", "sidecar", "sheet"] { ensure!(made["files"][kind].is_object(), "the delivery has no {kind}; deliver the version again"); }
+    ensure!(made["format"] == crate::keep::DELIVERY_FORMAT, gb_core::diagnostic::Diagnostic::error("project.deliveryFormat",id,"/format","not a delivery",made.get("format").cloned(),json!({"const":crate::keep::DELIVERY_FORMAT})));
+    ensure!(made["artifactReady"] == true && made["decision"]["is"]!="rejected", gb_core::diagnostic::Diagnostic::error("project.deliveryNotReady",id,"/artifactReady","delivery has no ready immutable artifact",Some(json!({"artifactReady":made["artifactReady"],"decision":made["decision"]})),json!({"artifactReady":true,"decision":{"not":{"const":"rejected"}}})));
+    for kind in ["recipe", "glb", "report", "sidecar", "sheet"] { ensure!(made["files"][kind].is_object(), gb_core::diagnostic::Diagnostic::error("project.deliveryFile",id,format!("/files/{kind}"),"delivery file entry missing or invalid",made["files"].get(kind).cloned(),json!({"type":"object"}))); }
     let mut files = vec![];
     let mut video = None;
     for (kind, f) in made["files"].as_object().context("the delivery lists no files")? {
@@ -110,7 +110,7 @@ pub fn promote(root: &Path, delivery: &Path, id: &str) -> Result<Value> {
         }
         let limit = if kind == "glb" { gb_core::asset_io::GLB_BYTES } else { gb_core::asset_io::DATA_BYTES };
         let bytes = gb_core::asset_io::read(&delivery.join(name),limit).with_context(|| delivery.join(name).display().to_string())?;
-        ensure!(f["sha256"] == format!("{:x}", Sha256::digest(&bytes)).as_str(), "{} was changed after it was delivered", delivery.join(name).display());
+        ensure!(f["sha256"] == format!("{:x}", Sha256::digest(&bytes)).as_str(), gb_core::diagnostic::Diagnostic::error("project.deliveryChanged",id,format!("/files/{}/sha256",gb_core::diagnostic::pointer(kind)),"delivery file changed",Some(json!(format!("{:x}",Sha256::digest(&bytes)))),json!({"const":f["sha256"]})));
         let to = match kind.as_str() { "glb" => "asset.glb".into(), "report" => "report.json".into(), "sidecar" => "asset.json".into(), _ => name.to_string_lossy().into_owned() };
         files.push((to, bytes));
     }
@@ -140,7 +140,7 @@ pub fn promote(root: &Path, delivery: &Path, id: &str) -> Result<Value> {
                 digest.update(&buf[..n]);
                 file.write_all(&buf[..n])?;
             }
-            ensure!(expected == format!("{:x}", digest.finalize()), "{} was changed after it was delivered",from.display());
+            let actual=format!("{:x}",digest.finalize()); ensure!(expected == actual, gb_core::diagnostic::Diagnostic::error("project.deliveryChanged",id,"/files/video/sha256","delivery video changed",Some(json!(actual)),json!({"const":expected})));
             drop(file);
             pending.finish()?;
         }
@@ -158,7 +158,7 @@ pub fn promote(root: &Path, delivery: &Path, id: &str) -> Result<Value> {
 pub fn compare(dir: &Path, sha256: &str, src: &Source, out: &Path, clips: &[String]) -> Result<Value> {
     let glb = dir.join("asset.glb");
     let bytes = gb_core::file_access::read(&glb).with_context(|| glb.display().to_string())?;
-    ensure!(sha256 == format!("{:x}", Sha256::digest(&bytes)), "{} was changed after it was chosen", glb.display());
+    ensure!(sha256 == format!("{:x}", Sha256::digest(&bytes)), gb_core::diagnostic::Diagnostic::error("project.standardChanged","standard","/sha256","project standard changed",Some(json!(format!("{:x}",Sha256::digest(&bytes)))),json!({"const":sha256})));
     let reference = Source::from_bytes(&bytes, 0)?;
     let args = RenderArgs {
         width: 480,

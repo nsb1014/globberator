@@ -6,7 +6,7 @@
 //! Each segment is one shape on its own bone, like the round cone it replaces.
 use gb_clay::Prim;
 use gb_core::{json, math::*};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::sync::Arc;
 
 use gb_core::field_fact::{keys as fact_keys, FieldFact, FieldGroup};
@@ -22,7 +22,7 @@ pub fn field_groups() -> Vec<FieldGroup> { vec![FieldGroup::new("limbs.sections"
 const STEPS: usize = 48;
 
 /// What is wrong, where, and what to do about it.
-pub struct Wrong { pub at: String, pub what: String, pub fix: String }
+pub struct Wrong { pub at: String, pub what: String, pub received: Option<Value>, pub allowed: Value }
 
 /// How far the flesh reaches at one point along the limb: front, back, out, in.
 struct Knot { at: f64, reach: [f64; 4] }
@@ -31,22 +31,21 @@ struct Knot { at: f64, reach: [f64; 4] }
 fn read(limb: &Value) -> Result<Vec<Knot>, Wrong> {
     let radii = json::nums(limb.get("radii").unwrap_or(&Value::Null));
     let last = radii.len().saturating_sub(1) as f64;
-    let bad = |at: String, what: String, fix: &str| Wrong { at: format!("sections{at}"), what, fix: fix.into() };
-    let example = "sections accepts a nonempty array of objects with at and optional front, back, out and in extents";
-    let Some(rows) = limb["sections"].as_array().filter(|a| !a.is_empty()) else { return Err(bad(String::new(), "sections is a list of points along the limb".into(), example)) };
-    if limb.get("shapes").is_some_and(Value::is_array) { return Err(bad(String::new(), "a limb has sections or shapes, and not both".into(), "Sections follow the joints; sections and shapes are mutually exclusive")); }
+    let bad = |at: String, what: String, received: Option<Value>, allowed: Value| Wrong { at: format!("sections{at}"), what, received, allowed };
+    let Some(rows) = limb["sections"].as_array().filter(|a| !a.is_empty()) else { return Err(bad(String::new(), "sections is a list of points along the limb".into(), limb.get("sections").cloned(),json!({"type":"array","minItems":1,"items":{"type":"object"}}))) };
+    if limb.get("shapes").is_some_and(Value::is_array) { return Err(bad(String::new(), "a limb has sections or shapes, and not both".into(), limb.get("sections").cloned(),json!({"not":{}}))); }
     let tube = |at: f64| { let at = at.clamp(0.0, last); let i = (at as usize).min(radii.len().saturating_sub(2)); lerp(radii[i], radii[(i + 1).min(radii.len() - 1)], at - i as f64) };
     let mut out: Vec<Knot> = vec![];
     for (k, row) in rows.iter().enumerate() {
-        let Some(o) = row.as_object() else { return Err(bad(format!("/{k}"), "a section is an object".into(), example)) };
-        if let Some(key) = o.keys().find(|k| !KEYS.contains(&k.as_str())) { return Err(bad(format!("/{k}/{key}"), format!("a section has no field {key:?}"), &format!("Use {}", KEYS.join(", ")))); }
+        let Some(o) = row.as_object() else { return Err(bad(format!("/{k}"), "a section is an object".into(), Some(row.clone()),json!({"type":"object"}))) };
+        if let Some(key) = o.keys().find(|k| !KEYS.contains(&k.as_str())) { return Err(bad(format!("/{k}/{}",gb_core::diagnostic::pointer(key)), format!("a section has no field {key:?}"), Some(json!(key)),json!({"enum":KEYS}))); }
         let Some(at) = o.get("at").and_then(Value::as_f64).filter(|t| (-1.0..=last).contains(t)) else {
-            return Err(bad(format!("/{k}/at"), format!("at is a place along the limb from -1 to {last}"), "0 is the first joint, 1 the next one, 0.5 half way between. Below 0 is above the first joint, inside the body")) };
-        if out.last().is_some_and(|p| at <= p.at + 1e-6) { return Err(bad(format!("/{k}/at"), "each section is further along than the one before".into(), "Section at values must increase by more than 0.000001")); }
+            return Err(bad(format!("/{k}/at"), format!("at is a place along the limb from -1 to {last}"), o.get("at").cloned(),json!({"type":"number","minimum":-1,"maximum":last}))) };
+        if out.last().is_some_and(|p| at <= p.at + 1e-6) { return Err(bad(format!("/{k}/at"), "each section is further along than the one before".into(), o.get("at").cloned(),json!({"type":"number","exclusiveMinimum":out.last().unwrap().at+1e-6,"maximum":last}))); }
         let mut reach = [tube(at); 4];
         for (r, key) in reach.iter_mut().zip(&KEYS[1..]) {
             let Some(v) = o.get(*key) else { continue };
-            *r = match v.as_f64() { Some(x) if x > 0.0 => x, _ => return Err(bad(format!("/{k}/{key}"), format!("{key} is a distance above 0, and not {v}"), "Give it in recipe units from the bone, or leave it out to keep the limb's radius")) };
+            *r = match v.as_f64() { Some(x) if x > 0.0 => x, _ => return Err(bad(format!("/{k}/{key}"), format!("{key} is a distance above 0, and not {v}"), Some(v.clone()),json!({"type":"number","exclusiveMinimum":0}))) };
         }
         out.push(Knot { at, reach });
     }
@@ -102,7 +101,7 @@ fn frames(along: &[V3], front: Option<V3>) -> Vec<[V3; 2]> {
 /// Which way the limb says its front is, in its own frame.
 fn front(limb: &Value) -> Result<Option<V3>, Wrong> {
     let first = limb["segments"].get(0).and_then(json::v3).map(norm);
-    let wrong = |what: &str| Err(Wrong { at: "sectionsFront".into(), what: what.into(), fix: "sectionsFront is a finite nonzero [x,y,z] direction in the limb frame; the cross product of its normalized direction and the first segment must exceed length 0.1".into() });
+    let wrong = |what: &str| Err(Wrong { at: "sectionsFront".into(), what: what.into(), received: limb.get("sectionsFront").cloned(), allowed:json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"minLengthVector":1e-9,"crossLengthExclusiveMinimum":0.1}) });
     match (limb.get("sectionsFront").filter(|v| !v.is_null()), first) {
         (None, Some(u)) if u[1] > 0.985 => wrong("the first bone points straight up, so it isn't clear which side is the front"),
         (None, _) => Ok(None),

@@ -81,18 +81,34 @@ fn adding_a_scene_during_path_comparison_draws_new_only_and_next_save_compares()
 
 #[test]
 fn wrong_names_are_told() {
-    let say = |names: &[&str]| format!("{:#}", Bench::default().draw(None, &recipe(30.0), &args(names), false).err().unwrap());
-    let e = say(&["tusk"]);
-    assert!(e.contains("tusk") && e.contains("pole_L"), "{e}");
-    assert!(say(&["pole", "root", "pelvis", "r0", "chest", "r1", "r2"]).contains("--paths"));
+    let say = |names:&[&str]| Bench::default().draw(None,&recipe(30.0),&args(names),false).err().unwrap();
+    let e=say(&["tusk"]);
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("paths.name","--paths"));
+    assert_eq!(d.received,Some(json!("tusk")));
+    assert!(d.allowed["bones"].as_array().unwrap().contains(&json!("pole_L")));
+    let e=say(&["pole","root","pelvis","r0","chest","r1","r2"]);
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("paths.count","--paths"));
+    assert!(d.received.as_ref().unwrap()["count"].as_u64().unwrap()>6);
+    assert_eq!(d.allowed["count"]["maximum"],6);
     // A name that only begins like an earlier one is still a mistake; a repeated one is not.
-    let e = say(&["pole", "pole_typo"]);
-    assert!(e.contains("pole_typo"), "{e}");
-    let twice = Bench::default().draw(None, &recipe(30.0), &args(&["pole", "pole_L"]), false).unwrap();
-    assert_eq!(twice.report["paths"].as_object().unwrap().len(), 2);
-    assert!(say(&["pole:left"]).contains(":side"));
-    let e = dispatch(&["try", "x.json", "--paths", "pole"].map(String::from)).unwrap_err().to_string();
-    assert!(e.contains("--clip"), "{e}");
+    let e=say(&["pole","pole_typo"]);
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!(d.code,"paths.name");
+    assert_eq!(d.received,Some(json!("pole_typo")));
+    let twice=Bench::default().draw(None,&recipe(30.0),&args(&["pole","pole_L"]),false).unwrap();
+    assert_eq!(twice.report["paths"].as_object().unwrap().len(),2);
+    let e=say(&["pole:left"]);
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("paths.marker","--paths"));
+    assert_eq!(d.received,Some(json!("left")));
+    assert_eq!(d.allowed["enum"],json!(["side","top","front"]));
+    let e=dispatch(&["try","x.json","--paths","pole"].map(String::from)).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("try.pathSelection","--paths"));
+    assert_eq!(d.received.as_ref().unwrap()["paths"],json!(["pole"]));
+    assert_eq!(d.allowed["required"],json!(["--clip"]));
 }
 
 #[test]
@@ -142,8 +158,11 @@ fn a_marker_shows_a_turn_that_the_far_end_does_not() {
     let held = go(&["pole_L", "pole_L:side", "pole_L:front"], Some(&parent(&r)));
     let still = length(&held, "pole_L");
     for m in ["pole_L:side", "pole_L:front"] { assert!(length(&held, m) > 5.0 * still && length(&held, m) > 0.05, "{held}"); }
-    let e = format!("{:#}", Bench::default().draw(None, &r, &TryArgs { hold_still: Some("neck9".into()), ..args(&["pole"]) }, false).err().unwrap());
-    assert!(e.contains("neck9"), "{e}");
+    let e=Bench::default().draw(None,&r,&TryArgs{hold_still:Some("neck9".into()),..args(&["pole"])},false).err().unwrap();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("paths.holdBone","--hold-still"));
+    assert_eq!(d.received,Some(json!("neck9")));
+    assert!(!d.allowed["enum"].as_array().unwrap().contains(&json!("neck9")));
 }
 
 #[test]

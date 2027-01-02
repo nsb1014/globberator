@@ -75,8 +75,11 @@ fn an_open_model_is_kept_and_refused_as_clay() {
     assert!(report.get("next").is_none());
     build(shape.clone());
     shape["params"]["shapes"][0].as_object_mut().unwrap().remove("keep");
-    let e = build_asset(&recipe(shape), &BuildOptions { anim: false, dense: true, ..Default::default() }).err().unwrap().to_string();
-    assert!(e.contains("not closed"), "{e}");
+    let e = build_asset(&recipe(shape), &BuildOptions { anim: false, dense: true, ..Default::default() }).err().unwrap();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("prims.openMesh","/params/shapes/0/mesh"));
+    assert!(d.received.as_ref().unwrap().as_u64().unwrap()>0);
+    assert_eq!(d.allowed["const"],0);
 }
 
 #[test]
@@ -170,17 +173,35 @@ fn sparse_positions_are_applied_with_and_without_a_base() {
     assert!((volume(&read("sparse-bare", &pack(bare, &bin2)).unwrap().0) - 1.).abs() < 1e-6);
     // An override outside the accessor is an error, not a panic.
     doc["accessors"][0]["count"] = json!(7);
-    assert!(format!("{:#}", read("sparse-bad", &pack(doc, &bin)).unwrap_err()).contains("overrides element 7 of 7"));
+    let e=read("sparse-bad", &pack(doc,&bin)).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("glb.sparseIndex","/accessors/0/sparse/indices"));
+    assert_eq!(d.received,Some(json!(7)));
+    assert_eq!(d.allowed["exclusiveMaximum"],7);
 }
 
 #[test]
 fn data_the_loader_cannot_reach_is_refused() {
     let (doc, bin) = boxed(json!([{"mesh": 0}]));
-    let refused = |edit: &dyn Fn(&mut Value)| { let mut d = doc.clone(); edit(&mut d); format!("{:#}", read("refused", &pack(d, &bin)).unwrap_err()) };
-    assert!(refused(&|d| { d["buffers"] = json!([{"byteLength": 168}, {"byteLength": 96, "uri": "more.bin"}]); d["bufferViews"][0]["buffer"] = json!(1); }).contains("self-contained"));
-    assert!(refused(&|d| d["buffers"] = json!([{"byteLength": 168, "uri": "model.bin"}])).contains("self-contained"));
-    for x in ["KHR_draco_mesh_compression", "KHR_mesh_quantization", "VENDOR_new_geometry"] { assert!(refused(&|d| d["extensionsRequired"] = json!([x])).contains(x)); }
-    assert!(refused(&|d| d["nodes"][0]["extensions"] = json!({"EXT_mesh_gpu_instancing": {}})).contains("export real copies"));
+    let refused = |edit: &dyn Fn(&mut Value)| { let mut d = doc.clone(); edit(&mut d); read("refused",&pack(d,&bin)).unwrap_err() };
+    for (edit,idx) in [(&(|d:&mut Value| { d["buffers"] = json!([{"byteLength":168},{"byteLength":96,"uri":"more.bin"}]); d["bufferViews"][0]["buffer"]=json!(1); }) as &dyn Fn(&mut Value),1),
+        (&|d:&mut Value| d["buffers"]=json!([{"byteLength":168,"uri":"model.bin"}]),0)] {
+        let e=refused(edit);
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("glb.externalBuffer","/bufferViews/0/buffer"));
+        assert_eq!(d.received,Some(json!(idx)));
+        assert_eq!(d.allowed["embedded"],true);
+    }
+    for x in ["KHR_draco_mesh_compression","KHR_mesh_quantization","VENDOR_new_geometry"] {
+        let e=refused(&|d|d["extensionsRequired"]=json!([x]));
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("glb.importRequiredExtension","/extensionsRequired/0"));
+        assert_eq!(d.received,Some(json!(x)));
+    }
+    let e=refused(&|d|d["nodes"][0]["extensions"]=json!({"EXT_mesh_gpu_instancing":{}}));
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("glb.importInstancing","/nodes/0/extensions/EXT_mesh_gpu_instancing"));
+    assert_eq!(d.allowed["mustExist"],false);
     let mut looks = doc.clone();
     looks["extensionsRequired"] = json!(["KHR_materials_unlit"]);
     read("looks", &pack(looks, &bin)).unwrap();
@@ -248,12 +269,21 @@ fn explicit_native_alternates_import_like_legacy_mesh_roots() {
     for ids in [json!([3,3]), json!([2]), json!([999]), json!([1]), json!([3,4])] {
         let mut bad = new.json.clone();
         bad["nodes"][2]["extensions"]["MSFT_lod"]["ids"] = ids;
-        let error = do_import(&bad, &new.bin, None).unwrap_err().to_string();
-        assert!(error.contains("MSFT_lod"), "{error}");
+        let error = do_import(&bad, &new.bin, None).unwrap_err();
+        let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert!(matches!(d.code,"glb.lodDuplicate"|"glb.lodIndex"|"glb.lodAlternativeRoot"|"glb.lodAlternativeDetail"));
+        assert!(d.path.starts_with("/nodes/2/extensions/MSFT_lod/ids/"));
+        let k=d.path.rsplit('/').next().unwrap().parse::<usize>().unwrap();
+        let got=d.received.as_ref().unwrap();
+        assert_eq!(if got.is_object(){&got["node"]}else{got},&bad["nodes"][2]["extensions"]["MSFT_lod"]["ids"][k]);
     }
     let mut attached = new.json.clone();
     attached["nodes"][0]["children"].as_array_mut().unwrap().push(json!(3));
-    assert!(do_import(&attached, &new.bin, None).unwrap_err().to_string().contains("MSFT_lod"));
+    let e=do_import(&attached,&new.bin,None).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("glb.lodAlternativeRoot","/nodes/2/extensions/MSFT_lod/ids/0"));
+    assert_eq!(d.received,Some(json!(3)));
+    assert_eq!(d.allowed["meshRoot"],true);
 }
 
 #[test]
@@ -285,8 +315,10 @@ fn concave_faces_keep_their_outline() {
     for (corners, face) in [("0 0 0/1 1 0/1 0 0/0 2 0/-1 1 0", "f 1 2 3 4 5"), ("0 0 0/1 1 0/1 0 0/0 1 0", "f 1 2 3 4"), ("0 0 0/1 1 0/2 0 0/2 1 0/1 0 0/0 1 0", "f 1 2 3 4 5 6")] {
         let n = corners.split('/').count();
         let text = corners.split('/').map(|c| format!("v {c}\n")).collect::<String>() + face + "\n";
-        let e = format!("{:#}", read("bow", text.as_bytes()).unwrap_err());
-        assert!(e.contains(&format!("line {}", n + 1)) && e.contains("triangulate the model"), "{face}: {e}");
+        let e=read("bow",text.as_bytes()).unwrap_err();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("obj.crossedFace",format!("/lines/{}",n+1).as_str()));
+        assert_eq!(d.allowed["simplePolygon"],true,"{face}");
     }
 }
 
@@ -294,7 +326,7 @@ fn concave_faces_keep_their_outline() {
 fn a_damaged_file_is_an_error_and_never_a_panic() {
     let (doc, bin) = boxed(json!([{"mesh": 0}]));
     let whole = pack(doc.clone(), &bin);
-    let fails = |bytes: &[u8]| format!("{:#}", read("damaged", bytes).expect_err("a damaged file imported"));
+    let fails = |bytes: &[u8]| read("damaged", bytes).expect_err("a damaged file imported");
     // Cut anywhere: as it lies on disk, and with the length header made to agree.
     for end in (4..whole.len()).step_by(3).chain([whole.len() - 1]) {
         fails(&whole[..end]);
@@ -305,10 +337,15 @@ fn a_damaged_file_is_an_error_and_never_a_panic() {
     let mut cut = whole[..whole.len() - 8].to_vec();
     let n = cut.len() as u32;
     cut[8..12].copy_from_slice(&n.to_le_bytes());
-    assert!(fails(&cut).contains("cut short"));
+    let e=fails(&cut);
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!(d.code,"glb.byteRange");
     let mut long = whole.clone();
     long[12..16].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert!(fails(&long).contains("cut short"));
+    let e=fails(&long);
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!(d.code,"glb.byteRange");
+    assert_eq!(d.received.as_ref().unwrap()["length"],u32::MAX);
     // Descriptions that would otherwise loop over nothing.
     for (at, field, value) in [("accessors", "type", json!("VEC9")), ("bufferViews", "byteStride", json!(0))] {
         let mut d = doc.clone();

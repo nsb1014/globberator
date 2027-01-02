@@ -165,14 +165,12 @@ fn mistakes_are_named() {
         let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{code}: {err:#}"));
         assert_eq!((d.code,d.path.as_str(),d.id.as_str()),(code,path,id),"{err:#}");
         if code=="pads.tooDeep"{
-            let nums=|s:&str|s.split_whitespace().filter_map(|word|word.trim_end_matches(',').parse::<f64>().ok()).collect::<Vec<_>>();
-            assert_eq!(nums(&d.message).first().copied(),Some(0.3));
-            assert!(nums(&d.fix).last().is_some_and(|v|v.is_finite()&&*v>0.&&*v<0.3),"{d:?}");
+            assert_eq!(d.received.as_ref().and_then(Value::as_f64),Some(0.3));
+            assert!(d.allowed["maximum"].as_f64().unwrap()<0.3);
         }else if code=="pads.missesSkin"{
-            let nums:Vec<_>=d.fix.split_whitespace().filter_map(|word|word.trim_end_matches(';').parse::<usize>().ok()).collect();
-            assert!(nums.len()==2&&nums[0]<nums[1]&&nums[1]==3,"{d:?}");
+            assert_eq!(d.allowed["minimum"],3); assert!(d.received.as_ref().and_then(Value::as_u64).unwrap()<3);
         }else if code=="motion.settleUnknownPad"{
-            assert!(d.message.contains("belly"),"{d:?}");
+            assert!(d.allowed["enum"].as_array().unwrap().contains(&json!("belly")));
         }
     }
 }

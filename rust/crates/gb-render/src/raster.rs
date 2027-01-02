@@ -2,7 +2,8 @@
 //! with hemisphere + sun light, PCF sun shadows, ground shadow and grid.
 use crate::image::{lin_to_srgb_fast, srgb_to_lin, Image};
 use crate::view::Camera;
-use gb_core::math::*;
+use gb_core::{math::*,diagnostic::Diagnostic};
+use serde_json::json;
 use rayon::prelude::*;
 use std::sync::Arc;
 
@@ -40,32 +41,36 @@ impl<T: Copy> TextureMap<T> {
         let jpeg = bytes.starts_with(&[0xff, 0xd8]);
         let png = bytes.starts_with(b"\x89PNG\r\n\x1a\n");
         match mime {
-            Some("image/png") => ensure!(png, "image/png MIME does not match PNG signature"),
-            Some("image/jpeg") => ensure!(jpeg, "image/jpeg MIME does not match JPEG signature"),
-            Some(other) => anyhow::bail!("unsupported embedded image MIME {other}; use PNG or JPEG"),
-            None => ensure!(jpeg || png, "unknown embedded image signature; use PNG or JPEG"),
+            Some("image/png") if !png => return Err(Diagnostic::error("image.mimeSignature","PNG","/image/signature","Image MIME and signature differ",
+                Some(json!({"mime":"image/png","signature":bytes.get(..8)})),json!({"signature":[137,80,78,71,13,10,26,10]})).into()),
+            Some("image/jpeg") if !jpeg => return Err(Diagnostic::error("image.mimeSignature","JPEG","/image/signature","Image MIME and signature differ",
+                Some(json!({"mime":"image/jpeg","signature":bytes.get(..2)})),json!({"signature":[255,216]})).into()),
+            Some("image/png"|"image/jpeg") => (),
+            Some(other) => return Err(Diagnostic::error("image.unsupportedMime","mimeType","/image/mimeType","Unsupported image MIME",Some(json!(other)),json!({"enum":["image/png","image/jpeg"]})).into()),
+            None if !(jpeg||png) => return Err(Diagnostic::error("image.signature","image","/image/signature","Unsupported image signature",
+                Some(json!(bytes.get(..8))),json!({"formats":["PNG","JPEG"]})).into()),
+            None => (),
         }
         if !jpeg { return Self::from_png_limited(bytes,limit,convert).context("PNG decode"); }
         let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(bytes));
         // read_info stops before the first scan. The decoder's output-size
         // limit alone does not bound progressive coefficient allocations.
-        decoder.read_info().context("JPEG header")?;
+        decoder.read_info().map_err(|e| Diagnostic::error("image.jpegHeader","JPEG","/image/header",format!("Invalid JPEG header: {e}"),Some(json!({"bytes":bytes.len()})),json!({"format":"JPEG"})))?;
         let info = decoder.info().context("JPEG header has no image info")?;
         let (w, h) = (usize::from(info.width), usize::from(info.height));
-        ensure!(w > 0 && h > 0 && w <= 8192 && h <= 8192,
-            "JPEG dimensions {w}x{h} exceed the 8192-per-axis review limit");
+        if !(w>0 && h>0 && w<=8192 && h<=8192) {return Err(Diagnostic::error("image.jpegDimensions","JPEG","/image/dimensions","JPEG dimensions outside supported range",
+            Some(json!([w,h])),json!({"items":{"minimum":1,"maximum":8192}})).into());}
         let pixels = w * h;
-        ensure!(pixels<=limit,"JPEG exceeds {limit} pixel review limit");
+        if pixels>limit {return Err(Diagnostic::error("image.jpegPixelBudget","JPEG","/image/dimensions","JPEG pixel budget exceeded",Some(json!({"width":w,"height":h,"pixels":pixels})),json!({"pixels":{"maximum":limit}})).into());}
         if info.coding_process == jpeg_decoder::CodingProcess::DctProgressive {
             // Progressive scans retain i16 coefficients for every component.
             // Use a smaller pixel limit; this is not a total-memory guarantee.
-            ensure!(pixels <= 4096 * 4096,
-                "JPEG dimensions {w}x{h} exceed the progressive 4096 x 4096 pixel review limit");
+            if pixels>4096*4096 {return Err(Diagnostic::error("image.jpegProgressiveBudget","JPEG","/image/dimensions","Progressive JPEG pixel budget exceeded",Some(json!({"width":w,"height":h,"pixels":pixels})),json!({"pixels":{"maximum":4096*4096}})).into());}
         }
         use jpeg_decoder::PixelFormat;
         let stride = match info.pixel_format {
             PixelFormat::RGB24 => 3, PixelFormat::L8 => 1,
-            other => anyhow::bail!("unsupported JPEG pixel format {other:?}; use RGB or 8-bit grayscale"),
+            other => return Err(Diagnostic::error("image.jpegPixelFormat","JPEG","/image/pixelFormat","Unsupported JPEG pixel format",Some(json!(format!("{other:?}"))),json!({"enum":["RGB24","L8"]})).into()),
         };
         decoder.set_max_decoding_buffer_size(pixels * stride);
         let raw = decoder.decode().context("JPEG decode")?;
@@ -723,8 +728,14 @@ mod png_maps {
                 enc.set_depth(png::BitDepth::Eight);
                 let _writer=enc.write_header().unwrap();
             }
-            let e=TextureMap::from_png(&header[..33],|p|p[0]).err().unwrap().to_string();
-            assert_eq!(e.contains("limit is 67108864"),!limited,"{e}");
+            let e=TextureMap::from_png(&header[..33],|p|p[0]).err().unwrap();
+            let d=e.downcast_ref::<Diagnostic>();
+            assert_eq!(d.is_some_and(|d|d.code=="image.pngPixelBudget"),!limited,"{e}");
+            if !limited {
+                let d=d.unwrap();
+                assert_eq!(d.received.as_ref().unwrap()["pixels"],8192usize*height as usize);
+                assert_eq!(d.allowed["pixels"]["maximum"],67_108_864);
+            }
         }
     }
     #[test]
@@ -739,8 +750,11 @@ mod png_maps {
         // trying to consume the intentionally absent image data.
         for bytes in [&png[..],&png[..33]] {
             let refused=TextureMap::from_png_limited(bytes,5,convert);
-            let e=refused.err().expect("one pixel above budget").to_string();
-            assert!(e.contains("3x2")&&e.contains("6 pixels")&&e.contains("limit is 5")&&e.contains("reduce"),"{e}");
+            let e=refused.err().expect("one pixel above budget");
+            let d=e.downcast_ref::<Diagnostic>().unwrap();
+            assert_eq!((d.code,d.path.as_str()),("image.pngPixelBudget","/image/dimensions"));
+            assert_eq!(d.received,Some(json!({"width":3,"height":2,"pixels":6})));
+            assert_eq!(d.allowed["pixels"]["maximum"],5);
             assert_eq!(converted.get(),0);
         }
     }

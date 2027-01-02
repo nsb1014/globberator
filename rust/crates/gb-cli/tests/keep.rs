@@ -13,6 +13,7 @@ fn run(args: &[&str]) -> Result<Value, String> {
     let o = Command::new(env!("CARGO_BIN_EXE_globberator")).args(args).output().unwrap();
     if o.status.success() { Ok(serde_json::from_slice(&o.stdout).unwrap()) } else { Err(String::from_utf8_lossy(&o.stderr).into()) }
 }
+fn diagnostic(error:String)->Value {serde_json::from_str::<Value>(&error).unwrap()["diagnostic"].clone()}
 fn ok(args: &[&str]) -> Value { run(args).unwrap_or_else(|e| panic!("{args:?}: {e}")) }
 /// A trunk with one nodding clip, written with odd spacing that undo must keep.
 fn text(bend: f64) -> String {
@@ -65,7 +66,7 @@ fn frozen_versions_and_restoration_preserve_exact_bytes_and_do_not_rebuild() {
     let again=keep(&path,&[]);ready(&again);
     assert_eq!((&again["id"],&again["alreadyKept"]),(&first["id"],&json!(true)));
     assert_eq!(std::fs::metadata(&glb).unwrap().modified().unwrap(),made);
-    assert!(run(&["kept",r,"--id","0002","--deliver",d.join("rejected").to_str().unwrap(),"--no-video"]).unwrap_err().contains("rejected"));
+    assert_eq!(diagnostic(run(&["kept",r,"--id","0002","--deliver",d.join("rejected").to_str().unwrap(),"--no-video"]).unwrap_err())["code"],"keep.notReady");
 }
 
 #[test]
@@ -94,7 +95,7 @@ fn selected_clip_validation_and_removed_quality_options_do_not_approve_a_version
     assert_eq!(delivered["artifactReady"],true);assert!(delivered.get("check").is_none());
     let copy=d.join("kept/r/0001/recipe.json");
     std::fs::write(&copy,text(9.)).unwrap();
-    assert!(run(&["kept",r,"--id","0001","--restore"]).unwrap_err().contains("edited after it was kept"));
+    assert_eq!(diagnostic(run(&["kept",r,"--id","0001","--restore"]).unwrap_err())["code"],"keep.recipeChanged");
 }
 
 #[test]
@@ -196,7 +197,7 @@ fn recipes_side_by_side_keep_their_own_histories() {
     let theirs_a=keep(&a,&out);
     std::fs::write(&b,text(8.)).unwrap();let theirs=keep(&b,&out);ready(&theirs);
     assert_ne!(theirs["folder"],theirs_a["folder"]);assert!(theirs.get("alreadyKept").is_none());
-    assert!(run(&["kept",b.to_str().unwrap(),"--out",out[1],"--id","0001","--restore"]).unwrap_err().contains("no kept version 0001 of"));
+    assert_eq!(diagnostic(run(&["kept",b.to_str().unwrap(),"--out",out[1],"--id","0001","--restore"]).unwrap_err())["code"],"keep.unknownVersion");
     std::fs::write(&a,text(10.)).unwrap();
     let a_next=keep(&a,&out);assert_ne!(a_next["folder"],theirs["folder"]);
     assert_eq!(ok(&["kept",a.to_str().unwrap(),"--out",out[1]])["versions"].as_array().unwrap().len(),2);
@@ -235,11 +236,11 @@ fn what_is_delivered_is_what_was_kept_and_can_become_a_standard() {
     if let Ok(p) = probe { let long: f64 = String::from_utf8_lossy(&p.stdout).trim().parse().unwrap(); assert!((long - 1.0).abs() < 0.05, "{long}"); }
 
     // A folder in use is left alone, and an edit that nobody checked is not delivered.
-    assert!(run(&["kept", r, "--deliver", &to("out")]).unwrap_err().contains("already has something"));
+    assert_eq!(diagnostic(run(&["kept", r, "--deliver", &to("out")]).unwrap_err())["code"],"keep.destinationNotEmpty");
     std::fs::write(&path, text(20.0)).unwrap();
-    assert!(run(&["kept", r, "--deliver", &to("no")]).unwrap_err().contains("edited since"));
+    assert_eq!(diagnostic(run(&["kept", r, "--deliver", &to("no")]).unwrap_err())["code"],"keep.notKept");
     ok(&["kept", r, "--id", "0001", "--reject"]);
-    assert!(run(&["kept", r, "--id", "0001", "--deliver", &to("no")]).unwrap_err().contains("rejected"));
+    assert_eq!(diagnostic(run(&["kept", r, "--id", "0001", "--deliver", &to("no")]).unwrap_err())["code"],"keep.notReady");
     assert!(!d.join("no").exists());
 
     // Approved, it is what the next version is drawn beside, unless told otherwise.

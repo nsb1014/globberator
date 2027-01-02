@@ -61,7 +61,7 @@ pub fn validate(recipe: &Recipe) -> Result<()> {
         if !matches!(t.as_str(), Some("proximity" | "connected")) {
             return Err(Diagnostic::error("recipe.invalidField", "", "/skin/transfer".to_string(),
                 format!("skin.transfer must be \"proximity\" or \"connected\", not {t}"),
-                "connected constrains weights to connected regions").into());
+                Some(t.clone()), serde_json::json!({"enum":["proximity","connected"]})).into());
         }
     }
     let groups: [(&str, &[Value]); 2] = [("limbs", limbs), ("parts", parts)];
@@ -69,46 +69,46 @@ pub fn validate(recipe: &Recipe) -> Result<()> {
         for (i, item) in items.iter().enumerate() {
             let Some(c) = item.get("connect") else { continue };
             let uid = json::s(item, "uid").unwrap_or("");
-            let fail = |code: &'static str, path: String, message: String, fix: &str| -> anyhow::Error {
-                Diagnostic::error(code, uid, path, message, fix).into()
+            let fail = |code: &'static str, path: String, message: String, received: Option<Value>, allowed: Value| -> anyhow::Error {
+                Diagnostic::error(code, uid, path, message, received, allowed).into()
             };
             let base = format!("/{group}/{i}/connect");
             if matches!(json::s(item, "part"), Some("membrane")) {
-                return Err(fail("recipe.invalidField", base, "a membrane connects through its rails".into(), "Remove connect; the membranes report checks each rail's seating"));
+                return Err(fail("recipe.invalidField", base, "a membrane connects through its rails".into(), Some(c.clone()), serde_json::json!({"not":{}})));
             }
             let list: Vec<(String, &Value)> = match c {
                 Value::Object(_) => vec![(base.clone(), c)],
                 Value::Array(a) if !a.is_empty() => a.iter().enumerate().map(|(k, c)| (format!("{base}/{k}"), c)).collect(),
                 _ => return Err(fail("recipe.invalidField", base, "connect must be a connection or a non-empty list of them".into(),
-                    "Give {\"mode\": \"weld\" | \"overlap\" | \"clear\"}, optionally with to and gap")),
+                    Some(c.clone()), serde_json::json!({"oneOf":[{"type":"object"},{"type":"array","minItems":1,"items":{"type":"object"}}]}))),
             };
             for (at, c) in list {
-                if !c.is_object() { return Err(fail("recipe.invalidField", at, "a connection must be an object".into(), "Give {\"mode\": ...}")); }
+                if !c.is_object() { return Err(fail("recipe.invalidField", at, "a connection must be an object".into(), Some(c.clone()), serde_json::json!({"type":"object"}))); }
                 if !MODES.iter().any(|m| c["mode"] == **m) {
-                    return Err(fail("recipe.invalidField", format!("{at}/mode"), format!("connect mode must be one of {}", MODES.join(", ")), "Choose weld, overlap or clear"));
+                    return Err(fail("recipe.invalidField", format!("{at}/mode"), format!("connect mode must be one of {}", MODES.join(", ")), c.get("mode").cloned(), serde_json::json!({"enum":MODES})));
                 }
                 if let Some(g) = c.get("gap") {
                     if !g.as_f64().is_some_and(|g| g.is_finite() && g >= 0.0) {
-                        return Err(fail("recipe.invalidField", format!("{at}/gap"), "gap must be a distance of zero or more".into(), "Give the clearance in recipe units"));
+                        return Err(fail("recipe.invalidField", format!("{at}/gap"), "gap must be a distance of zero or more".into(), Some(g.clone()), serde_json::json!({"type":"number","minimum":0})));
                     }
-                    if c["mode"] != "clear" { return Err(fail("recipe.invalidField", format!("{at}/gap"), "gap applies to a clear connection".into(), "gap is supported only for mode clear")); }
+                    if c["mode"] != "clear" { return Err(fail("recipe.invalidField", format!("{at}/gap"), "gap applies to a clear connection".into(), Some(g.clone()), serde_json::json!({"not":{}}))); }
                 }
                 for key in c.as_object().unwrap().keys() {
                     if !KEYS.contains(&key.as_str()) {
-                        return Err(fail("recipe.unknownField", format!("{at}/{}", gb_core::diagnostic::pointer(key)), format!("connect has no field {key:?}"), "Use mode, to and gap"));
+                        return Err(fail("recipe.unknownField", format!("{at}/{}", gb_core::diagnostic::pointer(key)), format!("connect has no field {key:?}"), Some(serde_json::json!(key)), serde_json::json!({"enum":KEYS})));
                     }
                 }
                 let targets: Vec<(String, &Value)> = match &c["to"] {
                     Value::Null => vec![],
                     Value::String(_) => vec![(format!("{at}/to"), &c["to"])],
                     Value::Array(a) if !a.is_empty() => a.iter().enumerate().map(|(k, v)| (format!("{at}/to/{k}"), v)).collect(),
-                    _ => return Err(fail("recipe.invalidField", format!("{at}/to"), "to must be an instance UID or a list of them".into(), "Name the limbs, parts or joint trees this connection is to")),
+                    _ => return Err(fail("recipe.invalidField", format!("{at}/to"), "to must be an instance UID or a list of them".into(), c.get("to").cloned(), serde_json::json!({"oneOf":[{"type":"string"},{"type":"array","minItems":1,"items":{"type":"string"}}]}))),
                 };
                 for (path, t) in targets {
-                    let Some(t) = t.as_str() else { return Err(fail("recipe.invalidField", path, "each target must be a UID".into(), "Name a limb, part, joint tree or body")) };
-                    if t == uid { return Err(fail("connect.unknownTarget", path, "an instance cannot connect to itself".into(), "Name another instance")); }
+                    let Some(t) = t.as_str() else { return Err(fail("recipe.invalidField", path, "each target must be a UID".into(), Some(t.clone()), serde_json::json!({"type":"string"}))) };
+                    if t == uid { return Err(fail("connect.unknownTarget", path, "an instance cannot connect to itself".into(), Some(serde_json::json!(t)), serde_json::json!({"type":"string","not":{"const":uid}}))); }
                     if !known(t) {
-                        return Err(fail("connect.unknownTarget", path, format!("no limb, part or joint {t}"), "Name an existing UID, a skeleton joint or body"));
+                        return Err(fail("connect.unknownTarget", path, format!("no limb, part or joint {t}"), Some(serde_json::json!(t)), serde_json::json!({"description":"existing limb, part, joint tree or body"})));
                     }
                 }
             }

@@ -6,7 +6,8 @@
 //! the body stands as it does at rest. So a clip that is still stays as it is, and one that tips or shakes doesn't.
 //! Or some pieces are held, and the body hangs from them in its turn.
 //! Everything is in kilograms, metres, seconds and radians, with y up.
-use gb_core::math::*;
+use gb_core::{diagnostic::Diagnostic, math::*};
+use serde_json::{json, Value};
 use rapier3d_f64::prelude::*;
 use std::f64::consts::{PI, TAU};
 
@@ -467,8 +468,15 @@ fn firmness(links: &[Link], held: &[bool]) -> Vec<(f64, f64, f64)> {
     }).collect()
 }
 
-fn unsettled(rounds: usize, gap: (f64, f64), hits: bool) -> String {
-    format!("after {rounds} rounds the loop still doesn't repeat: maximum round-to-round rotation difference {:.3} degrees, maximum start/end angular velocity difference {:.3} degrees per second; contact recorded in final round: {hits}", gap.0.to_degrees(), gap.1.to_degrees())
+fn refusal(code: &'static str, path: &str, message: impl Into<String>, received: Value, allowed: Value) -> Diagnostic {
+    Diagnostic::error(code, "swing", path, message, Some(received), allowed)
+}
+
+fn unsettled(rounds: usize, gap: (f64, f64), hits: bool, fps: f64) -> Diagnostic {
+    refusal("physics.unsettled", "/drive/round",
+        format!("after {rounds} rounds the simulation did not converge: rotation difference {:.3} degrees, angular velocity difference {:.3} degrees per second", gap.0.to_degrees(), gap.1.to_degrees()),
+        json!({"rounds":rounds,"rotationDegrees":gap.0.to_degrees(),"angularVelocityDegreesPerSecond":gap.1.to_degrees(),"contact":hits}),
+        json!({"type":"object","description":"Repeating simulation: rotation and angular velocity must converge (contact convergence permits a separate bound)","x-noContactRotationDegrees":SAME.to_degrees(),"x-noContactAngularVelocityDegreesPerSecond":(SAME*fps).to_degrees()}))
 }
 
 /// Very little is left between the ends of a loop. It is shared out along the way, and the answer is the most that was.
@@ -491,10 +499,10 @@ fn kept(links: &[Link], drive: &Drive, out: &mut [Vec<Quat>]) -> f64 {
 }
 
 /// Let the pieces swing. The answer is the turns at the frames that were given.
-pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> {
+pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, Diagnostic> {
     let n = drive.aim.first().map_or(0, Vec::len);
-    if n < 2 || drive.aim.len() != links.len() { return Err("it needs at least two frames".into()); }
-    if !drive.held.is_empty() && (!drive.fluid.is_empty() || !drive.buoyancy.is_empty()) { return Err("held and fluid drives cannot be combined".into()); }
+    if n < 2 || drive.aim.len() != links.len() { return Err(refusal("physics.aimFrames","/drive/aim","at least two frames and one aim track per piece are required",json!({"frames":n,"tracks":drive.aim.len()}),json!({"type":"object","properties":{"frames":{"type":"integer","minimum":2},"tracks":{"const":links.len()}}}))); }
+    if !drive.held.is_empty() && (!drive.fluid.is_empty() || !drive.buoyancy.is_empty()) { return Err(refusal("physics.heldFluid","/drive/held","held and fluid drives cannot be combined",json!({"held":drive.held.len(),"fluidIntervals":drive.fluid.len(),"buoyancyPieces":drive.buoyancy.len()}),json!({"anyOf":[{"properties":{"held":{"const":0}}},{"properties":{"fluidIntervals":{"const":0},"buoyancyPieces":{"const":0}}}]}))); }
     if !drive.held.is_empty() { return hang::hang(links, drive, rate); }
     let per = (rate / drive.fps).ceil().max(1.0) as usize;
     let h = 1.0 / (drive.fps * per as f64);
@@ -502,24 +510,24 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     let has_fluid = !drive.fluid.is_empty();
     if !drive.buoyancy.is_empty() && (!has_fluid || drive.buoyancy.len() != links.len() ||
         drive.buoyancy.iter().any(|b| !b.force.is_finite() || b.force < 0.0 || b.centre.iter().any(|x|!x.is_finite()))) {
-        return Err("buoyancy compensation needs a fluid trace and one valid upward rest-volume force and centre per piece".into());
+        return Err(refusal("physics.buoyancy","/drive/buoyancy","buoyancy compensation requires a fluid trace and one nonnegative finite force and finite centre per piece",json!({"fluidIntervals":drive.fluid.len(),"buoyancyPieces":drive.buoyancy.len(),"firstInvalidPiece":drive.buoyancy.iter().position(|b|!b.force.is_finite()||b.force<0.0||b.centre.iter().any(|v|!v.is_finite()))}),json!({"type":"object","properties":{"fluidIntervals":{"minimum":1},"buoyancyPieces":{"const":links.len()},"firstInvalidPiece":{"const":null}},"description":"Each piece has nonnegative finite force and finite centre"})));
     }
     if has_fluid {
         if drive.fluid.len() != frames || drive.fluid.iter().any(|row| row.len() != links.len() || row.iter().any(|w| !w.finite())) {
-            return Err("fluid drive needs one finite COM wrench per piece per interval".into());
+            return Err(refusal("physics.fluidWrenches","/drive/fluid","fluid drive needs one finite COM wrench per piece per interval",json!({"intervals":drive.fluid.len(),"invalidInterval":drive.fluid.iter().position(|row|row.len()!=links.len()||row.iter().any(|w|!w.finite()))}),json!({"type":"object","properties":{"intervals":{"const":frames},"invalidInterval":{"const":null}},"description":format!("Each interval contains {} finite wrenches",links.len())})));
         }
         if drive.round && apart(drive.lap.0, QID) > 1e-6 {
-            return Err("fluid drive needs a repeating world orientation, not a rotating lap".into());
+            return Err(refusal("physics.fluidRotatingLap","/drive/lap/0","fluid drive needs a repeating world orientation",json!(apart(drive.lap.0,QID)),json!({"type":"number","maximum":1e-6,"description":"Angular difference from identity, radians"})));
         }
     }
-    if drive.touch.solids.len() > SOLIDS { return Err(format!("{} shapes are too many to simulate together. Up to {SOLIDS} can meet", drive.touch.solids.len())); }
-    if links.len() > PIECES { return Err(format!("{} pieces are too many to simulate together. Simulation limit: {PIECES} pieces", links.len())); }
+    if drive.touch.solids.len() > SOLIDS { return Err(refusal("physics.solidBudget","/drive/touch/solids","solid count exceeds simulation limit",json!(drive.touch.solids.len()),json!({"type":"integer","maximum":SOLIDS}))); }
+    if links.len() > PIECES { return Err(refusal("physics.pieceBudget","/links","piece count exceeds simulation limit",json!(links.len()),json!({"type":"integer","maximum":PIECES}))); }
     // What comes before the clip counts too.
     let before = if drive.round { 0 } else { (SETTLE / h) as usize };
     // A solid takes about as long as a piece.
     let work = |rounds: usize| (before + rounds * frames * per) * (links.len() + drive.touch.solids.len());
     let estimated_work = work(if drive.round { 4 } else { 1 });
-    if estimated_work > MOST { return Err(format!("{} s with {} pieces and {} shapes is too long to simulate: estimated work {estimated_work} exceeds {MOST}", round_dp(frames as f64 / drive.fps, 1), links.len(), drive.touch.solids.len())); }
+    if estimated_work > MOST { return Err(refusal("physics.workBudget","/drive","estimated simulation work exceeds limit",json!({"estimatedWork":estimated_work,"seconds":frames as f64/drive.fps,"pieces":links.len(),"solids":drive.touch.solids.len()}),json!({"type":"object","properties":{"estimatedWork":{"type":"integer","maximum":MOST}}}))); }
     let way = Smooth { fps: drive.fps, round: drive.round, n, drive };
     // What holds the clip's pose against effective weight while the body
     // stands upright. Actual buoyancy is already applied through the fluid
@@ -566,7 +574,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
     let pushes = |c: ColliderBuilder, id: u128| c.density(0.0).friction(touch.friction).restitution(0.0).active_hooks(ActiveHooks::FILTER_CONTACT_PAIRS | ActiveHooks::MODIFY_SOLVER_CONTACTS)
         .active_collision_types(ActiveCollisionTypes::all()).user_data(id);
     for (k, s) in touch.solids.iter().enumerate() {
-        let c = ColliderBuilder::convex_hull(&s.corners.iter().map(|p| vec(*p)).collect::<Vec<_>>()).ok_or("a solid needs four corners that don't lie in a plane")?;
+        let c = ColliderBuilder::convex_hull(&s.corners.iter().map(|p| vec(*p)).collect::<Vec<_>>()).ok_or_else(|| refusal("physics.degenerateSolid", &format!("/solids/{k}/corners"), "a solid needs four corners that do not lie in a plane", json!({"count":s.corners.len()}), json!({"type":"array","minItems":4,"nonCoplanar":true})))?;
         w.insert_collider(pushes(c, k as u128), Some(match s.on { On::Piece(i) => piece[i], On::Mover(m) => mover[m] }));
     }
     let floor = (!touch.ground.is_empty()).then(|| w.insert_collider(pushes(ColliderBuilder::new(SharedShape::halfspace(Vector::Y)), FLOOR), None));
@@ -712,7 +720,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
             step(&mut w, 0.0, false, went);
             spent += busy(&w);
             if spent > MEETS {
-                return Err(format!("contact work budget exceeded before clip start: {spent} > {MEETS}; {} pieces and {} shapes, after {} s of settling", links.len(), touch.solids.len(), round_dp(k as f64 * h, 1)));
+                return Err(refusal("physics.contactBudget","/drive/touch","contact work budget exceeded before clip start",json!({"work":spent,"stage":"settling","seconds":k as f64*h,"pieces":links.len(),"solids":touch.solids.len()}),json!({"type":"object","properties":{"work":{"type":"integer","maximum":MEETS}}})));
             }
             if k % 64 == 0 { let now = look(&w); still = then.iter().zip(&now).all(|(a, b)| apart(*a, *b) < 1e-5); then = now; if still { break; } }
         }
@@ -742,7 +750,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
                 pushed(&w, &mut by, &mut from); spent += busy(&w);
             }
             if spent > MEETS {
-                return Err(format!("contact work budget exceeded during clip: {spent} > {MEETS}; {} pieces and {} shapes, after {} s{}", links.len(), touch.solids.len(), round_dp((k * frames + f + 1) as f64 / drive.fps, 1), if drive.round { format!(" and {k} completed non-repeating rounds") } else { String::new() }));
+                return Err(refusal("physics.contactBudget","/drive/touch","contact work budget exceeded during clip",json!({"work":spent,"stage":"clip","seconds":(k*frames+f+1) as f64/drive.fps,"pieces":links.len(),"solids":touch.solids.len(),"rounds":k}),json!({"type":"object","properties":{"work":{"type":"integer","maximum":MEETS}}})));
             }
             for (p, much) in by { hits.entry(p).or_default().push((f, much * drive.fps)); }
             out.push(look(&w));
@@ -751,7 +759,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
             let force = len(add(scale(sub(sub(now, had), from), drive.fps), [0.0, GRAVITY * whole, 0.0]));
             if force > pull.0 { pull = (force, (f as f64 + 0.5) / drive.fps); }
             had = now;
-            if out[f + 1].iter().flatten().any(|x| !x.is_finite()) { return Err("it did not stay finite".into()); }
+            if out[f + 1].iter().flatten().any(|x| !x.is_finite()) { return Err(refusal("physics.nonfinite","/drive","simulation did not stay finite",json!({"frame":f+1,"round":k}),json!({"description":"Finite simulated rotations"}))); }
         }
         if !drive.round {
             let dev = |i: usize, f: usize| quat_mul(quat_conj(drive.aim[i][f]), out[f][i]);
@@ -771,7 +779,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
         lately.truncate(LATELY);
         apart_was = far;
     }
-    if !done { return Err(unsettled(rounds, gap, !hits.is_empty())); }
+    if !done { return Err(unsettled(rounds, gap, !hits.is_empty(), drive.fps)); }
     if drive.round { closed = close(&mut out); }
     let over = kept(links, drive, &mut out);
     Ok(Swung { turns: (0..links.len()).map(|i| out.iter().map(|o| o[i]).collect()).collect(), left, rounds, over, still, pull, fluid_impulse, settled, apart: gap.0, faster: gap.1, closed, ahead: 0.0,

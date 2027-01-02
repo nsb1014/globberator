@@ -1,4 +1,4 @@
-use gb_core::{math::*, Recipe};
+use gb_core::{diagnostic::Diagnostic, math::*, Recipe};
 use gb_motion::{anim::AnimRig, build_clips, Channel, Clip};
 use gb_rig::{assemble, AssembleOptions, Asset};
 use serde_json::{json, Value};
@@ -109,8 +109,10 @@ fn authored_bone_tracks_follow_the_exported_hierarchy() {
         recipe.0["motion"]["clips"]["edited"][field] =
             json!({(format!("{uid}.hand")):[[0,0,1]]});
         let err = build_clips(&asset, &recipe, Some(&["edited".into()])).unwrap_err();
-        let expected = if name == "walker" { "does not support hand" } else { "[t, x, y, z]" };
-        assert!(err.to_string().contains(expected), "{err:#}");
+        let d=err.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!(d.path,format!("/motion/clips/edited/tracks/{uid}.hand"));
+        if name=="walker" {assert_eq!(d.code,"motion.limbChannel"); assert_eq!(d.received,Some(json!("hand")));}
+        else {assert_eq!(d.code,"motion.limbTrackRows"); assert_eq!(d.received,Some(json!([[0,0,1]]))); assert_eq!(d.allowed["items"]["minItems"],4);}
     }
 }
 
@@ -146,19 +148,19 @@ fn actions_infer_duration_with_chain_delay_and_rotate_locally() {
     let p = quat_rotate(added, [1., 0., 0.]);
     assert!(len(sub(p, [0.5, 3f64.sqrt() / 2., 0.])) < 1e-5, "{p:?}");
 
-    for (k, v) in [
-        ("bone:missing.rotation", json!([[0, 0, 0, 1]])),
-        ("bone:head.translation", json!([[0, 0, 0]])),
+    for (k, v,code,suffix,received) in [
+        ("bone:missing.rotation", json!([[0, 0, 0, 1]]),"motion.unknownBone","",json!("missing")),
+        ("bone:head.translation", json!([[0, 0, 0]]),"motion.boneTrackRows","",json!([[0,0,0]])),
         (
             "bone:head.rotation",
-            json!({"keys":[[0,0,0,1]], "chain":["spine1"]}),
+            json!({"keys":[[0,0,0,1]], "chain":["spine1"]}),"motion.boneChain","/chain/0",json!("spine1")
         ),
-        ("bone:head.rotation", json!([[1, 0, 0, 1], [0, 1, 1, 1]])),
-        ("bone:head.swing", json!([[0, 0, 0, 1]])),
+        ("bone:head.rotation", json!([[1, 0, 0, 1], [0, 1, 1, 1]]),"motion.boneTrackRows","",json!([[1,0,0,1],[0,1,1,1]])),
+        ("bone:head.swing", json!([[0, 0, 0, 1]]),"motion.boneChannel","",json!("swing")),
     ] {
         recipe.0["motion"]["clips"]["edited"]["tracks"] = json!({(k):v});
         let err = build_clips(&asset, &recipe, Some(&["edited".into()])).unwrap_err();
-        assert!(err.to_string().contains(k), "{err:#}");
+        let d=err.downcast_ref::<Diagnostic>().unwrap(); assert_eq!(d.code,code); assert_eq!(d.path,format!("/motion/clips/edited/tracks/{k}{suffix}")); assert_eq!(d.received,Some(received));
     }
 }
 
@@ -215,7 +217,7 @@ fn cruise_mirrors_fin_lift_and_delays_the_tips_without_paddling() {
     assert!(peaks.windows(2).all(|f| f[0] < f[1]), "{peaks:?}");
     recipe.0["motion"]["clips"]["cruise"]["finWave"]["bend"] = json!([20]);
     let err = build_clips(&asset, &recipe, None).unwrap_err();
-    assert!(err.to_string().contains("motion.legacyControls") && err.to_string().contains("motion.clips.cruise.finWave"), "{err:#}");
+    let d=err.downcast_ref::<Diagnostic>().unwrap(); assert_eq!((d.code,d.path.as_str()),("motion.legacyControls","/motion/clips/cruise/finWave")); assert_eq!(d.received,Some(json!({"bend":[20]}))); assert_eq!(d.allowed,json!({"not":{}}));
 }
 
 #[test]
@@ -277,8 +279,8 @@ fn explicit_carrier_tracks_are_local_and_keep_declared_flexion() {
         ("headNod",json!({"amp":3,"bias":11}))
     ] {
         recipe.0["motion"]["clips"]["old"] = json!({(key):value});
-        let err = build_clips(&asset,&recipe,Some(&["old".into()])).unwrap_err().to_string();
-        assert!(err.contains("motion.legacyControls") && err.contains(&format!("motion.clips.old.{key}")), "{err}");
+        let err = build_clips(&asset,&recipe,Some(&["old".into()])).unwrap_err();
+        let d=err.downcast_ref::<Diagnostic>().unwrap(); assert_eq!(d.code,"motion.legacyControls"); assert_eq!(d.path,format!("/motion/clips/old/{key}")); assert_eq!(d.received,Some(recipe.0["motion"]["clips"]["old"][key].clone())); assert_eq!(d.allowed,json!({"not":{}}));
     }
 }
 
@@ -382,13 +384,13 @@ fn report_dispatch_before_baking_without_changing_the_walk() {
     let before = build_clips(&asset, &recipe, Some(&walk)).unwrap();
     let authored = recipe.0["motion"]["clips"]["walk"].clone();
     recipe.0["motion"]["clips"]["walk"] = json!({"period":9.0});
-    let err = build_clips(&asset, &recipe, Some(&walk)).unwrap_err().to_string();
-    assert!(err.contains("motion.legacyControls") && err.contains("motion.clips.walk.period"), "{err}");
-    let err = gb_motion::dispatch::select(&asset, &recipe, Some(&walk), true).err().unwrap().to_string();
-    assert!(err.contains("motion.legacyControls") && err.contains("motion.clips.walk.period"), "{err}");
+    let err = build_clips(&asset, &recipe, Some(&walk)).unwrap_err();
+    let d=err.downcast_ref::<Diagnostic>().unwrap(); assert_eq!((d.code,d.path.as_str()),("motion.legacyControls","/motion/clips/walk/period")); assert_eq!(d.received,Some(json!(9.0))); assert_eq!(d.allowed,json!({"not":{}}));
+    let err = gb_motion::dispatch::select(&asset, &recipe, Some(&walk), true).err().unwrap();
+    let d=err.downcast_ref::<Diagnostic>().unwrap(); assert_eq!((d.code,d.path.as_str()),("motion.legacyControls","/motion/clips/walk/period")); assert_eq!(d.received,Some(json!(9.0))); assert_eq!(d.allowed,json!({"not":{}}));
     recipe.0["motion"]["clips"].as_object_mut().unwrap().remove("walk");
-    let err = build_clips(&asset,&recipe,Some(&walk)).unwrap_err().to_string();
-    assert!(err.contains("motion.unavailable") && err.contains("no declared clip"), "{err}");
+    let err = build_clips(&asset,&recipe,Some(&walk)).unwrap_err();
+    let d=err.downcast_ref::<Diagnostic>().unwrap(); assert_eq!((d.code,d.path.as_str()),("motion.unavailable","/motion/clips/walk")); assert_eq!(d.received,Some(json!("walk"))); assert!(!d.allowed["enum"].as_array().unwrap().iter().any(|x|x=="walk"));
     recipe.0["motion"]["clips"]["walk"] = authored;
     let after = build_clips(&asset,&recipe,Some(&walk)).unwrap();
     assert_eq!(before[0].times, after[0].times);
@@ -402,8 +404,8 @@ fn report_dispatch_before_baking_without_changing_the_walk() {
     let baked=build_clips(&asset,&recipe,Some(&both)).unwrap();
     for (p,c) in plans.iter().zip(&baked) {assert_eq!(p.report,c.report["dispatch"]);}
     recipe.0["motion"]["clips"]["trot"]=json!({"supportSchedule":{}});
-    let err=gb_motion::dispatch::select(&asset,&recipe,Some(&walk),true).err().unwrap().to_string();
-    assert!(err.contains("motion.removedSupportSchedule") && err.contains("motion.clips.trot.supportSchedule"),"{err}");
+    let err=gb_motion::dispatch::select(&asset,&recipe,Some(&walk),true).err().unwrap();
+    let d=err.downcast_ref::<Diagnostic>().unwrap(); assert_eq!((d.code,d.path.as_str()),("motion.removedSupportSchedule","/motion/clips/trot/supportSchedule")); assert_eq!(d.received,Some(json!({}))); assert_eq!(d.allowed,json!({"not":{}}));
 
 }
 
@@ -437,8 +439,8 @@ fn authored_rest_is_independent_of_procedural_underlays() {
     assert!(rot[head][0] < 0.99);
     for retired in ["idle","walk","typo"] {
         recipe.0["motion"]["clips"]["rest"]["from"] = json!(retired);
-        let err=gb_motion::dispatch::select(&asset, &recipe, Some(&names[..1]), false).err().unwrap().to_string();
-        assert!(err.contains("motion.clips.rest.from") && err.contains("only rest is supported"), "{err}");
+        let err=gb_motion::dispatch::select(&asset, &recipe, Some(&names[..1]), false).err().unwrap();
+        let d=err.downcast_ref::<Diagnostic>().unwrap(); assert_eq!((d.code,d.path.as_str()),("motion.from","/motion/clips/rest/from")); assert_eq!(d.received,Some(json!(retired))); assert_eq!(d.allowed,json!({"const":"rest"}));
     }
     recipe.0["motion"]["clips"]["rest"]["from"] = json!("rest");
     recipe.0["motion"]["clips"]["rest"]["tracks"]["body_pitch"] = json!([[0,10],[1,10],[2,10]]);
@@ -446,8 +448,8 @@ fn authored_rest_is_independent_of_procedural_underlays() {
     // their presence is explicit, never supplied by the clip name.
     assert!(gb_motion::dispatch::select(&asset, &recipe, Some(&names[..1]), true).is_ok());
     recipe.0["motion"]["clips"]["rest"]["style"] = json!({"frequency":2});
-    let err=gb_motion::dispatch::select(&asset,&recipe,Some(&names[..1]),false).err().unwrap().to_string();
-    assert!(err.contains("motion.clips.rest.style.frequency") && err.contains("motion.removedGaitControl"), "{err}");
+    let err=gb_motion::dispatch::select(&asset,&recipe,Some(&names[..1]),false).err().unwrap();
+    let d=err.downcast_ref::<Diagnostic>().unwrap(); assert_eq!((d.code,d.path.as_str()),("motion.removedGaitControl","/motion/clips/rest/style/frequency")); assert_eq!(d.received,Some(json!(2))); assert_eq!(d.allowed,json!({"not":{}}));
 }
 
 
@@ -475,7 +477,7 @@ fn neutral_plant_checks_authored_pose_without_inventing_other_supports() {
     assert_eq!(events[0]["type"],"footdown");
     assert_eq!(events[0]["foot"],"fore_L");
     recipe.0["motion"]["clips"]["direct"]["tracks"][track] = json!([[0,0,0.15-below,0],[1,0,0.15-below,0]]);
-    assert!(build_clips(&asset, &recipe, Some(&names)).unwrap_err().to_string().contains("not planted"));
+    let e=build_clips(&asset,&recipe,Some(&names)).unwrap_err(); let d=e.downcast_ref::<Diagnostic>().unwrap(); assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("motion.plantNotPlanted","/motion/clips/direct/ops/0","plant")); assert_eq!(d.received.as_ref().unwrap()["limb"],"fore_L"); assert_eq!(d.received.as_ref().unwrap()["stance"],false); assert_eq!(d.allowed["properties"]["stance"]["const"],true);
 }
 
 #[test]
@@ -531,7 +533,7 @@ fn explicit_path_pins_in_world_and_rejects_sliding_support() {
         "rootMotion":[[0,0,0,0,0],[1,0,0,0.25,0]],
         "tracks":{(track.clone()):[[0,0,-below,0],[1,0,-below,0]]},
         "ops":[{"id":"plant","op":"plant","limb":"fore_L","at":0}]});
-    assert!(build_clips(&asset,&recipe,Some(&names)).err().unwrap().to_string().contains("drifts"));
+    let e=build_clips(&asset,&recipe,Some(&names)).unwrap_err(); let d=e.downcast_ref::<Diagnostic>().unwrap(); assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("motion.plantDrift","/motion/clips/travel/ops/0","plant")); assert_eq!(d.received.as_ref().unwrap()["limb"],"fore_L"); assert!(d.received.as_ref().unwrap()["drift"].as_f64().unwrap()>d.allowed["properties"]["drift"]["maximum"].as_f64().unwrap());
     recipe.0["motion"]["clips"]["travel"] = json!({"from":"rest","length":1,"ground":true,
         "rootMotion":[[0,0,0,0,0],[1,0,0,-0.01,0]],
         "tracks":{(track):[[0,0,-below,0],[1,0,-below,0]]},
@@ -546,14 +548,14 @@ fn explicit_path_pins_in_world_and_rejects_sliding_support() {
 fn explicit_root_path_requires_rest_and_valid_cycle() {
     let (mut recipe,asset)=walker();
     let names=["path".into()];
-    for (spec, expected) in [
-        (json!({"from":"walk","rootMotion":[[0,0,0,0,0],[1,0,0,1,0]]}),"only rest is supported"),
-        (json!({"from":"rest","rootMotion":[[0,0,0,0,0],[0,0,0,1,0]]}),"strictly increasing"),
-        (json!({"from":"rest","length":2,"rootMotion":[[0,0,0,0,0],[1,0,0,1,0]]}),"last key"),
-        (json!({"from":"rest","loop":true,"rootMotion":[[0,0,0,0,0],[1,0,0,1,90]]}),"matching start/end"),
+    for (spec, code,path) in [
+        (json!({"from":"walk","rootMotion":[[0,0,0,0,0],[1,0,0,1,0]]}),"motion.from","/from"),
+        (json!({"from":"rest","rootMotion":[[0,0,0,0,0],[0,0,0,1,0]]}),"motion.rootRows","/rootMotion"),
+        (json!({"from":"rest","length":2,"rootMotion":[[0,0,0,0,0],[1,0,0,1,0]]}),"motion.rootEnd","/rootMotion/1/0"),
+        (json!({"from":"rest","loop":true,"rootMotion":[[0,0,0,0,0],[1,0,0,1,90]]}),"motion.rootLoop","/rootMotion/1"),
     ] {
         recipe.0["motion"]["clips"]["path"]=spec;
         let e=gb_motion::dispatch::select(&asset,&recipe,Some(&names),false).err().unwrap();
-        assert!(format!("{e:#}").contains(expected),"{e:#}");
+        let d=e.downcast_ref::<Diagnostic>().unwrap(); assert_eq!(d.code,code); assert_eq!(d.path,format!("/motion/clips/path{path}")); let r=d.received.as_ref().unwrap(); assert!(d.allowed.is_object()); match code {"motion.from"=>assert_eq!(r,"walk"),"motion.rootRows"=>assert_eq!(r,&json!([[0,0,0,0,0],[0,0,0,1,0]])),"motion.rootEnd"=>assert_eq!(r.as_f64(),Some(1.)),"motion.rootLoop"=>assert_eq!(r[4].as_f64(),Some(90.)),_=>unreachable!()};
     }
 }

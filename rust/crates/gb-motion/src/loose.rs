@@ -104,7 +104,7 @@ pub(crate) fn affordable(asset: &Asset, clip: &Clip) -> anyhow::Result<()> {
             "motion.looseBudget",&a.source_name,format!("/loose/{}",gb_core::diagnostic::pointer(&a.source_name)),
             format!("clip {}: linked area {} estimated steps {steps:.0}; limit {STEPS:.0}; speed {}; links {}; patch spacing {spaced:.4}; duration {} seconds",
                 clip.name,a.name,round_dp(l.pull.sqrt()*spaced,3),l.count,clip.duration),
-            "The estimated work exceeds the linked-area step budget").into());
+            Some(serde_json::json!({"steps":steps,"links":l.count,"duration":clip.duration})),serde_json::json!({"type":"object","properties":{"steps":{"type":"number","maximum":STEPS}}})).into());
     }
     Ok(())
 }

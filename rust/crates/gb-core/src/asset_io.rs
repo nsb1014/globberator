@@ -1,15 +1,19 @@
 //! Byte budgets for asset files. Authority is still checked by file_access;
 //! pixel, solver and geometry budgets are separate from file length.
+use crate::diagnostic::Diagnostic;
+use serde_json::json;
 use std::{fs::File, io::{self, Read, Write}, path::{Path, PathBuf}};
 pub const DATA_BYTES: u64 = 64 * 1024 * 1024;
 pub const GLB_BYTES: u64 = 512 * 1024 * 1024;
 
 pub fn check_size(path: &Path, size: u64, limit: u64) -> io::Result<()> {
     if size <= limit { return Ok(()); }
-    Err(io::Error::new(io::ErrorKind::InvalidData, format!(
-        "{}: {size} bytes exceeds the {limit}-byte limit; split or reduce this asset",
-        path.display()
-    )))
+    Err(size_error(path,size,limit,false))
+}
+
+fn size_error(path:&Path,size:u64,limit:u64,growing:bool)->io::Error {
+    let message=if growing { format!("{}: input grew to at least {size} bytes; limit {limit}",path.display()) } else { format!("{}: {size} bytes exceeds limit {limit}",path.display()) };
+    io::Error::new(io::ErrorKind::InvalidData,Diagnostic::error("asset.byteBudget",path.to_string_lossy(),"/bytes",message,Some(json!(size)),json!({"type":"integer","maximum":limit})))
 }
 
 /// When the file grows after open, consume at most one extra probe byte.
@@ -19,10 +23,7 @@ impl<R: Read> Read for Limited<R> {
         if buf.is_empty() { return Ok(0); }
         if self.remaining == 0 {
             return if self.inner.read(&mut [0])? == 0 { Ok(0) } else {
-                Err(io::Error::new(io::ErrorKind::InvalidData, format!(
-                    "{}: input grew to at least {} bytes; limit is {} bytes; split or reduce this asset",
-                    self.path.display(), self.limit.saturating_add(1), self.limit
-                )))
+                Err(size_error(&self.path,self.limit.saturating_add(1),self.limit,true))
             };
         }
         let cap = self.remaining.min(buf.len() as u64) as usize;
@@ -91,7 +92,11 @@ mod tests {
             assert_eq!(result.is_ok(), ok);
             assert_eq!(out, b"abc");
             assert_eq!(data.len() - r.inner.len(), if ok { 3 } else { 4 });
-            if let Err(e) = result { assert!(e.to_string().contains("at least 4 bytes")); }
+            if let Err(e)=result { let d=e.get_ref().unwrap().downcast_ref::<Diagnostic>().unwrap();
+                assert_eq!(e.kind(),io::ErrorKind::InvalidData);
+                assert_eq!((d.code,d.path.as_str()),("asset.byteBudget","/bytes"));
+                assert_eq!(d.received,Some(json!(4)));
+                assert_eq!(d.allowed["maximum"],json!(3)); }
         }
     }
     #[test]
@@ -99,8 +104,11 @@ mod tests {
         let p=std::env::temp_dir().join(format!("gb-budget-test-{}",std::process::id()));
         std::fs::write(&p,b"abcd").unwrap();
         assert_eq!(read(&p,4).unwrap(),b"abcd");
-        let e=read(&p,3).unwrap_err().to_string();
-        assert!(e.contains("4 bytes")&&e.contains("3-byte limit")&&e.contains("split")&&e.contains(p.to_str().unwrap()));
+        let e=read(&p,3).unwrap_err();
+        let d=e.get_ref().unwrap().downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!(d.id,p.to_str().unwrap());
+        assert_eq!(d.received,Some(json!(4)));
+        assert_eq!(d.allowed["maximum"],json!(3));
         std::fs::remove_file(&p).unwrap();
         let mut v=vec![];
         let mut w=writer(&mut v,&p,3);

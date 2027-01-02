@@ -33,7 +33,7 @@ pub struct Unknown {
 impl Unknown {
     pub fn diagnostic(&self) -> Diagnostic {
         Diagnostic::error("recipe.unknownField", &self.id, self.path.clone(), format!("{} has no parameter {:?}", self.owner, self.key),
-            format!("Remove it, or check the spelling against: {}", self.known.join(", ")))
+            Some(serde_json::json!(self.key)), serde_json::json!({"enum":self.known}))
     }
 }
 

@@ -75,12 +75,14 @@ fn validate_prototype(name: &str, params: &Value) -> Result<usize> {
     let shapes = params["shapes"].as_array().context("cover params.shapes must be an array")?;
     ensure!(!shapes.is_empty(), "cover {name}: prototype has no shapes");
     let mut tris = 0usize;
-    for s in shapes {
+    for (i,s) in shapes.iter().enumerate() {
         ensure!(s.is_object(), "cover {name}: shape must be an object");
         let n = match s["type"].as_str() {
             Some("plate") => gb_parts::plate::triangle_upper_bound(s).context("invalid plate segments or outline")?,
             Some("mesh") if s["keep"] == true => s["mesh"]["triangles"].as_str().context("cover mesh triangles must be encoded")?.len().div_ceil(16),
-            _ => anyhow::bail!("cover {name}: only plate and kept mesh shapes are supported"),
+            _ => return Err(gb_core::diagnostic::Diagnostic::error("cover.unsupportedPrototype", name,
+                format!("/cover/{}/params/shapes/{i}/type",gb_core::diagnostic::pointer(name)),
+                "only plate and kept mesh shapes are supported",s.get("type").cloned(), j!({"enum":["plate","mesh"],"description":"mesh requires keep:true"})).into()),
         };
         ensure!(["bone","weights","hinge","subtract","intersect"].iter().all(|k|s.get(k).is_none()), "cover {name}: prototype skin is inherited at its root");
         tris = tris.checked_add(n).context("cover triangle count overflow")?;
@@ -98,7 +100,8 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Placement>> {
         let o = v.as_object().context("cover placement must be an object")?;
         for k in o.keys() { ensure!(KEYS.contains(&k.as_str()), "cover {name}: unknown field {k}"); }
         let spacing = v["spacing"].as_f64().filter(|s| s.is_finite() && *s >= 1e-6).context("cover spacing must be finite and at least 1e-6")?;
-        let count = v["count"].as_u64().filter(|c| (1..=row::MAX_EXPANDED_INSTANCES as u64).contains(c)).context("cover count outside instance limit")? as usize;
+        let count = v["count"].as_u64().filter(|c| (1..=row::MAX_EXPANDED_INSTANCES as u64).contains(c)).ok_or_else(|| gb_core::diagnostic::Diagnostic::error("cover.instanceLimit", name,
+            format!("/cover/{}/count",gb_core::diagnostic::pointer(name)), "cover count outside instance limit",v.get("count").cloned(),j!({"type":"integer","minimum":1,"maximum":row::MAX_EXPANDED_INSTANCES})))? as usize;
         copies = copies.checked_add(count).context("cover count overflow")?;
         ensure!(copies <= row::MAX_EXPANDED_INSTANCES,"cover aggregate instance limit exceeded");
         let proto = &v["params"];
@@ -353,9 +356,15 @@ mod tests {
         let mut p=placement();
         p["params"]["shapes"][0]["type"]=j!("ellipsoid");
         r.0["cover"]=j!({"test":p});
-        assert!(crate::layout(&r).err().unwrap().to_string().contains("only plate and kept mesh"));
+        let error=crate::layout(&r).err().unwrap();
+        let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str(),d.received.as_ref()),("cover.unsupportedPrototype","/cover/test/params/shapes/0/type",Some(&j!("ellipsoid"))));
+        assert_eq!(d.allowed["enum"],j!(["plate","mesh"]));
         let mut p=placement();p["count"]=j!(8193);
         r.0["cover"]=j!({"test":p});
-        assert!(crate::layout(&r).is_err());
+        let error=crate::layout(&r).err().unwrap();
+        let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str(),d.received.as_ref()),("cover.instanceLimit","/cover/test/count",Some(&j!(8193))));
+        assert_eq!(d.allowed["maximum"],j!(8192));
     }
 }

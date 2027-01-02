@@ -20,19 +20,19 @@ fn planned(asset:&Asset,r:&Recipe,only:Option<&[String]>,strict:bool)->Result<Ve
     // them. Declaring no selected clips (or exporting geometry only) is
     // legitimate. Expanded rows keep their first instance at the source index.
     if !names.is_empty() {
-        let refusal = |id: &Value, path: String| Diagnostic::error(
+        let refusal = |id: &Value, path: String, value: &Value| Diagnostic::error(
             "motion.unsupportedDynamics", j::s(id, "uid").unwrap_or(""), path,
             "spineless clips do not apply dynamics springs",
-            "Dynamics spring objects are supported by spine-backed clips, not the spineless recorder",
+            Some(value.clone()), json!({"not":{"type":"object"}}),
         );
         for (i, limb) in r.limbs().iter().enumerate() {
             if limb["dynamics"].is_object() {
-                return Err(refusal(limb, format!("/limbs/{i}/dynamics")).into());
+                return Err(refusal(limb, format!("/limbs/{i}/dynamics"), &limb["dynamics"]).into());
             }
         }
         for (i, part) in r.parts().iter().enumerate() {
             if part["params"]["dynamics"].is_object() {
-                return Err(refusal(part, format!("/parts/{i}/params/dynamics")).into());
+                return Err(refusal(part, format!("/parts/{i}/params/dynamics"), &part["params"]["dynamics"]).into());
             }
         }
     }

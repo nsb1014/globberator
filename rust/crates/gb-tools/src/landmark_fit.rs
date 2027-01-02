@@ -7,7 +7,7 @@ mod direction;
 use camera::{Camera, CameraSpec};
 use crate::reach::{self, Body, Limit};
 use anyhow::{ensure, Context, Result};
-use gb_core::{math::*, Recipe};
+use gb_core::{diagnostic::{Diagnostic,pointer},math::*, Recipe};
 use gb_motion::{Clip, Poser};
 use gb_rig::Asset;
 use serde::Deserialize;
@@ -70,7 +70,7 @@ struct Sample {
     views: Option<BTreeMap<String,BTreeMap<String,Option<ImageObservation>>>>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize,serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Observation {
     position: V3,
@@ -243,7 +243,7 @@ impl Fit<'_> {
         let mut warm: Vec<f64> = if let Some((x,p)) = previous { prior.iter().zip(x).zip(p).map(|((a,b),c)| a+b-c).collect() } else { prior.clone() };
         if let Some(center)=center {
             for (i,v) in center.iter().enumerate() {
-                if let Some(v)=v {prior[i]=*v;warm[i]=*v;}
+                if let Some(v)=v {prior[i] = *v;warm[i] = *v;}
             }
         }
         let mut x = self.parameters(&self.pose(before, &warm, lock_root),Some(&warm));
@@ -397,7 +397,9 @@ fn grounded_bake(asset:&Asset,recipe:&Recipe,clip:&str)->Result<(Clip,Option<Str
             // bypassed on an internal copy for diagnosis. All other build
             // failures remain real errors, not silent changes to the recipe.
             let reason=format!("{e:#}");
-            ensure!(reason.contains("motion.typedContact:"),"motion fit: cannot evaluate grounded clip: {reason}");
+            if !e.downcast_ref::<gb_core::diagnostic::Diagnostic>().is_some_and(|d|matches!(d.code,"motion.plantNoSamples"|"motion.plantNotPlanted"|"motion.plantDrift")) {
+                return Err(e.context("motion fit: cannot evaluate grounded clip"));
+            }
             let unchecked=contact::without_checks(recipe,clip)?;
             Ok((bake_impl(asset,&unchecked,clip,true)?,Some(reason)))
         }
@@ -411,8 +413,8 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
     ensure!(spec.frame=="recipeWorld", "motion fit: use frame: recipeWorld (+Y up, +Z forward, without the floor shift)");
     let image=matches!(spec.units.as_str(),"pixels"|"normalized");
     let (cameras,huber)=if image {
-        ensure!(spec.huber_m.is_none(),"motion fit: image observations use huberSigma, not huberM");
-        let defs=spec.cameras.as_ref().context("motion fit: image units require named calibrated fixed cameras")?;
+        ensure!(spec.huber_m.is_none(),Diagnostic::error("fit.imageHuberM",&spec.clip,"/huberM","image observations use huberSigma",spec.huber_m.map(|n|json!(n)),json!({"not":{}})));
+        let defs=spec.cameras.as_ref().ok_or_else(|| Diagnostic::error("fit.imageCameras",&spec.clip,"/cameras","image units require named calibrated fixed cameras",None,json!({"type":"object","minProperties":1,"maxProperties":4})))?;
         ensure!((1..=4).contains(&defs.len()),"motion fit: give 1..4 calibrated fixed cameras");
         let views=defs.iter().map(|(name,c)|Camera::read(name,c)).collect::<Result<Vec<_>>>()?;
         let h=spec.huber_sigma.unwrap_or(3.);
@@ -438,20 +440,22 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
     let motion = recipe.get("motion");
     let clip = motion["clips"][&spec.clip].as_object().context("motion fit: name an existing direct-rest clip")?;
     let length = clip.get("length").and_then(Value::as_f64).filter(|x|*x>0. && *x<=60.).context("motion fit: selected clip needs explicit length in (0,60] seconds")?;
-    ensure!(spec.interval==[0.,length],"motion fit: this route supports only interval [0,clip.length]; missing observations are allowed");
+    ensure!(spec.interval==[0.,length],Diagnostic::error("fit.interval",&spec.clip,"/interval","only interval [0,clip.length] is supported",Some(json!(spec.interval)),json!({"const":[0.,length]})));
     let periodic=clip.get("loop")==Some(&json!(true));
     let grounded=spec.contact_anchors.is_some();
     ensure!(clip.get("ground")==Some(&json!(grounded)) && clip.get("loop").is_none_or(Value::is_boolean)
-        && clip.get("from").is_none_or(|v|v=="rest"),"motion fit: use direct-rest clips; ground:false, or ground:true with explicit contactAnchors");
+        && clip.get("from").is_none_or(|v|v=="rest"),Diagnostic::error("fit.directClip",&spec.clip,format!("/motion/clips/{}",pointer(&spec.clip)),"fit accepts direct-rest clips with explicit ground matching contact anchors",Some(json!({"ground":clip.get("ground"),"loop":clip.get("loop"),"from":clip.get("from")})),json!({"properties":{"ground":{"const":grounded},"loop":{"type":"boolean"},"from":{"const":"rest"}}})));
     ensure!(!grounded || !image,"motion fit: contactAnchors fit metric 3D grounded clips only, not mixed camera/metric objectives");
-    ensure!(!periodic || !spec.root_translation,
-        "motion fit: loop:true fits periodic local rotation only; omit rootTranslation or set it false to retain authored rootMotion");
+    ensure!(!periodic || !spec.root_translation,Diagnostic::error("fit.periodicRoot",&spec.clip,"/rootTranslation","periodic local fits retain authored root motion",Some(json!(spec.root_translation)),json!({"const":false})));
     ensure!(clip.keys().all(|k|matches!(k.as_str(),"from"|"length"|"loop"|"ground"|"tracks"|"rootMotion") || (grounded&&k=="ops")),
         "motion fit: selected clip uses procedural, copied, driven, or contact operations; use a direct-rest clip without them");
     let tracks = clip.get("tracks").and_then(Value::as_object).context("motion fit: selected clip needs tracks (an empty object is allowed)")?;
-    ensure!(!motion["clips"].as_object().unwrap().iter().any(|(n,v)|n!=&spec.clip && v["copy"]==spec.clip), "motion fit: another clip copies this one; fit an independent named clip so other motion is not changed");
-    ensure!(!motion["clips"].as_object().unwrap().iter().any(|(n,v)|n!=&spec.clip && v["blend"].as_array().is_some_and(|names|names.iter().any(|source|source==&spec.clip))),
-        "motion fit: another clip blends this one; fit an independent named clip so other motion is not changed");
+    if let Some((n,v))=motion["clips"].as_object().unwrap().iter().find(|(n,v)|*n!=&spec.clip && v["copy"]==spec.clip) {
+        anyhow::bail!(Diagnostic::error("fit.copiedClip",&spec.clip,format!("/motion/clips/{}/copy",pointer(n)),"another clip copies the selected one",Some(v["copy"].clone()),json!({"not":{"const":spec.clip}})));
+    }
+    if let Some((n,v))=motion["clips"].as_object().unwrap().iter().find(|(n,v)|*n!=&spec.clip && v["blend"].as_array().is_some_and(|names|names.iter().any(|source|source==&spec.clip))) {
+        anyhow::bail!(Diagnostic::error("fit.blendedClip",&spec.clip,format!("/motion/clips/{}/blend",pointer(n)),"another clip blends the selected one",Some(v["blend"].clone()),json!({"items":{"not":{"const":spec.clip}}})));
+    }
     ensure!(!gb_motion::correct::read(recipe)?.iter().any(|c|c.clip==spec.clip),"motion fit: selected clip has correction rows; fit an independent direct clip");
     ensure!(!motion["touches"].as_array().into_iter().flatten().any(|v|v.get("clips").and_then(Value::as_array).is_none_or(|names| names.is_empty() || names.iter().any(|n|n==&spec.clip))),"motion fit: selected clip has declared touches; contact-aware fitting is not supported yet");
     ensure!(asset.layout.glides.is_empty() && asset.layout.links.is_empty() && asset.layout.pads.is_empty() && asset.layout.loose.is_empty()
@@ -467,7 +471,7 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
         gb_motion::dynamic_chains(asset,&expanded,&Poser::new(asset))?.into_iter()
             .filter(|c|!c.contacts.is_empty()).map(|c|c.name).collect()
     } else { vec![] };
-    ensure!(active.is_empty(),"motion fit: secondary dynamics run in this {} for {}; fitting these active chains is unsupported (limb dynamics or part params.dynamics; supported disabled form dynamics:false)",if periodic {"loop"}else{"one-shot"},active.join(", "));
+    ensure!(active.is_empty(),Diagnostic::error("fit.activeDynamics",&spec.clip,format!("/motion/clips/{}",pointer(&spec.clip)),"fit does not support active secondary dynamics",Some(json!({"periodic":periodic,"chains":active})),json!({"chains":{"maxItems":0}})));
     ensure!(spec.iterations>0 && spec.iterations<=40,"motion fit: iterations 1..40");
     ensure!((grounded||!spec.samples.is_empty()) && spec.samples.len()<=128 && spec.samples.windows(2).all(|w|w[0].time<w[1].time)
         && spec.samples.iter().all(|s|s.time.is_finite() && (0.0..=length).contains(&s.time)),
@@ -475,7 +479,7 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
     if grounded {
         ensure!(spec.samples.windows(2).all(|w|(w[0].time as f32)<(w[1].time as f32))
             &&spec.samples.iter().all(|s|s.time==0.||s.time==length||((s.time as f32)>0.&&(s.time as f32)<length as f32)),
-            "motion fit: authored observation times must be distinguishable from each other and clip endpoints in the actual glTF clock");
+            Diagnostic::error("fit.clockCollision",&spec.clip,"/samples","authored times must be distinct in the glTF clock",Some(json!(spec.samples.iter().map(|s|s.time).collect::<Vec<_>>())),json!({"distinctAt":"float32","within":[0.,length]})));
     }
     ensure!((grounded||!spec.landmarks.is_empty())&&spec.landmarks.len()<=32,"motion fit: map 1..32 landmarks (contact-only fitting may map none)");
     let mut controls = vec![];
@@ -485,10 +489,10 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
         ensure!(i!=0 && names.insert(n.as_str()),"motion fit: select distinct non-root rotation bones; use rootTranslation for travel");
         controls.push(match body.limits[i] {
             Limit::Zero=>match &body.joint_table.rows[i].intent.rotation {
-                gb_rig::joint_limits::RotationIntent::Unresolved{source,reason}=>anyhow::bail!("motion fit: {n} has unresolved rotation intent at {source}: {reason}; declare a hinge/bend axis or appropriate explicit reference frame"),
+                gb_rig::joint_limits::RotationIntent::Unresolved{source,reason}=>anyhow::bail!(Diagnostic::error("fit.unresolvedRotation",n,source,format!("rotation intent unresolved: {reason}"),Some(json!(n)),json!({"resolvedRotationIntent":true}))),
                 _=>anyhow::bail!("motion fit: {n} has no declared rotation range; declare its intent"),
             },
-            Limit::Fixed => anyhow::bail!("motion fit: {n} is fixed; omit its rotation"),
+            Limit::Fixed => anyhow::bail!(Diagnostic::error("fit.fixedRotation",n,"/rotations","selected bone has fixed rotation",Some(json!(n)),json!({"nonFixedRotationIntent":true}))),
             Limit::Hinge { min,max,.. } => { ensure!(max-min>1e-12,"motion fit: {n} has zero angular range; omit it or declare the intended range"); ensure!(min>=-std::f64::consts::PI && max<=std::f64::consts::PI, "motion fit: hinge {n} outside the first route’s ±180 degree rest-relative range"); Control::Hinge(i) },
             Limit::Swing{cone,twist,..} if cone<=1e-12&&twist[1]-twist[0]<=1e-12=>anyhow::bail!("motion fit: {n} has zero angular range; omit it or declare intent"),
             _ => Control::Free(i),
@@ -528,15 +532,15 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
     }).collect::<Result<_>>()?;
     let directions=direction::prepare(spec,asset,meters,&marks)?;
     let mut samples=vec![];
-    for s in &spec.samples {
+    for (sample_index,s) in spec.samples.iter().enumerate() {
         let mut targets=vec![];
         let mut missing=0;
         let mut zero_confidence=0;
         if image {
-            ensure!(s.points.is_none(),"motion fit: sample {} mixes 3D points and calibrated views",s.time);
+            ensure!(s.points.is_none(),Diagnostic::error("fit.mixedObservation",&spec.clip,format!("/samples/{sample_index}/points"),"image sample cannot include 3D points",s.points.as_ref().map(|p|json!(p)),json!({"not":{}})));
             let views=s.views.as_ref().context("motion fit: image samples require views (an empty object is allowed)")?;
             for (name,points) in views {
-                ensure!(cameras.iter().any(|c|c.name==*name),"motion fit: unknown camera {name} at sample {}",s.time);
+                ensure!(cameras.iter().any(|c|c.name==*name),Diagnostic::error("fit.unknownCamera",&spec.clip,format!("/samples/{sample_index}/views/{}",pointer(name)),"unknown camera name",Some(json!(name)),json!({"enum":cameras.iter().map(|c|c.name.as_str()).collect::<Vec<_>>() })));
                 for n in points.keys() {ensure!(spec.landmarks.contains_key(n),"motion fit: unmapped observation {n} in camera {name}");}
             }
             for (view,c) in cameras.iter().enumerate() {
@@ -545,7 +549,7 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
                     if let Some(o)=o {
                         ensure!(o.position.iter().all(|x|x.is_finite()) && (0.0..=1.).contains(&o.confidence)
                             && o.sigma_px.is_finite() && (0.001..=1e5).contains(&o.sigma_px),
-                            "motion fit: invalid position/confidence/sigmaPx (0.001..100000) for {} in camera {}",m.name,c.name);
+                            Diagnostic::error("fit.imageObservation",&spec.clip,format!("/samples/{sample_index}/views/{}/{}",pointer(&c.name),pointer(&m.name)),"invalid image observation",Some(json!({"position":o.position,"confidence":o.confidence,"sigmaPx":o.sigma_px})),json!({"properties":{"position":{"items":{"type":"number"}},"confidence":{"minimum":0,"maximum":1},"sigmaPx":{"minimum":0.001,"maximum":100000}}})));
                         if o.confidence==0. {zero_confidence+=1;continue;}
                         let position=c.pixels(o.position,spec.units=="normalized")
                             .with_context(||format!("landmark {} at time {}",m.name,s.time))?;
@@ -809,7 +813,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
         let c=&recipe.get("motion")["clips"][&spec.clip];
         ensure!(spec.units=="meters"&&c["ground"]==true
             &&c["from"].as_str().is_none_or(|v|v=="rest"),"motion fit: contactAnchors need a metric 3D direct-rest grounded clip");
-        ensure!(c["loop"]!=true||!spec.root_translation,"motion fit: grounded periodic fitting retains authored rootMotion; omit rootTranslation or set it false");
+        ensure!(c["loop"]!=true||!spec.root_translation,Diagnostic::error("fit.periodicRoot",&spec.clip,"/rootTranslation","periodic grounded fits retain authored root motion",Some(json!(spec.root_translation)),json!({"const":false})));
         ensure!(c["ops"].as_array().is_some_and(|ops|!ops.is_empty()&&ops.iter().all(|o|matches!(o["op"].as_str(),Some("plant"|"release")))),
             "motion fit: contactAnchors require explicit plant/release ops only");
     }

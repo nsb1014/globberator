@@ -311,8 +311,11 @@ mod tests {
         gb_render::Image::new(3,2,[127;3]).save(&path).unwrap();
         assert_eq!(read_image(&path,6).unwrap().size,[3,2]);
         let err=read_image(&path,5).err().unwrap();
-        let info=format!("{err:#}");
-        assert!(info.contains("tiny.png")&&info.contains("3x2")&&info.contains("6 pixels")&&info.contains("limit is 5")&&info.contains("reduce"),"{info}");
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("image.pngPixelBudget","/image/dimensions"));
+        assert_eq!(d.received,Some(json!({"width":3,"height":2,"pixels":6})));
+        assert_eq!(d.allowed["pixels"]["maximum"],5);
+        assert!(err.chain().any(|e| e.to_string().contains(path.to_str().unwrap())));
     }
 
     #[test]

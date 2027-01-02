@@ -17,17 +17,20 @@ use serde_json::{json as row, Value};
 use std::collections::HashMap;
 
 /// The spread at each joint, the limb's root first. One number is for the root alone.
-pub fn read(limb: &Value, joints: usize) -> Result<Vec<f64>, (&'static str, &'static str)> {
-    let wrong = |what| Err((what, "skinSpread accepts a root number or a list with up to one number per segment, each from 0 (clay.weightFalloff) to 1.5."));
+pub fn read(limb: &Value, joints: usize) -> Result<Vec<f64>, (&'static str, Option<Value>, Value)> {
     let v = match limb.get("skinSpread") {
         None | Some(Value::Null) => return Ok(vec![]),
         Some(v) => v,
     };
+    let wrong = |what| Err((what, Some(v.clone()), row!({"oneOf":[
+        {"type":"number","minimum":0.0,"maximum":1.5},
+        {"type":"array","maxItems":joints,"items":{"type":"number","minimum":0.0,"maximum":1.5}}
+    ]})));
     let list: Option<Vec<f64>> = match v { Value::Array(a) => a.iter().map(Value::as_f64).collect(), v => v.as_f64().map(|x| vec![x]) };
     match list {
         Some(l) if l.iter().any(|k| !(0.0..=1.5).contains(k)) => wrong("a spread is from 0 to 1.5"),
         Some(l) if l.len() > joints => wrong("there are more spreads than segments"),
-        Some(_) if matches!(json::s(limb, "surface"), Some("independent" | "separate")) => Err(("this limb has a surface of its own, so there is no skin across its root to spread", "skinSpread is supported on joined surfaces, not independent or separate surfaces.")),
+        Some(_) if matches!(json::s(limb, "surface"), Some("independent" | "separate")) => Err(("this limb has a surface of its own, so there is no skin across its root to spread", Some(v.clone()), row!({"const":null}))),
         Some(l) => Ok(l),
         None => wrong("a spread is a number"),
     }
@@ -234,9 +237,9 @@ mod factual_error_tests {
     #[test]
     fn invalid_spread_reports_the_accepted_form_and_range() {
         let bad = serde_json::json!({"skinSpread": 1.6});
-        let (message, fact) = read(&bad, 1).unwrap_err();
-        assert!(message.contains("0 to 1.5"));
-        assert!(fact.contains("root number") && fact.contains("1.5"));
-        assert!(!fact.contains("Try"));
+        let (_, received, allowed) = read(&bad, 1).unwrap_err();
+        assert_eq!(received,Some(row!(1.6)));
+        assert_eq!(allowed, row!({"oneOf":[{"type":"number","minimum":0.0,"maximum":1.5},{"type":"array","maxItems":1,"items":{"type":"number","minimum":0.0,"maximum":1.5}}]}));
+        assert_eq!(read(&row!({"skinSpread":1.5}),1).unwrap(), vec![1.5]);
     }
 }

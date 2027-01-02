@@ -13,7 +13,8 @@
 //! inner joint in degrees, `"rest"`, the name of another pose, or for a wing
 //! `"flank"`: folded against the body by the engine. A joint with an `axis`
 //! turns only about it, and its bends are measured around it.
-use anyhow::{bail, ensure, Result};
+use anyhow::{ensure, Result};
+use gb_core::diagnostic::{Diagnostic,pointer};
 use gb_core::{json as j,joint_intent::{self,Declaration}};
 use serde_json::{json, Map, Value};
 
@@ -40,15 +41,24 @@ pub fn field_groups() -> Vec<FieldGroup> {
     vec![FieldGroup::new("limbs.articulation",&FIELDS),FieldGroup::new("limbs.articulation.poses",&POSE_FIELDS)]
 }
 
-fn only(v: &Value, keys: &[&str], what: &str) -> Result<()> {
-    let Some(o) = v.as_object() else { bail!("{what} must be an object") };
-    for k in o.keys() { ensure!(keys.contains(&k.as_str()), "{what} has no field {k:?}; it reads {}", keys.join(", ")); }
+fn refusal(code:&'static str,uid:&str,path:&str,message:impl Into<String>,received:Option<Value>,allowed:Value)->anyhow::Error {
+    Diagnostic::error(code,uid,path,message,received,allowed).into()
+}
+fn only(v: &Value, keys: &[&str], uid:&str,path:&str) -> Result<()> {
+    let o=v.as_object().ok_or_else(||refusal("recipe.invalidField",uid,path,"must be an object",Some(v.clone()),json!({"type":"object"})))?;
+    for k in o.keys() {
+        if !keys.contains(&k.as_str()) {
+            return Err(refusal("recipe.unknownField",uid,&format!("{path}/{}",pointer(k)),format!("unknown field {k:?}"),Some(json!(k)),json!({"enum":keys})));
+        }
+    }
     Ok(())
 }
 
-fn range(v: &Value, what: &str) -> Result<()> {
+fn range(v: &Value, uid:&str,path:&str) -> Result<()> {
     let n = j::nums(v);
-    ensure!(v.as_array().is_some_and(|a| a.len() == 2) && n.len() == 2 && n[0] <= n[1], "{what} must be [min, max] in degrees");
+    if !(v.as_array().is_some_and(|a| a.len() == 2) && n.len() == 2 && n[0] <= n[1]) {
+        return Err(refusal("rig.invalidLimit",uid,path,"must be [min,max] in degrees",Some(v.clone()),json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"},"ordered":true})));
+    }
     Ok(())
 }
 
@@ -68,15 +78,14 @@ pub fn read(limb: &Value, segments: usize) -> Result<Option<Articulation>> {
     let uid = j::s(limb, "uid").unwrap_or("limb");
     let inner = segments.saturating_sub(1);
     if !limb["bendLimits"].is_null(){
-        ensure!(limb["bendLimits"].as_array().is_some_and(|a|a.len()<=inner),
-            "{uid}.bendLimits: give at most {inner} inner-joint entries");
+        if !limb["bendLimits"].as_array().is_some_and(|a|a.len()<=inner) {return Err(refusal("rig.bendLimitCount",uid,"/bendLimits",format!("at most {inner} inner-joint entries"),Some(limb["bendLimits"].clone()),json!({"type":"array","maxItems":inner})));}
     }
     let wing = [&limb["role"], &limb["motion"]].iter().any(|r| r.as_str().is_some_and(|r| r.to_ascii_lowercase().contains("wing")));
-    if !a.is_null(){only(a, &KEYS, &format!("{uid}.articulation"))?;}
+    if !a.is_null(){only(a, &KEYS,uid,"/articulation")?;}
     ensure!(segments>0||a["first"].is_null()||a["last"].is_null(),"{uid}.articulation: first and last would declare the same joint");
     let mut intents=vec![None;segments+1];
     let scoped=|raw:&Value,path:String,inner:bool|->Result<ScopedDeclaration>{
-        let declaration=joint_intent::read(raw,uid,&path,inner)?;
+        let declaration=joint_intent::read(raw,uid,&format!("/{path}"),inner)?;
         Ok(ScopedDeclaration{declaration,path})
     };
     // An "each" declaration is inherited by every actual chain bone. A
@@ -92,11 +101,11 @@ pub fn read(limb: &Value, segments: usize) -> Result<Option<Articulation>> {
     }
     let mut out = Map::new();
     if !a["root"].is_null() {
-        range(&a["root"], &format!("{uid}.articulation.root"))?;
+        range(&a["root"],uid,"/articulation/root")?;
         out.insert("root".into(), json!({"range_deg": a["root"]}));
     }
     if !a["joints"].is_null(){
-        ensure!(a["joints"].as_array().is_some_and(|x|x.len()==inner),"{uid}.articulation.joints needs one entry for each of its {inner} inner joints");
+        if !a["joints"].as_array().is_some_and(|x|x.len()==inner) {return Err(refusal("rig.innerJointCount",uid,"/articulation/joints",format!("needs {inner} inner-joint entries"),Some(a["joints"].clone()),json!({"type":"array","minItems":inner,"maxItems":inner})));}
     }
     let mut joints=vec![];
     for k in 0..inner{
@@ -107,8 +116,7 @@ pub fn read(limb: &Value, segments: usize) -> Result<Option<Articulation>> {
         let mut effective=raw.clone();
         let legacy_bounds=limb["bendLimits"].get(k).filter(|b|!b.is_null());
         if let Some(bounds)=legacy_bounds{
-            ensure!(raw.get("bend").is_none()||raw["bend"].is_null(),
-                "{what}: duplicate geometric bend declaration at bendLimits[{k}]; keep one range");
+            if raw.get("bend").is_some()&&!raw["bend"].is_null(){return Err(refusal("rig.duplicateBend",uid,&format!("/bendLimits/{k}"),"duplicate geometric bend declaration",Some(bounds.clone()),json!({"type":"null"})));}
             // Direct local range and geometric bend are different references.
             ensure!(raw.get("min").is_none()&&raw.get("max").is_none()&&!matches!(raw["type"].as_str(),Some("fixed"|"free"|"swing")),
                 "{what}: bendLimits conflicts with explicit local rotation declaration");
@@ -127,7 +135,7 @@ pub fn read(limb: &Value, segments: usize) -> Result<Option<Articulation>> {
             if raw.get("min").is_none()&&raw.get("max").is_none()&&raw["type"]!="swing"{
                 for s in &j::arr(limb,"segments")[k.min(j::arr(limb,"segments").len())..].iter().take(2).collect::<Vec<_>>(){
                     let along=j::v3(s).map_or(0.,|s|gb_core::dot(gb_core::norm(axis),gb_core::norm(s)).abs());
-                    ensure!(along<0.985,"{what}.axis runs along the bone, so turning about it would twist the limb instead of bending it");
+                    if along>=0.985{return Err(refusal("rig.bendAxis",uid,&format!("/articulation/joints/{k}/axis"),"axis runs along bone",Some(raw["axis"].clone()),json!({"normalizedBoneDot":{"exclusiveMaximum":0.985}})));}
                 }
             }
         }
@@ -137,36 +145,36 @@ pub fn read(limb: &Value, segments: usize) -> Result<Option<Articulation>> {
     }
     if !a["joints"].is_null(){out.insert("joints".into(),json!(joints));}
     if !a["poses"].is_null() {
-        let what = format!("{uid}.articulation.poses");
-        only(&a["poses"], &POSES, &what)?;
+        only(&a["poses"], &POSES,uid,"/articulation/poses")?;
         let poses = a["poses"].as_object().unwrap();
         let mut states = Map::new();
         for (name, pose) in poses {
             // A pose the animator never asks this limb for would do nothing.
-            ensure!(wing || !matches!(name.as_str(), "stand" | "move"), "{what}.{name}: only a wing holds a pose on the ground; other limbs follow their gait or action");
+            if !wing&&matches!(name.as_str(),"stand"|"move"){return Err(refusal("rig.poseRole",uid,&format!("/articulation/poses/{}",pointer(name)),"ground pose name is restricted to wing metadata",Some(json!(name)),json!({"enum":["air","water","stowed"]})));}
             // Follow names to the end, so a loop or a missing pose is an error here.
             let mut at = pose;
             let mut hops = 0;
             while let Some(next) = at.as_str().filter(|s| !matches!(*s, "rest" | "flank")) {
-                at = poses.get(next).ok_or_else(|| anyhow::anyhow!("{what}.{name} names {next:?}, which is not one of its poses"))?;
+                at = poses.get(next).ok_or_else(|| refusal("rig.unknownPose",uid,&format!("/articulation/poses/{}",pointer(name)),format!("unknown pose alias {next:?}"),Some(json!(next)),json!({"enum":poses.keys().collect::<Vec<_>>()})))?;
                 hops += 1;
-                ensure!(hops <= poses.len(), "{what}.{name} refers back to itself");
+                if hops>poses.len(){return Err(refusal("rig.poseCycle",uid,&format!("/articulation/poses/{}",pointer(name)),"pose alias cycle",Some(pose.clone()),json!({"acyclicAliases":true})));}
             }
             let state = if at == "rest" { json!("rest") } else if at == "flank" {
-                ensure!(wing, "{what}.{name}: only a wing can fold to the \"flank\"; give bends in degrees");
+                if !wing{return Err(refusal("rig.poseValue",uid,&format!("/articulation/poses/{}",pointer(name)),"flank pose applies only to wing metadata",Some(at.clone()),json!({"not":{"const":"flank"}})));}
                 json!({"flank": true})
             } else {
-                ensure!(at.as_array().is_some_and(|x| x.len() == inner && x.iter().all(Value::is_number)), "{what}.{name} must be \"rest\", \"flank\", another pose, or {inner} bends in degrees");
+                if !at.as_array().is_some_and(|x| x.len()==inner&&x.iter().all(Value::is_number)){return Err(refusal("rig.poseValue",uid,&format!("/articulation/poses/{}",pointer(name)),format!("expected {inner} bends"),Some(at.clone()),json!({"type":"array","minItems":inner,"maxItems":inner,"items":{"type":"number"}})));}
                 json!({"bend": at})
             };
-            ensure!(!wing || name != "air" || state == "rest", "{what}.air: a wing flaps from its resting shape, so it takes only \"rest\"; change the segments to change its spread");
+            if wing&&name=="air"&&state!="rest"{return Err(refusal("rig.airPose",uid,"/articulation/poses/air","wing air pose accepts rest",Some(pose.clone()),json!({"const":"rest"})));}
             states.insert(name.clone(), state);
         }
-        ensure!(poses.get("stowed").is_none() || poses.iter().any(|(k, v)| k != "stowed" && v == "stowed"),
-            "{what}.stowed is not used: name it from {}, as in \"{}\": \"stowed\"", if wing { "stand, move or water" } else { "air or water" }, if wing { "stand" } else { "air" });
+        if poses.get("stowed").is_some()&&!poses.iter().any(|(k,v)|k!="stowed"&&v=="stowed") {
+            return Err(refusal("rig.unusedPose",uid,"/articulation/poses/stowed","stowed pose is not referenced",poses.get("stowed").cloned(),json!({"referenced":true})));
+        }
         out.insert("states".into(), Value::Object(states));
     }
-    ensure!(a["sweptFlight"].is_null() || a["sweptFlight"].is_boolean(), "{uid}.articulation.sweptFlight must be true or false");
+    if !a["sweptFlight"].is_null()&&!a["sweptFlight"].is_boolean(){return Err(refusal("recipe.invalidField",uid,"/articulation/sweptFlight","sweptFlight must be Boolean or null",a.get("sweptFlight").cloned(),json!({"type":["boolean","null"]})));}
     Ok(Some(Articulation{normalized:if a.is_null(){Value::Null}else{Value::Object(out)},intents}))
 }
 
@@ -189,37 +197,41 @@ mod tests {
         assert_eq!(a.intents[2].as_ref().unwrap().path,"articulation/joints/1");
         assert_eq!(a.intents[3].as_ref().unwrap().path,"articulation/last");
         let mut dup=v.clone();dup["bendLimits"]=json!([null,[-30,80]]);
-        assert!(read(&dup,3).unwrap_err().to_string().contains("duplicate geometric bend"));
+        let d=read(&dup,3).unwrap_err().downcast::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("rig.duplicateBend","/bendLimits/1"));
+        assert_eq!(d.received,Some(json!([-30,80])));
         let mut bad=v;bad["bendLimits"]=json!([null,null,[0,10]]);
-        assert!(read(&bad,3).unwrap_err().to_string().contains("at most 2 inner-joint"));
+        let d=read(&bad,3).unwrap_err().downcast::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("rig.bendLimitCount","/bendLimits"));
+        assert_eq!(d.allowed["maxItems"],json!(2));
     }
     #[test]
     fn poses_follow_names_and_mistakes_say_what_to_fix() {
         let ok = wing(json!({"root": [0, 150], "joints": [{"bend": [10, 115]}, {}], "poses": {"stand": "stowed", "stowed": [74, 56], "air": "rest"}})).unwrap().unwrap();
         assert_eq!(ok["states"], json!({"stand": {"bend": [74, 56]}, "stowed": {"bend": [74, 56]}, "air": "rest"}));
         assert!(read(&json!({"uid": "leg"}), 3).unwrap().is_none());
-        for (bad, says) in [
-            (json!({"pose": {}}), "no field \"pose\""),
-            (json!({"root": [90, 10]}), "[min, max]"),
-            (json!({"joints": [{}]}), "each of its 2 inner joints"),
-            (json!({"joints": [{"axis": [0, 0, 0]}, {}]}), "finite nonzero direction"),
-            (json!({"joints": [{"type": "saddle"}, {}]}), "unknown or inapplicable rotation type"),
-            (json!({"poses": {"stand": "stowed"}}), "not one of its poses"),
-            (json!({"poses": {"stand": "move", "move": "stand"}}), "refers back to itself"),
-            (json!({"poses": {"stowed": [74]}}), "2 bends"),
-            (json!({"poses": {"nap": "rest"}}), "no field \"nap\""),
-            (json!({"poses": {"air": [10, 20]}}), "takes only"),
-            (json!({"poses": {"stowed": [10, 20]}}), "is not used"),
-            (json!({"joints": [{"axis": [2, 0, 0.1]}, {}]}), "runs along the bone"),
-            (json!({"joints": [{"axis": [0, 1, 0], "type": "ball"}, {}]}), "ball joint"),
-            (json!({"sweptFlight": "yes"}), "true or false"),
+        for (bad, code, path) in [
+            (json!({"pose": {}}), "recipe.unknownField","/articulation/pose"),
+            (json!({"root": [90, 10]}), "rig.invalidLimit","/articulation/root"),
+            (json!({"joints": [{}]}), "rig.innerJointCount","/articulation/joints"),
+            (json!({"joints": [{"axis": [0, 0, 0]}, {}]}), "rig.invalidFrame","/articulation/joints/0/axis"),
+            (json!({"joints": [{"type": "saddle"}, {}]}), "recipe.invalidField","/articulation/joints/0/type"),
+            (json!({"poses": {"stand": "stowed"}}), "rig.unknownPose","/articulation/poses/stand"),
+            (json!({"poses": {"stand": "move", "move": "stand"}}), "rig.poseCycle","/articulation/poses/stand"),
+            (json!({"poses": {"stowed": [74]}}), "rig.poseValue","/articulation/poses/stowed"),
+            (json!({"poses": {"nap": "rest"}}), "recipe.unknownField","/articulation/poses/nap"),
+            (json!({"poses": {"air": [10, 20]}}), "rig.airPose","/articulation/poses/air"),
+            (json!({"poses": {"stowed": [10, 20]}}), "rig.unusedPose","/articulation/poses/stowed"),
+            (json!({"joints": [{"axis": [2, 0, 0.1]}, {}]}), "rig.bendAxis","/articulation/joints/0/axis"),
+            (json!({"joints": [{"axis": [0, 1, 0], "type": "ball"}, {}]}), "rig.invalidLimit","/articulation/joints/0/axis"),
+            (json!({"sweptFlight": "yes"}), "recipe.invalidField","/articulation/sweptFlight"),
         ] {
-            let e = wing(bad.clone()).unwrap_err().to_string();
-            assert!(e.contains(says), "{bad}: {e}");
+            let e = wing(bad).unwrap_err().downcast::<Diagnostic>().unwrap();
+            assert_eq!((e.code,e.path.as_str()),(code,path));
         }
-        for (pose, says) in [(json!({"stowed": "flank"}), "only a wing"), (json!({"stand": [10, 20]}), "only a wing holds")] {
-            let e = read(&json!({"uid": "arm", "role": "arm", "articulation": {"poses": pose}}), 3).unwrap_err().to_string();
-            assert!(e.contains(says), "{e}");
+        for (pose,code,path) in [(json!({"stowed":"flank"}),"rig.poseValue","/articulation/poses/stowed"),(json!({"stand":[10,20]}),"rig.poseRole","/articulation/poses/stand")] {
+            let e=read(&json!({"uid":"arm","role":"arm","articulation":{"poses":pose}}),3).unwrap_err().downcast::<Diagnostic>().unwrap();
+            assert_eq!((e.code,e.path.as_str()),(code,path));
         }
     }
 }

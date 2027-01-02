@@ -4,6 +4,7 @@
 use super::bone_tracks::{BoneTrack, Ways};
 use super::rig::AnimRig;
 use anyhow::{bail, ensure, Context, Result};
+use gb_core::diagnostic::{Diagnostic,pointer};
 use gb_core::field_fact::FieldFact;
 use gb_core::math::*;
 use serde_json::{json, Map, Value};
@@ -26,7 +27,7 @@ pub(super) const POSE_FIELDS: &[FieldFact] = &[
 
 /// The bone tracks that `driver:NAME` stands for. `NAME` of a paired driver
 /// moves both sides, and `NAME_L` or `NAME_R` moves one.
-pub(super) fn compile(rig: &AnimRig, parents: &[Option<usize>], ways: &Ways, name: &str, value: &Value, phase: bool) -> Result<Vec<BoneTrack>> {
+pub(super) fn compile(rig: &AnimRig, parents: &[Option<usize>], ways: &Ways, name: &str, value: &Value, phase: bool, track_path:&str) -> Result<Vec<BoneTrack>> {
     let all = rig.drivers.as_object();
     let find = |n: &str| all.and_then(|d| d.get(n));
     let (spec, sides): (&Value, Vec<&str>) = match (find(name), name.strip_suffix("_L"), name.strip_suffix("_R")) {
@@ -34,35 +35,38 @@ pub(super) fn compile(rig: &AnimRig, parents: &[Option<usize>], ways: &Ways, nam
         (Some(d), ..) => (d, vec![""]),
         (None, Some(n), _) if find(n).is_some_and(|d| d["pair"] == true) => (find(n).unwrap(), vec!["_L"]),
         (None, _, Some(n)) if find(n).is_some_and(|d| d["pair"] == true) => (find(n).unwrap(), vec!["_R"]),
-        _ => bail!("no driver {name:?}; drivers: {}", all.map_or(String::new(), |d| d.keys().cloned().collect::<Vec<_>>().join(", "))),
+        _ => bail!(Diagnostic::error("motion.unknownDriver",name,track_path,"unknown driver",Some(json!(name)),json!({"enum":all.map_or(vec![],|d|d.keys().collect::<Vec<_>>())}))),
     };
     let curve: Vec<[f64; 2]> = serde_json::from_value(value.clone()).context("expected [[t, value], ...]")?;
     ensure!(!curve.is_empty() && curve.windows(2).all(|w| w[0][0] < w[1][0]) && curve[0][0] >= 0., "expected keys in strictly increasing time order");
-    ensure!(curve.iter().all(|k| (0. ..=1.).contains(&k[1])), "a driver's value goes from 0 to 1");
+    ensure!(curve.iter().all(|k| (0. ..=1.).contains(&k[1])), Diagnostic::error("motion.driverRange",name,format!("{track_path}/{}/1",curve.iter().position(|k|!(0. ..=1.).contains(&k[1])).unwrap_or(0)),"driver value outside range",Some(json!(curve.iter().find(|k|!(0. ..=1.).contains(&k[1])).map(|k|k[1]))),json!({"minimum":0,"maximum":1})));
     ensure!(!phase || curve.last().unwrap()[0] <= 1., "overlay phase must be in 0..1");
     for k in spec.as_object().context("a driver is {pair, moves}")?.keys() { ensure!(DRIVER_FIELDS.iter().any(|f| f.key == k.as_str()), "unknown driver field {k:?} (valid: pair, moves, note)"); }
+    let source_name=all.and_then(|map|map.iter().find(|(_,d)|std::ptr::eq(*d,spec)).map(|(n,_)|n.as_str())).unwrap_or(name);
     let moves = spec["moves"].as_object().filter(|m| !m.is_empty()).context("a driver needs moves")?;
     let (mut poses, mut turns) = (vec![], vec![]);
     for side in sides {
         for (key, v) in moves {
             let at = || format!("motion.drivers.{}.moves.{key}", name);
+            let source_path=format!("/motion/drivers/{}/moves/{}",pointer(source_name),pointer(key));
+            let first=turns.len();
             ensure!(v.get("interpolation").is_none(), "{}: interpolation is a clip time-track option, not a driver value-space move", at());
             if let Some(limb) = key.strip_prefix("pose:") {
-                poses.extend(pose(rig, &format!("{limb}{side}"), v).with_context(at)?);
+                poses.extend(pose(rig, &format!("{limb}{side}"), v,&source_path).with_context(at)?);
             } else if let Some(k) = key.strip_prefix("bone:") {
                 let (bone, channel) = k.rsplit_once('.').with_context(at)?;
-                turns.push(BoneTrack::parse(&format!("{bone}{side}.{channel}"), &mirrored(v, channel, side), &rig.names, parents, true, ways).with_context(at)?);
+                turns.push(BoneTrack::parse(&format!("{bone}{side}.{channel}"), &mirrored(v, channel, side), &rig.names, parents, true, ways,&source_path).with_context(at)?);
             } else if let Some(k) = key.strip_prefix("row:") {
                 let (row, channel) = k.rsplit_once('.').with_context(at)?;
-                for (bone, keys) in pieces(rig, row, side, v).with_context(at)? {
-                    turns.push(BoneTrack::parse(&format!("{bone}.{channel}"), &mirrored(&keys, channel, side), &rig.names, parents, true, ways).with_context(at)?);
+                for (bone, keys) in pieces(rig, row, side, v,&source_path).with_context(at)? {
+                    turns.push(BoneTrack::parse(&format!("{bone}.{channel}"), &mirrored(&keys, channel, side), &rig.names, parents, true, ways,&source_path).with_context(at)?);
                 }
             } else if let Some(shape) = key.strip_prefix("shape:") {
                 turns.push(BoneTrack::shape(&format!("{shape}{side}"), v, &rig.shapes, true).with_context(at)?);
             } else { bail!("{}: expected bone:NAME.CHANNEL, row:UID.CHANNEL, pose:LIMB or shape:NAME", at()); }
+            for t in turns[first..].iter().filter(|t|!t.shapes()) { ensure!(t.starts_from_nothing(), Diagnostic::error("motion.driverRestMove",name,&source_path,"driver moves rest at zero",Some(v.clone()),json!({"relation":"nonshape move starts at zero"}))); }
         }
     }
-    for t in turns.iter().filter(|t| !t.shapes()) { ensure!(t.starts_from_nothing(), "motion.drivers.{name}: every move starts from 0, because at 0 a driver changes nothing; build the part where it should rest"); }
     // A pose sets where a limb goes, and reads the segments it leaves alone
     // where the other moves put them. Those moves add to the ones it sets.
     let set: Vec<usize> = poses.iter().map(|p| p.first()).collect();
@@ -88,7 +92,7 @@ fn mirrored(v: &Value, channel: &str, side: &str) -> Value {
 }
 
 /// The bones of a row with their own keys, evenly between the first's and the last's.
-fn pieces(rig: &AnimRig, row: &str, side: &str, v: &Value) -> Result<Vec<(String, Value)>> {
+fn pieces(rig: &AnimRig, row: &str, side: &str, v: &Value, path:&str) -> Result<Vec<(String, Value)>> {
     for k in v.as_object().context("expected {first, last}, the keys of the row's first and last pieces")?.keys() { ensure!(ROW_FIELDS.iter().any(|f| f.key == k.as_str()), "unknown field {k:?} (valid: first, last)"); }
     let read = |k: &str| -> Result<Vec<Vec<f64>>> { serde_json::from_value(v[k].clone()).with_context(|| format!("{k}: expected rows of numbers")) };
     let (a, b) = (read("first")?, read("last")?);
@@ -107,7 +111,7 @@ fn pieces(rig: &AnimRig, row: &str, side: &str, v: &Value) -> Result<Vec<(String
     };
     let mut n = 0;
     while rig.names.contains(&format!("{row}_{}{side}", n + 1)) { n += 1; }
-    ensure!(n > 0, "no bones {row}_1{side}, {row}_2{side}, ...; give the row's pieces a bone each with \"joint\": true{}", if side.is_empty() { ", and set pair on the driver if they come in pairs" } else { "" });
+    ensure!(n > 0, Diagnostic::error("motion.driverUnknownRow",row,path,"row has no bones",Some(json!(format!("{row}_1{side}"))),json!({"relation":"row has at least one resolved bone"})));
     Ok((0..n).map(|i| {
         let t = if n > 1 { i as f64 / (n - 1) as f64 } else { 0. };
         let keys: Vec<Vec<f64>> = at.iter().map(|&v| {
@@ -121,7 +125,7 @@ fn pieces(rig: &AnimRig, row: &str, side: &str, v: &Value) -> Result<Vec<(String
 
 /// Turn each segment of a limb to its aim. Only directions change, so every
 /// bone keeps its length.
-fn pose(rig: &AnimRig, limb: &str, v: &Value) -> Result<Vec<BoneTrack>> {
+fn pose(rig: &AnimRig, limb: &str, v: &Value, path:&str) -> Result<Vec<BoneTrack>> {
     let hits: Vec<_> = rig.limbs.iter().filter(|l| l.key == limb || l.uid == limb).collect();
     ensure!(!hits.is_empty(), "no limb {limb:?}; limbs: {}", rig.limbs.iter().map(|l| l.key.as_str()).collect::<Vec<_>>().join(", "));
     let rows = v.as_array().filter(|r| !r.is_empty()).context("expected a list with one {aim, face, from, to} for each segment, or null to leave one alone")?;
@@ -140,7 +144,7 @@ fn pose(rig: &AnimRig, limb: &str, v: &Value) -> Result<Vec<BoneTrack>> {
             let way = |f: &str| -> Result<Option<V3>> {
                 if row[f].is_null() { return Ok(None); }
                 let [x, y, z]: V3 = serde_json::from_value(row[f].clone()).with_context(|| format!("segment {k}: {f} is a direction [out, up, forward]"))?;
-                ensure!(len([x, y, z]) > 1e-9, "segment {k}: {f} has no direction");
+                ensure!(len([x, y, z]) > 1e-9, Diagnostic::error("motion.driverDirection",limb,format!("{path}/{k}/{f}"),"zero direction",Some(json!([x,y,z])),json!({"norm":{"exclusiveMinimum":1e-9}})));
                 Ok(Some(norm([x * across, y, z])))
             };
             let aim = way("aim")?.with_context(|| format!("segment {k}: needs an aim"))?;

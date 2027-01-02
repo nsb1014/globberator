@@ -15,7 +15,7 @@ use crate::diagnostic::Diagnostic;
 use crate::json;
 use crate::math::*;
 use anyhow::{anyhow, bail, Result};
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
 pub const FORMAT: &str = "globberator.recipe";
@@ -224,16 +224,14 @@ impl Recipe {
             Some(FORMAT) => {}
             Some(OLD_FORMAT) => return Err(Diagnostic::error("recipe.oldFormat", self.name(), "/format",
                 format!("{OLD_FORMAT:?} is an older recipe format that this engine no longer reads"),
-                format!("The accepted header is \"format\": {FORMAT:?}, \"version\": {VERSION}. Older version 2 differed only in the header; \
-                    older version 1 ignored station fields (x, roll, left, right, dorsal, ventral, exponent, contour) now read by this engine. \
-                    Attachment frames default to trunk-local axes; mount.frame=\"world\" retains world-axis directions")).into()),
+                self.0.get("format").cloned(), json!({"const":FORMAT})).into()),
             _ => return Err(Diagnostic::error("recipe.format", self.name(), "/format", format!("expected a {FORMAT} recipe"),
-                format!("Set \"format\": {FORMAT:?}")).into()),
+                self.0.get("format").cloned(), json!({"const":FORMAT})).into()),
         }
         if let Some(v) = self.0.get("version").filter(|v| v.as_u64() != Some(VERSION)) {
             return Err(Diagnostic::error("recipe.unsupportedVersion", self.name(), "/version",
                 format!("recipe version {v} is not supported; this engine reads version {VERSION}"),
-                format!("This parser accepts the schema of version {VERSION} only")).into());
+                Some(v.clone()), json!({"const":VERSION})).into());
         }
         let spine = json::arr(&self.0, "spine");
         if spine.len() < 2 && !(self.get("spine").is_null() && self.get("body")["part"].is_string()) { bail!("recipe needs at least two spine stations"); }
@@ -258,19 +256,19 @@ impl Recipe {
             if !TOP_LEVEL_KEYS.contains(&key.as_str()) {
                 return Err(Diagnostic::error("recipe.unknownField", name, format!("/{}", crate::diagnostic::pointer(key)),
                     format!("top-level field {key:?} is not part of a recipe"),
-                    format!("Remove it, or check the spelling against: {}", TOP_LEVEL_KEYS.join(", "))).into());
+                    Some(json!(key)), json!({"enum":TOP_LEVEL_KEYS})).into());
             }
         }
         if let Some(v) = self.0.get("scale").filter(|v| !v.is_object()) {
             return Err(Diagnostic::error("recipe.invalidField", &name, "/scale",
                 format!("scale is {v}, expected an object"),
-                "scale accepts positive finite metersPerUnit or landmark fields measure/meters; omission uses 1 metre per unit").into());
+                Some(v.clone()), json!({"type":"object"})).into());
         }
         for key in ["metersPerUnit", "meters"] {
             if let Some(v) = self.get("scale").get(key).filter(|v| !v.as_f64().is_some_and(|x| x.is_finite() && x > 0.0)) {
                 return Err(Diagnostic::error("recipe.invalidField", &name, format!("/scale/{key}"),
                     format!("scale {key} is {v}, expected a number above 0"),
-                    format!("/scale/{key} accepts a positive finite JSON number of metres")).into());
+                    Some(v.clone()), json!({"type":"number","exclusiveMinimum":0})).into());
             }
         }
         // Refuse a retired generator before its obsolete parameters are validated.
@@ -281,7 +279,7 @@ impl Recipe {
             {
                 return Err(Diagnostic::error("recipe.retiredTip", json::s(limb, "uid").unwrap_or(&name),
                     format!("/limbs/{i}/tip/part"), format!("tip generator {part:?} has been retired"),
-                    "The accepted tip generator is prims.").into());
+                    Some(json!(part)), json!({"const":"prims"})).into());
             }
         }
         self.validate_nested()?;
@@ -291,13 +289,13 @@ impl Recipe {
             let id = json::s(s, "id").unwrap_or("").to_string();
             if id.is_empty() {
                 return Err(Diagnostic::error("recipe.invalidField", name, format!("/spine/{i}/id"),
-                    format!("spine station {i} has no id"), format!("Set /spine/{i}/id to a unique name such as \"s{i}\"")).into());
+                    format!("spine station {i} has no id"), s.get("id").cloned(), json!({"type":"string","minLength":1})).into());
             }
             for key in s.as_object().into_iter().flat_map(|o| o.keys()) {
                 if !STATION_KEYS.contains(&key.as_str()) {
                     return Err(Diagnostic::error("recipe.unknownField", id.clone(), format!("/spine/{i}/{}", crate::diagnostic::pointer(key)),
                         format!("station {id} field {key:?} is not part of a station"),
-                        format!("Remove it; stations read only {}", STATION_KEYS.join(", "))).into());
+                        Some(json!(key)), json!({"enum":STATION_KEYS})).into());
                 }
             }
             station(s, i)?;
@@ -318,14 +316,14 @@ impl Recipe {
         if let Some(u) = nested_unknown(&self.0).into_iter().next() {
             return Err(Diagnostic::error("recipe.unknownField", &u.id, u.path,
                 format!("{} field {:?} is not part of a recipe", u.what, u.key),
-                format!("Remove it, or check the spelling against: {}", u.allowed.join(", "))).into());
+                Some(json!(u.key)), json!({"enum":u.allowed})).into());
         }
         for (kind, items) in [("limbs", self.limbs()), ("parts", self.parts())] {
             for (i, item) in items.iter().enumerate() {
                 if let Some(v) = item.get("pivot").filter(|v| v.as_str() != Some("mount")) {
                     return Err(Diagnostic::error("recipe.invalidField", json::s(item, "uid").unwrap_or(""),
                         format!("/{kind}/{i}/pivot"), format!("pivot is {v}, expected \"mount\""),
-                        "pivot=\"mount\" keeps the authored root; omitted pivot uses automatic centering").into());
+                        Some(v.clone()), json!({"const":"mount"})).into());
                 }
             }
         }
@@ -349,18 +347,18 @@ pub fn station(s: &Value, i: usize) -> Result<Station> {
                 Some(x) => Ok(Some(x)),
                 None => Err(Diagnostic::error("recipe.invalidField", id.clone(), format!("/spine/{i}/{key}"),
                     format!("station {id} {key} is {v}, expected a finite number"),
-                    format!("Set /spine/{i}/{key} to a finite number")).into()),
+                    Some(v.clone()), json!({"type":"number"})).into()),
             },
         }
     };
     let extent = |key: &str, fallback: Option<f64>, base: &str| -> Result<f64> {
         let v = num(key)?.or(fallback).ok_or_else(|| Diagnostic::error("recipe.invalidField", id.clone(), format!("/spine/{i}/{base}"),
-            format!("station {id} has no {base} and no {key}"), format!("A finite positive {base} or {key} extent is required")))?;
+            format!("station {id} has no {base} and no {key}"), None, json!({"type":"number","exclusiveMinimum":0,"alternativeField":key})))?;
         if v <= 0.0 {
             let k = if s.get(key).is_some() { key } else { base };
             return Err(Diagnostic::error("recipe.invalidField", id.clone(), format!("/spine/{i}/{k}"),
                 format!("station {id} {k} is {v}, expected a finite number greater than 0"),
-                format!("/spine/{i}/{k} accepts finite positive numbers")).into());
+                Some(json!(v)), json!({"type":"number","exclusiveMinimum":0})).into());
         }
         Ok(v)
     };
@@ -370,7 +368,7 @@ pub fn station(s: &Value, i: usize) -> Result<Station> {
         match num(key)? {
             Some(v) if v <= 0.0 => Err(Diagnostic::error("recipe.invalidField", id.clone(), format!("/spine/{i}/{key}"),
                 format!("station {id} {key} is {v}, expected a finite number greater than 0"),
-                format!("/spine/{i}/{key} accepts finite positive numbers")).into()),
+                Some(json!(v)), json!({"type":"number","exclusiveMinimum":0})).into()),
             v => Ok(v),
         }
     };
@@ -386,7 +384,7 @@ pub fn station(s: &Value, i: usize) -> Result<Station> {
     if !(1.0..=16.0).contains(&exponent) {
         return Err(Diagnostic::error("recipe.invalidField", id, format!("/spine/{i}/exponent"),
             format!("station {} exponent is {exponent}, expected 1 to 16", json::s(s, "id").unwrap_or("")),
-            "Exponent range is 1 to 16 inclusive; omitted exponent is 2").into());
+            Some(json!(exponent)), json!({"type":"number","minimum":1,"maximum":16})).into());
     }
     Ok(Station {
         x: num("x")?.unwrap_or(0.0), y: num("y")?.unwrap_or(0.0), z: num("z")?.unwrap_or(0.0),
@@ -546,8 +544,8 @@ mod retired_tip_tests {
             let d = bad.downcast_ref::<Diagnostic>().expect("precise recipe diagnostic");
             assert_eq!(d.code, "recipe.retiredTip");
             assert_eq!(d.path, "/limbs/1/tip/part");
-            assert!(d.message.contains(part), "{d}");
-            assert_eq!(d.fix, "The accepted tip generator is prims.");
+            assert_eq!(d.received, Some(json!(part)));
+            assert_eq!(d.allowed, json!({"const":"prims"}));
         }
     }
 

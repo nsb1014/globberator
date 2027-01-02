@@ -10,7 +10,7 @@ mod material;
 #[cfg(test)]
 mod skin_motion_tests;
 
-pub(super) enum P { I(i32), L(i64), D(f64), F(f32), S(String), R(Vec<u8>), IA(Vec<i32>), LA(Vec<i64>), DA(Vec<f64>), FA(Vec<f32>) }
+pub(super) enum P { I(i32), L(i64), D(f64), S(String), R(Vec<u8>), IA(Vec<i32>), LA(Vec<i64>), DA(Vec<f64>), FA(Vec<f32>) }
 pub(super) struct N { name: &'static str, props: Vec<P>, children: Vec<N> }
 impl N {
     pub(super) fn new(name:&'static str,props:Vec<P>)->Self {Self{name,props,children:vec![]}}
@@ -38,7 +38,7 @@ impl N {
 impl P {
     fn size(&self)->Result<usize>{
         let (prefix,count,width)=match self{
-            P::I(_)|P::F(_)=>(1,1,4),P::L(_)|P::D(_)=>(1,1,8),
+            P::I(_)=>(1,1,4),P::L(_)|P::D(_)=>(1,1,8),
             P::S(s)=>(5,s.len(),1),P::R(s)=>(5,s.len(),1),
             P::IA(a)=>(13,a.len(),4),P::LA(a)=>(13,a.len(),8),P::DA(a)=>(13,a.len(),8),P::FA(a)=>(13,a.len(),4),
         };
@@ -49,7 +49,7 @@ impl P {
         macro_rules! array {($tag:expr,$a:expr,$w:expr)=>{{o.push($tag);o.extend(u32::try_from($a.len())?.to_le_bytes());o.extend(0u32.to_le_bytes());o.extend(u32::try_from($a.len().checked_mul($w).context("FBX array overflow")?)?.to_le_bytes());for v in $a{o.extend(v.to_le_bytes());}}}}
         match self{
             P::I(v)=>{o.push(b'I');o.extend(v.to_le_bytes());},P::L(v)=>{o.push(b'L');o.extend(v.to_le_bytes());},
-            P::F(v)=>{o.push(b'F');o.extend(v.to_le_bytes());},P::D(v)=>{o.push(b'D');o.extend(v.to_le_bytes());},
+            P::D(v)=>{o.push(b'D');o.extend(v.to_le_bytes());},
             P::S(v)=>bytes(o,b'S',v.as_bytes())?,P::R(v)=>bytes(o,b'R',v)?,
             P::IA(a)=>array!(b'i',a,4),P::LA(a)=>array!(b'l',a,8),P::FA(a)=>array!(b'f',a,4),P::DA(a)=>array!(b'd',a,8),
         };Ok(())
@@ -182,7 +182,7 @@ fn write_fbx_impl(bytes:&[u8],limits:&Limits,hz:Option<f64>)->Result<FbxWriteRes
     ensure!(hz.is_finite()&&hz>=1.&&hz<=limits.max_sample_rate_hz,"invalid FBX animation frame rate");
     ensure!(doc["asset"]["version"].as_str()==Some("2.0"),"expected glTF 2.0");
     for b in list(doc,"buffers")?{ensure!(b.get("uri").is_none(),"external/data-URI GLB buffers unsupported");}
-    for e in list(doc,"extensionsRequired")?{bail!("required glTF extension unsupported: {e}");}
+    if let Some(e) = list(doc,"extensionsRequired")?.first(){bail!("required glTF extension unsupported: {e}");}
     let mut ctx=Scene{glb:&glb,limits,model_ids:vec![],global:vec![],objects:vec![],connections:vec![],next_id:1000,notes:Notes::default(),morph_ids:vec![],vertices:0,corners:0,morph_rows:0,morph_corner_rows:0,estimated_bytes:0,targets:0,image_bytes:0,image_budget:crate::textures::Budget::new(limits),texture_count:0,material_ids:BTreeMap::new(), video_ids:BTreeMap::new()};
     ctx.note("consumerCompatibility","Maya, Unity and Unreal Engine compatibility unverified","export","Maya, Unity and Unreal Engine compatibility has not been independently verified");
     for e in list(doc,"extensionsUsed")? {
@@ -203,7 +203,8 @@ fn write_fbx_impl(bytes:&[u8],limits:&Limits,hz:Option<f64>)->Result<FbxWriteRes
     ctx.model_ids=selected.iter().map(|on|if *on{id(&mut ctx.next_id)}else{0}).collect();
     ctx.global=vec![IDENTITY;nodes.len()];ctx.morph_ids=vec![vec![];nodes.len()];
     let mut joint_nodes=BTreeSet::new();
-    for (i,node) in nodes.iter().enumerate(){if !selected[i]{continue}if let Some(k)=node.get("skin"){
+    for (i,node) in nodes.iter().enumerate(){if !selected[i]{continue}
+        if let Some(k)=node.get("skin"){
         ensure!(node.get("mesh").is_some(),"skin node must reference a mesh");let skin=indexed(doc,"skins",index(k,"skin")?)?;
         for j in list(skin,"joints")?{let j=index(j,"joint")?;ensure!(j<nodes.len()&&selected[j],"skin joint lies outside default scene");joint_nodes.insert(j);}
     }}

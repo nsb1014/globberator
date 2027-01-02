@@ -28,7 +28,8 @@ impl Kind {
 
 pub(crate) struct Finding {
     pub flag: Value,
-    // Dense triangle indices, consumed directly by inspect, never serialized.
+    // Dense triangle indices for independent region-evidence tests, never serialized.
+    #[cfg(test)]
     pub faces: Vec<usize>,
 }
 
@@ -427,6 +428,7 @@ pub(crate) fn find_declared(asset: &Asset, clips: &[Clip], rules: &Rules) -> Vec
             }
             out.push(Finding {
                 flag,
+                #[cfg(test)]
                 faces: p.faces,
             });
         }

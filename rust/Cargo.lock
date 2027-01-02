@@ -219,6 +219,7 @@ dependencies = [
  "anyhow",
  "gb-core",
  "rayon",
+ "serde_json",
 ]
 
 [[package]]
@@ -274,6 +275,7 @@ name = "gb-gltf"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "gb-core",
  "serde_json",
 ]
 
@@ -307,6 +309,7 @@ version = "0.3.0"
 dependencies = [
  "gb-core",
  "rapier3d-f64",
+ "serde_json",
 ]
 
 [[package]]

@@ -251,7 +251,7 @@ fn unknown_fields_bad_values_and_folds_are_refused_with_a_pointer() {
         let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{name}: no diagnostic: {err:#}"));
         assert_eq!((d.code, d.path.as_str()), (code, path), "{name}: {d:?}");
         if code == "spine.foldover" { assert!(["b", "c", "d"].contains(&d.id.as_str()), "{d:?}"); }
-        if code == "spine.reversal" { assert!(d.fix.contains("no more than 150 degrees") && d.message.contains("degrees"), "{d:?}"); }
+        if code == "spine.reversal" { assert_eq!(d.allowed["maximum"].as_f64(),Some(150.)); assert!(d.received.as_ref().and_then(Value::as_f64).unwrap()>150.); }
     }
 }
 

@@ -42,7 +42,7 @@ impl Direct {
                 if let Some(bone) = key.strip_prefix("bone:") {
                     ensure!(bone.ends_with(".rotation") || bone.ends_with(".translation"),
                         "{path}: spineless rest clips support bone rotation and translation; slides and glides are not supported yet");
-                    bones.push(BoneTrack::parse(bone, v, &names, &parents, field == "overlay", &ways).context(path)?);
+                    bones.push(BoneTrack::parse(bone, v, &names, &parents, field == "overlay", &ways,&format!("/motion/clips/{}/{field}/{}",pointer(name),pointer(key))).context(path)?);
                 } else if let Some(shape) = key.strip_prefix("shape:") {
                     bones.push(BoneTrack::shape(shape, v, &shape_names, field == "overlay").context(path)?);
                 } else { bail!("{path}: spineless rest clips use bone:NAME.rotation, bone:NAME.translation or shape:NAME"); }
@@ -62,7 +62,7 @@ impl Direct {
         let frames = (duration * fps).round().max(2.);
         ensure!((frames+1.) * names.len() as f64 <= 8_000_000., "{at}: more than 8 million bone samples");
         ensure!(duration as f32 / frames as f32 > 0., "{at}: key times are too short to distinguish in glTF");
-        if let Some(path) = &path { ensure!((path.last().unwrap()[0] - duration).abs() < 1e-9, "{at}.rootMotion: last key must equal clip length {duration}"); }
+        if let Some(path) = &path { root_end(name,path,duration)?; }
         let looped = match spec.get("loop") {
             None => false,
             Some(v) => v.as_bool().with_context(|| format!("{at}.loop: expected true or false"))?,

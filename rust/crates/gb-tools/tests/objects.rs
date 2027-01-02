@@ -127,8 +127,7 @@ fn an_object_needs_a_bone() {
     r["parts"] = json!([{"uid": "ball", "part": "blob", "surface": "separate", "mount": {"bind": ["tail", "mid", 0], "theta": 90}, "params": {"radii": [0.1, 0.1, 0.1]}}]);
     // This intentionally missing-bone fixture no longer has a shell.
     r["rig"]["constraints"].as_object_mut().unwrap().remove("shell");
-    let e = build(&r).err().unwrap().to_string();
-    assert!(e.contains("ball") && e.contains("bone of its own"), "{e}");
+    let e=build(&r).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"rig.separateObjectBone");assert_eq!(d.path,"/parts/0/surface");assert_eq!(d.id,"ball");
 }
 
 /// Triangles of every mesh in a file: the creature's levels first, then the objects'.
@@ -219,8 +218,7 @@ fn an_edited_object_is_read_as_a_viewer_would_or_refused() {
     assert_eq!(seen(&moved), plain);
     for (name, key, value, say) in [("shell_LOD1", "extras", json!({"globberator": {"object": "shell", "lod": 9}}), "no detail level 9"), ("shell_LOD0", "skin", Value::Null, "skeleton"),
         ("shell_LOD2", "extras", json!({"globberator": {"object": 3, "lod": 2}}), "no name")] {
-        let e = load(&|j| { let k = node(j, name); j["nodes"][k][key] = value.clone(); }).err().unwrap().to_string();
-        assert!(e.contains(name) && e.contains(say) && e.contains("extras"), "{e}");
+        let e=load(&|j|{let k=node(j,name);j["nodes"][k][key]=value.clone();}).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();let (code,path)=match say{"no detail level 9"=>("glb.objectLod","/extras/globberator/lod"),"skeleton"=>("glb.objectSkin","/skin"),_=>("glb.objectName","/extras/globberator/object")}; assert_eq!(d.code,code);assert!(d.path.ends_with(path));assert_eq!(d.id,name);assert!(d.received.is_some());
     }
     // Without the mark it is a mesh like any other.
     let bare = load(&|j| for n in j["nodes"].as_array_mut().unwrap() { if let Some(o) = n.as_object_mut() { o.remove("extras"); } }).unwrap();

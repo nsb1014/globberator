@@ -834,7 +834,7 @@ mod tests {
         // Allow reading and writing but not deletion/replacement.
         let held = fs::OpenOptions::new().read(true).share_mode(3).open(&final_path).unwrap();
         let err = pending.finish().unwrap_err();
-        assert!(err.to_string().contains("locked.bin"));
+        assert_eq!(err.kind(),io::ErrorKind::PermissionDenied);
         drop(held);
         assert_eq!(fs::read(&final_path).unwrap(), b"old");
     }
@@ -865,6 +865,6 @@ mod appearing {
         });
         assert!(refused.is_empty(), "{} refused, first: {}", refused.len(), refused[0]);
         std::os::unix::fs::symlink(dir.join("nowhere"), dir.join("broken")).unwrap();
-        for p in ["broken", "broken/inside"] { assert!(resolve(&dir.join(p)).unwrap_err().to_string().contains("unresolved filesystem link")); }
+        for p in ["broken", "broken/inside"] { assert_eq!(resolve(&dir.join(p)).unwrap_err().kind(),io::ErrorKind::InvalidInput); }
     }
 }

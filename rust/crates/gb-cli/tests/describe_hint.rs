@@ -10,8 +10,11 @@ fn describe_missing_known_part_suggests_explicit_flag_without_hiding_file_errors
     let hint = "globberator describe --part profile_body";
     let missing = run(&["describe","profile_body"]);
     assert!(!missing.status.success());
-    let error = String::from_utf8_lossy(&missing.stderr);
-    assert!(error.contains(hint) && error.contains("profile_body"), "{error}");
+    let error:Value=serde_json::from_slice(&missing.stderr).unwrap();
+    let d=&error["diagnostic"];
+    assert_eq!(d["code"],"describe.generatorAsRecipe");
+    assert_eq!(d["received"],"profile_body");
+    assert_eq!(d["allowed"]["oneOf"][1]["properties"]["--part"]["const"],"profile_body");
     let card = run(&["describe","--part","profile_body"]);
     assert!(card.status.success(), "{}", String::from_utf8_lossy(&card.stderr));
     assert_eq!(serde_json::from_slice::<Value>(&card.stdout).unwrap()["id"],"profile_body");
@@ -32,7 +35,10 @@ fn describe_missing_known_part_suggests_explicit_flag_without_hiding_file_errors
     let mut line=String::new(); assert!(output.read_line(&mut line).unwrap()>0);
     let reply:Value=serde_json::from_str(&line).unwrap();
     assert_eq!(reply["result"]["isError"],true,"{reply}");
-    assert!(reply["result"]["content"][0]["text"].as_str().unwrap().contains(hint),"{reply}");
+    let error:Value=serde_json::from_str(reply["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(error["diagnostic"]["code"],"describe.generatorAsRecipe");
+    assert_eq!(error["diagnostic"]["received"],"profile_body");
+    assert_eq!(error["diagnostic"]["allowed"]["oneOf"][1]["properties"]["--part"]["const"],"profile_body");
     drop(input); child.kill().ok(); child.wait().unwrap();
 
     // An actual file with the identical bare name takes precedence.

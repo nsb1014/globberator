@@ -202,17 +202,17 @@ pub fn resolve(recipe: &Recipe, meshes: &[DirectMesh], voxel: f64) -> Result<Lay
     for (i, p) in parts.iter().enumerate() {
         let Some(l) = p.get("layer") else { continue };
         let uid = json::s(p, "uid").unwrap_or("");
-        let fail = |at: &str, message: String, fix: &str| -> anyhow::Error { Diagnostic::error("layer.invalid", uid, format!("/parts/{i}/layer{at}"), format!("part {uid}: {message}"), fix).into() };
-        let o = l.as_object().ok_or_else(|| fail("", "layer is an object".into(), "Write {\"next\": \"over\"} on a row, or {\"over\": \"UID\"}"))?;
-        if let Some(k) = o.keys().find(|k| !LAYER_KEYS.contains(&k.as_str()) && !k.starts_with('_')) { return Err(fail(&format!("/{}", pointer(k)), format!("layer has no field {k:?}"), "Use next, over and gap")); }
-        let gap = match l.get("gap") { None => 0.1 * voxel, Some(g) => g.as_f64().filter(|g| *g >= 0.0).ok_or_else(|| fail("/gap", "gap is a distance, 0 or more".into(), "Give a number"))? };
+        let fail = |at: &str, message: String, received: Option<Value>, allowed: Value| -> anyhow::Error { Diagnostic::error("layer.invalid", uid, format!("/parts/{i}/layer{at}"), format!("part {uid}: {message}"), received, allowed).into() };
+        let o = l.as_object().ok_or_else(|| fail("", "layer is an object".into(), Some(l.clone()), serde_json::json!({"type":"object"})))?;
+        if let Some(k) = o.keys().find(|k| !LAYER_KEYS.contains(&k.as_str()) && !k.starts_with('_')) { return Err(fail(&format!("/{}", pointer(k)), format!("layer has no field {k:?}"), Some(serde_json::json!(k)), serde_json::json!({"enum":LAYER_KEYS}))); }
+        let gap = match l.get("gap") { None => 0.1 * voxel, Some(g) => g.as_f64().filter(|g| *g >= 0.0).ok_or_else(|| fail("/gap", "gap is a distance, 0 or more".into(), Some(g.clone()), serde_json::json!({"type":"number","minimum":0})))? };
         let over: Vec<&str> = match l.get("over") {
             None => vec![],
             Some(Value::String(s)) => vec![s],
             Some(Value::Array(a)) if a.iter().all(Value::is_string) => a.iter().filter_map(Value::as_str).collect(),
-            Some(_) => return Err(fail("/over", "over names a part or row".into(), "Give a uid, or a list of them")),
+            Some(_) => return Err(fail("/over", "over names a part or row".into(), l.get("over").cloned(), serde_json::json!({"oneOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]}))),
         };
-        if let Some(n) = over.iter().find(|n| !parts.iter().any(|q| q["uid"] == **n)) { return Err(fail("/over", format!("no part {n:?}"), "Name a part or row of thin pieces")); }
+        if let Some(n) = over.iter().find(|n| !parts.iter().any(|q| q["uid"] == **n)) { return Err(fail("/over", format!("no part {n:?}"), Some(serde_json::json!(n)), serde_json::json!({"enum":parts.iter().filter_map(|p|p["uid"].as_str()).collect::<Vec<_>>()}))); }
         // Pieces of the same row that this one lies over.
         let (row, k) = (json::s(l, "_row"), l["_index"].as_u64().unwrap_or(0) as usize);
         let mut under: Vec<String> = over.iter().map(|s| s.to_string()).collect();
@@ -220,28 +220,28 @@ pub fn resolve(recipe: &Recipe, meshes: &[DirectMesh], voxel: f64) -> Result<Lay
             (Some("over"), _, Some(r)) => under.extend((0..k).map(|j| gb_core::row::piece(r, j))),
             (Some("under"), _, Some(r)) => under.extend((k + 1..l["_count"].as_u64().unwrap_or(0) as usize).map(|j| gb_core::row::piece(r, j))),
             (_, None, _) => {}
-            (Some("over" | "under"), _, None) => return Err(fail("/next", "next orders the pieces of a row, and this part has none".into(), "next requires a row; over accepts another part or row UID")),
-            _ => return Err(fail("/next", "next is \"over\" or \"under\"".into(), "Say how each next piece lies on the one before it")),
+            (Some("over" | "under"), _, None) => return Err(fail("/next", "next orders the pieces of a row, and this part has none".into(), l.get("next").cloned(), serde_json::json!({"not":{}}))),
+            _ => return Err(fail("/next", "next is \"over\" or \"under\"".into(), l.get("next").cloned(), serde_json::json!({"enum":["over","under"]}))),
         }
-        if under.is_empty() && l.get("next").is_none() { return Err(fail("", "nothing to lie over".into(), "Write {\"next\": \"over\"} on a row, or {\"over\": \"UID\"}")); }
+        if under.is_empty() && l.get("next").is_none() { return Err(fail("", "nothing to lie over".into(), Some(l.clone()), serde_json::json!({"anyOf":[{"required":["next"]},{"required":["over"]}]}))); }
         let tilt = match l.get("tilt") {
             None => None,
-            Some(_) if l.get("next").is_none() => return Err(fail("/tilt", "tilt leans the pieces of a row on each other".into(), "Use it with next")),
-            Some(t) => Some(t.as_f64().filter(|t| (0.0..=60.0).contains(t)).ok_or_else(|| fail("/tilt", "tilt is an angle from 0 to 60 degrees".into(), "Give a number, or leave it out to have it worked out"))?),
+            Some(_) if l.get("next").is_none() => return Err(fail("/tilt", "tilt leans the pieces of a row on each other".into(), l.get("tilt").cloned(), serde_json::json!({"not":{}}))),
+            Some(t) => Some(t.as_f64().filter(|t| (0.0..=60.0).contains(t)).ok_or_else(|| fail("/tilt", "tilt is an angle from 0 to 60 degrees".into(), Some(t.clone()), serde_json::json!({"type":"number","minimum":0.0,"maximum":60.0})))?),
         };
         let mut any = false;
         for side in ["", "_L", "_R"] {
             let Some(me) = find(&mut pieces, &format!("{uid}{side}")) else { continue };
             any = true;
             let stiff = |p: &Piece| p.meshes.iter().all(|&m| meshes[m].up.is_some() && meshes[m].weights.iter().all(|w| w.len() == 1 && w[0].0 == p.bone));
-            if !stiff(&pieces[me]) { return Err(fail("", "only stiff pieces can be layered".into(), "Use plates or kept meshes that follow one bone")); }
+            if !stiff(&pieces[me]) { return Err(fail("", "only stiff pieces can be layered".into(), Some(l.clone()), serde_json::json!({"description":"stiff piece"}))); }
             let mut list = vec![];
             for u in &under {
                 // The piece on its own side, or one that has no side.
                 let at = find(&mut pieces, &format!("{u}{side}")).or_else(|| find(&mut pieces, u));
                 match at {
                     Some(j) if stiff(&pieces[j]) => list.push(j),
-                    _ if over.contains(&u.as_str()) => return Err(fail("/over", format!("{u} is not a stiff, thin piece on this side"), "Name plates or kept meshes that follow one bone. Clay is one skin with the body, and a mesh that bends has no one place to lie on")),
+                    _ if over.contains(&u.as_str()) => return Err(fail("/over", format!("{u} is not a stiff, thin piece on this side"), Some(serde_json::json!(u)), serde_json::json!({"description":"stiff thin piece on same side"}))),
                     _ => {}
                 }
             }
@@ -255,7 +255,7 @@ pub fn resolve(recipe: &Recipe, meshes: &[DirectMesh], voxel: f64) -> Result<Lay
             pieces[me].gap = gap;
             pieces[me].layer = format!("{}{side}", row.unwrap_or(uid));
         }
-        if !any { return Err(fail("", "only stiff pieces can be layered".into(), "Use plates or kept meshes that follow one bone")); }
+        if !any { return Err(fail("", "only stiff pieces can be layered".into(), Some(l.clone()), serde_json::json!({"description":"stiff piece"}))); }
     }
     // Lowest first, so that each piece settles on ones already in place.
     let mut order: Vec<usize> = vec![];
@@ -263,7 +263,7 @@ pub fn resolve(recipe: &Recipe, meshes: &[DirectMesh], voxel: f64) -> Result<Lay
         let ready: Vec<usize> = (0..pieces.len()).filter(|i| !order.contains(i) && pieces[*i].over.iter().all(|j| order.contains(j))).collect();
         if ready.is_empty() {
             let left: Vec<&str> = (0..pieces.len()).filter(|i| !order.contains(i)).map(|i| pieces[i].name.as_str()).collect();
-            return Err(Diagnostic::error("layer.cycle", left[0], "/parts", format!("these lie over each other in a circle: {}", left.join(", ")), "Layer order must be acyclic").into());
+            return Err(Diagnostic::error("layer.cycle", left[0], "/parts", format!("these lie over each other in a circle: {}", left.join(", ")), Some(serde_json::json!(left)), serde_json::json!({"description":"acyclic layer dependencies"})).into());
         }
         order.extend(ready);
     }

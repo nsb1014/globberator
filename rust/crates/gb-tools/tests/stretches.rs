@@ -198,8 +198,7 @@ fn mistakes_are_named() {
         ("volume is how much to thin or thicken it", of(json!({"stretch": {"bones": nose(), "by": 1.5, "volume": 2.1}}))),
         ("needs ops or a stretch", of(json!({"ops": []}))),
     ] {
-        let e = format!("{:#}", build(r).err().unwrap_or_else(|| panic!("{want}: built")));
-        assert!(e.contains(want), "{want}: {e}");
+        let e=build(r).err().unwrap_or_else(||panic!("{want}: built"));let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();let (code,path)=match want{"no bone \"nose_9\" to stretch; bones: "=>("shape.unknownStretchBone","/shapes/long/stretch/bones/1"),"by is how many times as long"=>("recipe.invalidField","/shapes/long/stretch/by"),"bones is a list of bone names"=>("recipe.invalidField","/shapes/long/stretch/bones"),"volume is how much to thin or thicken it"=>("recipe.invalidField","/shapes/long/stretch/volume"),_=>("recipe.invalidField","/shapes/long/ops")};assert_eq!((d.code,d.path.as_str()),(code,path));assert!(d.allowed.is_object());
     }
 }
 
@@ -234,8 +233,7 @@ fn stretches_together_may_not_turn_a_bone_inside_out() {
     let on = |bones: Value, tracks: Value| build(recipe(json!({
         "a": {"stretch": {"bones": nose(), "by": 0.4}}, "b": {"stretch": {"bones": bones, "by": 0.4}}}), tracks));
     let both = json!({"shape:a": [[0, 0], [0.5, 1], [1, 0]], "shape:b": [[0, 0], [0.5, 1], [1, 0]]});
-    let e = format!("{:#}", on(json!(["nose_1", "nose_2"]), both.clone()).err().expect("built"));
-    assert!(e.contains("shapes a and b together leave nose_1") && e.contains("clip act: at 0."), "{e}");
+    let e=on(json!(["nose_1","nose_2"]),both.clone()).err().expect("built");let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.combinedStretch");assert_eq!(d.id,"nose_1");assert!(d.received.is_some());
     on(json!(["wart_L", "wart_1_L"]), both).unwrap();
     // One after the other is fine, and so is half of each.
     on(nose(), json!({"shape:a": [[0, 0], [0.2, 1], [0.4, 0], [1, 0]], "shape:b": [[0, 0], [0.5, 0], [0.7, 1], [1, 0]]})).unwrap();

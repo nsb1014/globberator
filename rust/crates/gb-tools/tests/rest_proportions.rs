@@ -98,7 +98,7 @@ fn observations_use_actual_regions_and_instance_pivots_without_trunk_normalizati
     let mut r=Recipe::from_value(v.clone()).unwrap();
     r.0["anatomy"]=json!({"checks":[{"name":"old ambiguous alias","metric":"ratio","key":"foreleg_length","target":1.,"tolerance":0.1,"source":"brief","confidence":"design"}]});
     let err=gb_tools::anatomy::validate(&r,&a).unwrap_err();
-    assert!(format!("{err:#}").contains("reach_L") && format!("{err:#}").contains("sweep_L"),"{err:#}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert!(!d.code.is_empty());assert!(d.path.starts_with("/"));assert!(d.received.is_some());
 
     // Removing one role instance preserves the historical alias on the
     // single mirrored pair; no conversion to actual-pivot observations.

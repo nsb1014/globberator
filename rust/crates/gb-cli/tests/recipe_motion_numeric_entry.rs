@@ -91,8 +91,9 @@ fn motion_numeric_validation_matches_cli_mcp_before_any_asset_output() {
         assert_eq!(d["code"],"motion.removedSupportSchedule","{v}");
         assert_eq!(d["id"],name,"{v}");
         assert_eq!(d["path"],pointer,"{v}");
-        assert!(d["message"].as_str().unwrap().contains("motion.clips.legacy/~schedule.supportSchedule was removed"),"{v}");
-        assert!(d["fix"].as_str().unwrap().contains("globberator describe --field motion.clips"),"{v}");
+        assert_eq!(d["received"],removed["motion"]["clips"][name]["supportSchedule"]);
+        assert_eq!(d["allowed"],json!({"not":{}}));
+        assert!(d.get("fix").is_none());
     };
     for (args,out) in [
         (vec!["build","removed.json","--dense","--clips","idle","--out","removed-build"],Some("removed-build")),

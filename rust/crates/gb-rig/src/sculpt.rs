@@ -412,15 +412,23 @@ pub struct Entry {
     pub bounds: [V3; 2],
 }
 
-pub(crate) fn err(code: &'static str, id: &str, path: String, message: String, fix: &str) -> anyhow::Error {
-    Diagnostic::error(code, id, path, message, fix).into()
+pub(crate) fn err(code: &'static str, id: &str, path: String, message: String, received: Option<Value>, allowed: Value) -> anyhow::Error {
+    Diagnostic::error(code, id, path, message, received, allowed).into()
+}
+
+pub(crate) fn vector_schema(n: usize) -> Value {
+    serde_json::json!({"type":"array","minItems":n,"maxItems":n,"items":{"type":"number"}})
+}
+
+pub(crate) fn one_of_fields(keys: &[&str]) -> Value {
+    serde_json::json!({"type":"object","oneOf":keys.iter().map(|key| serde_json::json!({"required":[key]})).collect::<Vec<_>>()})
 }
 
 pub(crate) fn unknown(v: &Value, allowed: &[&str], path: &str, id: &str, what: &str) -> Result<()> {
     for k in v.as_object().into_iter().flat_map(|o| o.keys()) {
         if !allowed.contains(&k.as_str()) {
             return Err(err("recipe.unknownField", id, format!("{path}/{}", pointer(k)), format!("{what} has no field {k:?}"),
-                &format!("Remove it, or check the spelling against: {}", allowed.join(", "))));
+                Some(serde_json::json!(k)), serde_json::json!({"enum":allowed})));
         }
     }
     Ok(())
@@ -430,13 +438,13 @@ pub(crate) fn number(v: &Value, key: &str, path: &str, id: &str, default: f64, l
     match v.get(key) {
         None => Ok(default),
         Some(x) => x.as_f64().filter(|n| n.is_finite() && *n >= lo && *n <= hi).ok_or_else(|| err("recipe.invalidField", id,
-            format!("{path}/{key}"), format!("{key} must be a number from {lo} to {hi}, got {x}"), "Supply a number in range")),
+            format!("{path}/{key}"), format!("{key} must be a number from {lo} to {hi}, got {x}"), Some(x.clone()), serde_json::json!({"type":"number","minimum":lo,"maximum":hi}))),
     }
 }
 
 fn vec3(v: &Value, path: &str, id: &str) -> Result<V3> {
     json::v3(v).filter(|p| v.as_array().is_some_and(|a| a.len() == 3) && p.iter().all(|x| x.is_finite()))
-        .ok_or_else(|| err("recipe.invalidField", id, path.into(), format!("{path} must be [x, y, z] finite numbers, got {v}"), "Supply three finite numbers"))
+        .ok_or_else(|| err("recipe.invalidField", id, path.into(), format!("{path} must be [x, y, z] finite numbers, got {v}"), Some(v.clone()), vector_schema(3)))
 }
 
 /// A frame resolved for one side: origin, axes, and whether local x mirrors.
@@ -465,7 +473,7 @@ pub(crate) fn frame(scene: &Scene, v: Option<&Value>, path: &str, id: &str, suff
     let Some(v) = v else { return Ok((Frame { origin: [0.0; 3], axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], flip: suffix == "_R" }, None)) };
     if v.get("surface").is_some() {
         return Err(err("sculpt.invalidFrame", id, format!("{path}/surface"), "a sculpt frame is a joint, station or socket".into(),
-            "The frame accepts joint, station or socket anchors; only the spatial mask locates the affected surface"));
+            v.get("surface").cloned(), serde_json::json!({"not":{}})));
     }
     let a = anchor::resolve(scene.ctx, v, path, id, suffix)?;
     let right = match json::s(v, "side") { Some("R") => true, Some(_) => false, None => suffix == "_R" };
@@ -479,7 +487,7 @@ fn region(scene: &Scene, name: &str, suffix: &str, path: &str, id: &str) -> Resu
     for n in [name.to_string(), format!("{name}{suffix}")] {
         if let Some(i) = scene.regions.iter().position(|r| *r == n) { return Ok(i as u32); }
     }
-    Err(err("sculpt.unknownRegion", id, path.into(), format!("no region {name}"), &format!("Name a region: {}", scene.regions.join(", "))))
+    Err(err("sculpt.unknownRegion", id, path.into(), format!("no region {name}"), Some(serde_json::json!(name)), serde_json::json!({"enum":scene.regions})))
 }
 
 /// A split between the chosen primitives and the rest of their field, over
@@ -499,7 +507,7 @@ pub(crate) fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, p
     let kinds: Vec<&str> = MASK_KINDS.iter().copied().filter(|k| v.get(*k).is_some()).collect();
     if kinds.len() != 1 {
         return Err(err("sculpt.invalidMask", id, path.into(), format!("a mask names exactly one of {} (found {})", MASK_KINDS.join(", "),
-            if kinds.is_empty() { "none".into() } else { kinds.join(", ") }), "Write e.g. {\"sphere\": [x, y, z], \"radius\": r}"));
+            if kinds.is_empty() { "none".into() } else { kinds.join(", ") }), Some(v.clone()), one_of_fields(&MASK_KINDS)));
     }
     let kind = kinds[0];
     let allowed: &[&str] = match kind { "plane" => &["plane", MASK_OPTIONS[2].key], "path" => &["path", MASK_OPTIONS[0].key, MASK_OPTIONS[1].key], "sphere" | "capsule" | "curve" => &[kind, MASK_OPTIONS[0].key], _ => &[kind] };
@@ -507,37 +515,37 @@ pub(crate) fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, p
     let r = number(v, "radius", path, id, radius, 1e-6, 10.0)?;
     let points = |key: &str, min: usize| -> Result<Vec<V3>> {
         let list = v[key].as_array().filter(|a| a.len() >= min).ok_or_else(|| err("sculpt.invalidMask", id, format!("{path}/{key}"),
-            format!("{key} needs {min} or more points [x, y, z]"), "List points in the op's frame"))?;
+            format!("{key} needs {min} or more points [x, y, z]"), v.get(key).cloned(), serde_json::json!({"type":"array","minItems":min,"items":vector_schema(3)})))?;
         list.iter().enumerate().map(|(i, p)| vec3(p, &format!("{path}/{key}/{i}"), id).map(|q| f.point(q))).collect()
     };
     let list = |key: &str| -> Result<Vec<Mask>> {
         let list = v[key].as_array().filter(|a| !a.is_empty()).ok_or_else(|| err("sculpt.invalidMask", id, format!("{path}/{key}"),
-            format!("{key} needs one or more masks"), "List masks"))?;
+            format!("{key} needs one or more masks"), v.get(key).cloned(), serde_json::json!({"type":"array","minItems":1,"items":serde_json::json!({"type":"object"})})))?;
         list.iter().enumerate().map(|(i, m)| mask(scene, m, f, radius, pad, &format!("{path}/{key}/{i}"), id, suffix)).collect()
     };
     Ok(match kind {
         "sphere" => Mask::Sphere { c: f.point(vec3(&v["sphere"], &format!("{path}/sphere"), id)?), r },
-        "capsule" => { let p = points("capsule", 2)?; if p.len() != 2 { return Err(err("sculpt.invalidMask", id, format!("{path}/capsule"), "a capsule has two points".into(), "Give [from, to]")); } Mask::Capsule { a: p[0], b: p[1], r } }
+        "capsule" => { let p = points("capsule", 2)?; if p.len() != 2 { return Err(err("sculpt.invalidMask", id, format!("{path}/capsule"), "a capsule has two points".into(), v.get("capsule").cloned(), serde_json::json!({"type":"array","minItems":2,"maxItems":2,"items":vector_schema(3)}))); } Mask::Capsule { a: p[0], b: p[1], r } }
         "curve" => Mask::Curve { points: points("curve", 2)?, r },
-        "path" => Mask::Path { points: points("path", 2)?, r, runs: Default::default(),
+        "path" => Mask::Path { points: points("path", 2)?, r, runs: Default::default(), source_path: path.into(), source_on: v.get("on").cloned(),
             on: match v.get("on") { None => None, Some(n) => Some(region(scene, n.as_str().unwrap_or(""), suffix, &format!("{path}/on"), id)?) } },
         "plane" => {
             let n = vec3(v.get("normal").unwrap_or(&serde_json::json!([0, 1, 0])), &format!("{path}/normal"), id)?;
-            if len(n) < 1e-9 { return Err(err("sculpt.invalidMask", id, format!("{path}/normal"), "the normal is zero".into(), "Give a direction")); }
+            if len(n) < 1e-9 { return Err(err("sculpt.invalidMask", id, format!("{path}/normal"), "the normal is zero".into(), v.get("normal").cloned(), serde_json::json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"description":"nonzero direction"}))); }
             Mask::Plane { p: f.point(vec3(&v["plane"], &format!("{path}/plane"), id)?), n: norm(f.dir(n)) }
         }
         "region" => {
-            let name = v["region"].as_str().ok_or_else(|| err("sculpt.invalidMask", id, format!("{path}/region"), "region is a name".into(), "Name a region"))?;
+            let name = v["region"].as_str().ok_or_else(|| err("sculpt.invalidMask", id, format!("{path}/region"), "region is a name".into(), v.get("region").cloned(), serde_json::json!({"type":"string"})))?;
             let r = region(scene, name, suffix, &format!("{path}/region"), id)?;
             split(scene, &|i, _| scene.prim_region[i] == r, pad).ok_or_else(|| err("sculpt.unknownRegion", id, format!("{path}/region"),
-                format!("region {name} has no clay"), "Name a region with clay"))?
+                format!("region {name} has no clay"), Some(serde_json::json!(name)), serde_json::json!({"description":"region has clay"})))?
         }
         "bone" => {
-            let name = v["bone"].as_str().ok_or_else(|| err("sculpt.invalidMask", id, format!("{path}/bone"), "bone is a name".into(), "Name a bone"))?;
+            let name = v["bone"].as_str().ok_or_else(|| err("sculpt.invalidMask", id, format!("{path}/bone"), "bone is a name".into(), v.get("bone").cloned(), serde_json::json!({"type":"string"})))?;
             let sided = format!("{name}{suffix}");
             let exact = split(scene, &|_, q: &Prim| matches!(&q.owner, Owner::Bone(b) if b == name), pad);
             exact.or_else(|| split(scene, &|_, q: &Prim| matches!(&q.owner, Owner::Bone(b) if *b == sided), pad)).ok_or_else(|| err("sculpt.unknownBone", id, format!("{path}/bone"),
-                format!("no clay is owned by bone {name}"), "Name a bone that owns clay, or use a region"))?
+                format!("no clay is owned by bone {name}"), Some(serde_json::json!(name)), serde_json::json!({"description":"bone owns clay"})))?
         }
         "union" => Mask::Union(list("union")?),
         "intersect" => Mask::Intersect(list("intersect")?),
@@ -549,7 +557,7 @@ pub(crate) fn mask(scene: &Scene, v: &Value, f: &Frame, radius: f64, pad: f64, p
 pub(crate) fn protect(scene: &Scene, v: &Value, root: &str, id: &str) -> Result<Vec<(Mask, f64)>> {
     let mut out = vec![];
     let list = match v.get("protect") { None => return Ok(out), Some(l) => l.as_array().ok_or_else(|| err("recipe.invalidField", id, format!("{root}/protect"),
-        "protect is an array".into(), "Write protect: [{\"membrane\": UID}]"))? };
+        "protect is an array".into(), Some(l.clone()), serde_json::json!({"type":"array","minItems":0,"items":serde_json::json!({"type":"object"})})))? };
     for (i, p) in list.iter().enumerate() {
         let path = format!("{root}/protect/{i}");
         unknown(p, &PROTECT_KEYS, &path, id, "a protected zone")?;
@@ -559,7 +567,7 @@ pub(crate) fn protect(scene: &Scene, v: &Value, root: &str, id: &str) -> Result<
             let mems: Vec<_> = scene.membranes.iter().filter(|m| m.uid == uid).collect();
             if mems.is_empty() {
                 return Err(err("sculpt.unknownMembrane", id, format!("{path}/membrane"), format!("no membrane {uid}"),
-                    &format!("Name a membrane part: {}", { let mut u: Vec<&str> = scene.membranes.iter().map(|m| m.uid.as_str()).collect(); u.dedup(); u.join(", ") })));
+                    p.get("membrane").cloned(), serde_json::json!({"enum":scene.membranes.iter().map(|m|m.uid.as_str()).collect::<Vec<_>>()})));
             }
             for m in mems {
                 // Each rail, as built, where the sheet is seated in the clay.
@@ -575,18 +583,18 @@ pub(crate) fn protect(scene: &Scene, v: &Value, root: &str, id: &str) -> Result<
                     if let Some(m) = split(scene, &|i, _| scene.prim_region[i] == k as u32, band) { out.push((m, band)); }
                 }
             }
-            if out.is_empty() { return Err(err("sculpt.unknownRegion", id, format!("{path}/region"), format!("no region {name}"), "Name a region")); }
+            if out.is_empty() { return Err(err("sculpt.unknownRegion", id, format!("{path}/region"), format!("no region {name}"), Some(serde_json::json!(name)), serde_json::json!({"enum":scene.regions}))); }
         } else if let Some(m) = p.get("mask") {
             for suffix in ["", "_R"] {
                 let (f, _) = frame(scene, p.get("frame"), &format!("{path}/frame"), id, if suffix.is_empty() { "_L" } else { suffix })?;
                 let r = number(p, "radius", &path, id, scene.voxel, 1e-6, 10.0)?;
                 let mk = mask(scene, m, &f, r, band, &format!("{path}/mask"), id, suffix)?;
-                if mk.bounds().is_none() { return Err(err("sculpt.unboundedMask", id, format!("{path}/mask"), "a protected mask must be bounded".into(), "Intersect it with a sphere, capsule or region")); }
+                if mk.bounds().is_none() { return Err(err("sculpt.unboundedMask", id, format!("{path}/mask"), "a protected mask must be bounded".into(), Some(m.clone()), serde_json::json!({"description":"bounded mask"}))); }
                 out.push((mk, band));
                 if p.get("frame").is_none() { break; }
             }
         } else {
-            return Err(err("sculpt.invalidProtect", id, path, "a protected zone names a membrane, a region or a mask".into(), "Write {\"membrane\": UID}"));
+            return Err(err("sculpt.invalidProtect", id, path, "a protected zone names a membrane, a region or a mask".into(), Some(p.clone()), one_of_fields(&["membrane","region","mask"])));
         }
     }
     Ok(out)
@@ -679,10 +687,10 @@ impl Ground {
     }
 
     /// A smooth line through the places nearest `points`, all on one surface.
-    fn path(&self, points: &[V3], on: Option<u32>, id: &str, names: &[String]) -> Result<Vec<V3>> {
+    fn path(&self, points: &[V3], on: Option<u32>, id: &str, names: &[String], source_path: &str, source_on: Option<&Value>) -> Result<Vec<V3>> {
         let all = |i: usize| on.is_none_or(|r| self.region[i] == r);
         let Some(first) = self.nearest(points[0], &all) else {
-            return Err(err("sculpt.pathNoSkin", id, String::new(), format!("there is no skin{} for the path to lie on here", on.map_or(String::new(), |r| format!(" of {}", names[r as usize]))), "Name a part with skin of its own, or leave out on"));
+            return Err(err("sculpt.pathNoSkin", id, format!("{source_path}/{}",if source_on.is_some() {"on"} else {"path"}), format!("there is no skin{} for the path to lie on here", on.map_or(String::new(), |r| format!(" of {}", names[r as usize]))), source_on.cloned().or_else(|| Some(serde_json::json!({"pointCount":points.len()}))), serde_json::json!({"description":"surface contains skin for projection"})));
         };
         let piece = self.piece[first.1];
         let one = |i: usize| self.draft || self.piece[i] == piece;
@@ -691,7 +699,7 @@ impl Ground {
                 let (_, t) = self.nearest(*p, &|_| true).unwrap();
                 if self.piece[t] != piece {
                     let name = |t: usize| &names[self.region[t] as usize];
-                    return Err(err("sculpt.pathJumps", id, String::new(), format!("the path starts on {} and its point {i} is nearest to {}, a separate surface", name(first.1), name(t)), "Name a part of the surface to draw on with on, or give each surface its own path"));
+                    return Err(err("sculpt.pathJumps", id, format!("{source_path}/path/{i}"), format!("the path starts on {} and its point {i} is nearest to {}, a separate surface", name(first.1), name(t)), Some(serde_json::json!({"pointIndex":i,"firstSurface":name(first.1),"pointSurface":name(t)})), serde_json::json!({"description":"all points on one connected surface"})));
                 }
             }
         }
@@ -710,9 +718,9 @@ impl Ground {
                 let (t2, t3) = (t * t, t * t * t);
                 let p = [0, 1, 2].map(|c| 0.5 * (2.0 * a[c] + (b[c] - before[c]) * t + (2.0 * before[c] - 5.0 * a[c] + 4.0 * b[c] - after[c]) * t2 + (3.0 * a[c] - before[c] - 3.0 * b[c] + after[c]) * t3));
                 let q = if k == steps { b } else { near(p) };
-                if out.len() > LONG { return Err(err("sculpt.pathTooLong", id, String::new(), format!("the path is more than {LONG} steps of {} long", self.step), "Path sampling exceeds the maximum number of steps")); }
+                if out.len() > LONG { return Err(err("sculpt.pathTooLong", id, format!("{source_path}/path"), format!("the path is more than {LONG} steps of {} long", self.step), Some(serde_json::json!(out.len())), serde_json::json!({"type":"integer","maximum":LONG}))); }
                 if !self.join(&near, &mut out, q, 8) {
-                    return Err(err("sculpt.pathJumps", id, String::new(), format!("the path can't stay on the skin between its points {i} and {}", i + 1), "The surface path cannot connect the existing points within the declared search"));
+                    return Err(err("sculpt.pathJumps", id, format!("{source_path}/path/{}",i+1), format!("the path can't stay on the skin between its points {i} and {}", i + 1), Some(serde_json::json!({"from":i,"to":i+1})), serde_json::json!({"description":"points connected on same surface within search"})));
                 }
             }
         }
@@ -728,7 +736,7 @@ impl Ground {
         self.join(near, out, mid, deep - 1) && self.join(near, out, q, deep - 1)
     }
 
-    pub fn lay(&self, m: &mut Mask, id: &str, names: &[String]) -> Result<()> { m.lay(&|p, on| self.path(p, on, id, names)) }
+    pub fn lay(&self, m: &mut Mask, id: &str, names: &[String]) -> Result<()> { m.lay(&|p, on, source_path, source_on| self.path(p, on, id, names, source_path, source_on)) }
 }
 
 /// Resolve the stack. A recipe without `sculpt` has none.
@@ -739,7 +747,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<(Vec<SculptOp>, Vec<Entr
 
 /// A surface the skin can move to and back while a clip plays.
 #[derive(Clone)]
-pub struct Shape { pub name: String, pub ops: Vec<Op>, pub moves: Option<Moves>, pub stretch: Option<Stretch>, pub follow: Option<Follow>,
+pub struct Shape { pub name: String, pub(crate) source_path: String, pub ops: Vec<Op>, pub moves: Option<Moves>, pub stretch: Option<Stretch>, pub follow: Option<Follow>,
     /// The joint whose bend `motion mend` made this for.
     pub mends: Option<String> }
 
@@ -781,18 +789,17 @@ impl Moves {
 fn moves(v: &Value, scene: &Scene, root: &str, rid: &str, right: bool) -> Result<Option<Moves>> {
     let Some(m) = v.get("moves") else { return Ok(None) };
     let path = format!("{root}/moves");
-    let write = "Write {\"reach\": 0.05, \"at\": [[x, y, z, dx, dy, dz], ...]}";
-    let bad = |path: String, what: String| err("recipe.invalidField", rid, path, what, write);
-    if !m.is_object() { return Err(bad(path, "moves is an object".into())); }
+    let bad = |path: String, what: String, received: Option<Value>, allowed: Value| err("recipe.invalidField", rid, path, what, received, allowed);
+    if !m.is_object() { return Err(bad(path, "moves is an object".into(), Some(m.clone()), serde_json::json!({"type":"object"}))); }
     unknown(m, &keys(&MOVE_FIELDS), &path, rid, "moves")?;
-    if m.get("reach").is_none() { return Err(bad(format!("{path}/reach"), "moves needs a reach: how far each place takes the skin round it along".into())); }
+    if m.get("reach").is_none() { return Err(bad(format!("{path}/reach"), "moves needs a reach: how far each place takes the skin round it along".into(), None, serde_json::json!({"type":"number","minimum":1e-6,"maximum":10.0}))); }
     let reach = number(m, "reach", &path, rid, 0.0, 1e-6, 10.0)?;
-    let rows = m["at"].as_array().filter(|a| !a.is_empty()).ok_or_else(|| bad(format!("{path}/at"), "at is a list of places".into()))?;
-    if rows.len() > PLACES { return Err(bad(format!("{path}/at"), format!("at has {} places, and the most is {PLACES}", rows.len()))); }
+    let rows = m["at"].as_array().filter(|a| !a.is_empty()).ok_or_else(|| bad(format!("{path}/at"), "at is a list of places".into(), m.get("at").cloned(), serde_json::json!({"type":"array","minItems":1,"maxItems":PLACES,"items":vector_schema(6)})))?;
+    if rows.len() > PLACES { return Err(bad(format!("{path}/at"), format!("at has {} places, and the most is {PLACES}", rows.len()), m.get("at").cloned(), serde_json::json!({"type":"array","minItems":1,"maxItems":PLACES,"items":vector_schema(6)}))); }
     let side = if right { [-1.0, 1.0, 1.0] } else { [1.0; 3] };
     let at = rows.iter().enumerate().map(|(i, r)| {
         let x: Vec<f64> = r.as_array().into_iter().flatten().filter_map(Value::as_f64).filter(|x| x.is_finite()).collect();
-        if x.len() != 6 || r.as_array().map(Vec::len) != Some(6) { return Err(bad(format!("{path}/at/{i}"), "a place is six numbers: where it is on the skin at rest, and how far that goes along x, y and z".into())); }
+        if x.len() != 6 || r.as_array().map(Vec::len) != Some(6) { return Err(bad(format!("{path}/at/{i}"), "a place is six numbers: where it is on the skin at rest, and how far that goes along x, y and z".into(), Some(r.clone()), vector_schema(6))); }
         Ok([[x[0], x[1], x[2]], [x[3], x[4], x[5]]].map(|p| [0, 1, 2].map(|k| p[k] * side[k])))
     }).collect::<Result<_>>()?;
     Ok(Some(Moves { at, reach, firm: protect(scene, v, root, rid)? }))
@@ -806,33 +813,33 @@ pub struct Follow { pub bones: Vec<String>, pub by: V3, /// The share of `by` at
 
 fn follow(v: &Value, root: &str, rid: &str) -> Result<Option<Follow>> {
     let Some(f) = v.get("follow") else { return Ok(None) };
-    let bad = |what: &str| err("recipe.invalidField", rid, format!("{root}/follow"), what.into(), "Write {\"bones\": [\"neck\"], \"by\": [30, 0, 0]}");
-    if !f.is_object() { return Err(bad("follow is an object")); }
+    let bad = |suffix: &str, what: &str, received: Option<Value>, allowed: Value| err("recipe.invalidField", rid, format!("{root}/follow{suffix}"), what.into(), received, allowed);
+    if !f.is_object() { return Err(bad("", "follow is an object", Some(f.clone()), serde_json::json!({"type":"object"}))); }
     unknown(f, &keys(&FOLLOW_FIELDS), &format!("{root}/follow"), rid, "a follow")?;
-    if v.get("stretch").is_some() { return Err(err("shape.incompatibleFollowStretch", rid, format!("{root}/follow"), "a stretch moves joints, so it can't follow one".into(), "follow and stretch are mutually exclusive on one shape")); }
+    if v.get("stretch").is_some() { return Err(err("shape.incompatibleFollowStretch", rid, format!("{root}/follow"), "a stretch moves joints, so it can't follow one".into(), v.get("follow").cloned(), serde_json::json!({"not":{}}))); }
     let bones: Vec<String> = f["bones"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect();
-    if bones.is_empty() || Some(bones.len()) != f["bones"].as_array().map(Vec::len) { return Err(bad("bones is a list of bone names")); }
+    if bones.is_empty() || Some(bones.len()) != f["bones"].as_array().map(Vec::len) { return Err(bad("/bones", "bones is a list of bone names", f.get("bones").cloned(), serde_json::json!({"type":"array","minItems":1,"items":serde_json::json!({"type":"string"})}))); }
     let by = vec3(f.get("by").unwrap_or(&Value::Null), &format!("{root}/follow/by"), rid)?;
-    if !(1.0..=180.0).contains(&len(by)) { return Err(bad("by is the turn in degrees, about x, y and z, at which the shape is fully on: 1 to 180 in all")); }
-    let from = match f.get("from") { None => 0.0, Some(x) => x.as_f64().filter(|x| (0.0..=0.95).contains(x)).ok_or_else(|| bad("from is the share of by at which the shape starts to come on, from 0 to 0.95"))? };
+    if !(1.0..=180.0).contains(&len(by)) { return Err(bad("/by", "by is the turn in degrees, about x, y and z, at which the shape is fully on: 1 to 180 in all", f.get("by").cloned(), serde_json::json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"description":"vector magnitude in degrees between 1 and 180"}))); }
+    let from = match f.get("from") { None => 0.0, Some(x) => x.as_f64().filter(|x| (0.0..=0.95).contains(x)).ok_or_else(|| bad("/from", "from is the share of by at which the shape starts to come on, from 0 to 0.95", Some(x.clone()), serde_json::json!({"type":"number","minimum":0.0,"maximum":0.95})))? };
     Ok(Some(Follow { bones, by: scale(by, 1f64.to_radians()), from }))
 }
 
 /// Make the skin on `bones` `by` times as long. `volume` is how much of its
 /// volume it keeps by growing thinner or fatter: 1 all of it, 0 none.
 #[derive(Clone, Debug)]
-pub struct Stretch { pub bones: Vec<String>, pub by: f64, pub volume: f64 }
+pub struct Stretch { pub bones: Vec<String>, pub by: f64, pub volume: f64, pub(crate) source_path:String, pub(crate) source_bones:Vec<String> }
 
 fn stretch(v: &Value, root: &str, rid: &str) -> Result<Option<Stretch>> {
     let Some(v) = v.get("stretch") else { return Ok(None) };
-    let bad = |what: &str| err("recipe.invalidField", rid, format!("{root}/stretch"), what.into(), "Write {\"bones\": [\"neck_1\", \"neck_2\"], \"by\": 1.4}");
-    if !v.is_object() { return Err(bad("stretch is an object")); }
+    let bad = |suffix: &str, what: &str, received: Option<Value>, allowed: Value| err("recipe.invalidField", rid, format!("{root}/stretch{suffix}"), what.into(), received, allowed);
+    if !v.is_object() { return Err(bad("", "stretch is an object", Some(v.clone()), serde_json::json!({"type":"object"}))); }
     unknown(v, &keys(&STRETCH_FIELDS), &format!("{root}/stretch"), rid, "a stretch")?;
     let names: Vec<String> = v["bones"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect();
-    if names.is_empty() || Some(names.len()) != v["bones"].as_array().map(Vec::len) { return Err(bad("bones is a list of bone names")); }
-    let by = v["by"].as_f64().filter(|b| (0.3..=3.0).contains(b) && *b != 1.0).ok_or_else(|| bad("by is how many times as long the skin gets, from 0.3 to 3"))?;
-    let volume = match v.get("volume") { None => 1.0, Some(x) => x.as_f64().filter(|x| (0.0..=2.0).contains(x)).ok_or_else(|| bad("volume is how much to thin or thicken it, from 0 to 2"))? };
-    Ok(Some(Stretch { bones: names, by, volume }))
+    if names.is_empty() || Some(names.len()) != v["bones"].as_array().map(Vec::len) { return Err(bad("/bones", "bones is a list of bone names", v.get("bones").cloned(), serde_json::json!({"type":"array","minItems":1,"items":serde_json::json!({"type":"string"})}))); }
+    let by = v["by"].as_f64().filter(|b| (0.3..=3.0).contains(b) && *b != 1.0).ok_or_else(|| bad("/by", "by is how many times as long the skin gets, from 0.3 to 3", v.get("by").cloned(), serde_json::json!({"type":"number","minimum":0.3,"maximum":3.0,"not":{"const":1.0}})))?;
+    let volume = match v.get("volume") { None => 1.0, Some(x) => x.as_f64().filter(|x| (0.0..=2.0).contains(x)).ok_or_else(|| bad("/volume", "volume is how much to thin or thicken it, from 0 to 2", Some(x.clone()), serde_json::json!({"type":"number","minimum":0.0,"maximum":2.0})))? };
+    Ok(Some(Stretch { source_path:format!("{root}/stretch"), source_bones:names.clone(), bones: names, by, volume }))
 }
 
 /// `shapes.NAME {pair, ops, stretch, protect}`: the sculpt ops that move a surface
@@ -840,17 +847,17 @@ fn stretch(v: &Value, root: &str, rid: &str) -> Result<Option<Stretch>> {
 pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
     let Some(all) = recipe.get("shapes") else { return Ok(vec![]) };
     let rid = json::s(recipe, "name").unwrap_or("recipe");
-    let all = all.as_object().ok_or_else(|| err("recipe.invalidField", rid, "/shapes".into(), "shapes is an object".into(), "Write {\"NAME\": {\"ops\": [...]}}"))?;
+    let all = all.as_object().ok_or_else(|| err("recipe.invalidField", rid, "/shapes".into(), "shapes is an object".into(), Some(all.clone()), serde_json::json!({"type":"object"})))?;
     let mut out: Vec<Shape> = vec![];
     for (name, v) in all {
-        let root = format!("/shapes/{name}");
+        let root = format!("/shapes/{}", pointer(name));
         if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-            return Err(err("recipe.invalidField", rid, root, "a shape's name is letters, digits and _".into(), "Rename it"));
+            return Err(err("recipe.invalidField", rid, root, "a shape's name is letters, digits and _".into(), Some(serde_json::json!(name)), serde_json::json!({"type":"string","pattern":"^[A-Za-z0-9_]+$"})));
         }
-        if !v.is_object() { return Err(err("recipe.invalidField", rid, root, "a shape is an object".into(), "Write {\"ops\": [...]}")); }
+        if !v.is_object() { return Err(err("recipe.invalidField", rid, root, "a shape is an object".into(), Some(v.clone()), serde_json::json!({"type":"object"}))); }
         unknown(v, &keys(&SHAPE_FIELDS), &root, rid, "a shape")?;
         // What `motion mend` was asked when it wrote this. It says which shapes are its own.
-        if v.get("mend").is_some_and(|m| !m.is_object()) { return Err(err("recipe.invalidField", rid, format!("{root}/mend"), "mend says what motion mend was asked, as an object".into(), "Leave it out in a shape of your own")); }
+        if v.get("mend").is_some_and(|m| !m.is_object()) { return Err(err("recipe.invalidField", rid, format!("{root}/mend"), "mend says what motion mend was asked, as an object".into(), v.get("mend").cloned(), serde_json::json!({"type":"object"}))); }
         let pair = v["pair"] == true;
         let long = stretch(v, &root, rid)?;
         let turned = follow(v, &root, rid)?;
@@ -860,40 +867,40 @@ pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
         for (i, op) in s["ops"].as_array_mut().into_iter().flatten().enumerate() {
             let kind = json::s(op, "op").unwrap_or("");
             if ["smooth", "noise", "envelope"].contains(&kind) {
-                return Err(err("shape.unsupportedOp", name, format!("{root}/ops/{i}/op"), format!("{kind} changes the clay, and a shape moves the finished skin"), "Use inflate, deflate, grab, flatten, bend, twist, taper, crease, ridge, pinch or folds"));
+                return Err(err("shape.unsupportedOp", name, format!("{root}/ops/{i}/op"), format!("{kind} changes the clay, and a shape moves the finished skin"), Some(serde_json::json!(kind)), serde_json::json!({"enum":["inflate","deflate","grab","flatten","bend","twist","taper","crease","ridge","pinch","folds"]})));
             }
             if !op.is_object() { continue; }
             if op.get("id").is_none() { op["id"] = Value::from(format!("op{i}")); }
             if pair { op["mirror"] = Value::from("pair"); }
         }
         let (ops, _) = stack(scene, &s, &root, rid)?;
-        if ops.is_empty() && long.is_none() && v.get("moves").is_none() { return Err(err("recipe.invalidField", rid, format!("{root}/ops"), "a shape needs ops or a stretch, or moves".into(), "A shape accepts ops, stretch or moves")); }
+        if ops.is_empty() && long.is_none() && v.get("moves").is_none() { return Err(err("recipe.invalidField", rid, format!("{root}/ops"), "a shape needs ops or a stretch, or moves".into(), v.get("ops").cloned(), serde_json::json!({"description":"nonempty ops, stretch or moves"}))); }
         for side in if pair { vec!["_L", "_R"] } else { vec![""] } {
-            out.push(Shape { name: format!("{name}{side}"), ops: ops.iter().filter(|o| !pair || o.name.ends_with(side)).map(|o| o.op.clone()).collect(),
+            out.push(Shape { name: format!("{name}{side}"), source_path:root.clone(), ops: ops.iter().filter(|o| !pair || o.name.ends_with(side)).map(|o| o.op.clone()).collect(),
                 moves: moves(v, scene, &root, rid, side == "_R")?,
                 stretch: long.clone().map(|s| Stretch { bones: s.bones.iter().map(|b| format!("{b}{side}")).collect(), ..s }),
                 follow: match &turned {
                     None => None,
                     Some(f) => Some(Follow { from: f.from, by: if side == "_R" { [f.by[0], -f.by[1], -f.by[2]] } else { f.by },
                         // A bone on the middle line has no side of its own.
-                        bones: f.bones.iter().map(|b| [format!("{b}{side}"), b.clone()].into_iter().find(|b| scene.ctx.bones.iter().any(|x| x.name == *b))
-                            .ok_or_else(|| err("recipe.invalidField", rid, format!("{root}/follow/bones"), format!("no bone {b}"), "Name bones from `describe`"))).collect::<Result<_>>()? }),
+                        bones: f.bones.iter().enumerate().map(|(i,b)| [format!("{b}{side}"), b.clone()].into_iter().find(|b| scene.ctx.bones.iter().any(|x| x.name == *b))
+                            .ok_or_else(|| err("recipe.invalidField", rid, format!("{root}/follow/bones/{i}"), format!("no bone {b}"), Some(serde_json::json!(b)), serde_json::json!({"enum":scene.ctx.bones.iter().map(|b|b.name.as_str()).collect::<Vec<_>>()})))).collect::<Result<_>>()? }),
                 },
                 mends: json::s(&v["mend"], "bone").map(|b| match (side, b.strip_suffix("_L").or(b.strip_suffix("_R"))) { ("", _) | (_, None) => b.to_string(), (side, Some(own)) => format!("{own}{side}") }) });
         }
     }
     for (i, a) in out.iter().enumerate() {
-        if out[..i].iter().any(|b| b.name == a.name) { return Err(err("recipe.invalidField", rid, "/shapes".into(), format!("two shapes are named {}", a.name), "Rename one")); }
+        if out[..i].iter().any(|b| b.name == a.name) { return Err(err("recipe.invalidField", rid, "/shapes".into(), format!("two shapes are named {}", a.name), Some(serde_json::json!(a.name)), serde_json::json!({"description":"unique expanded shape names"}))); }
     }
     Ok(out)
 }
 
 fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptOp>, Vec<Entry>)> {
-    if !s.is_object() { return Err(err("recipe.invalidField", rid, root.into(), "sculpt is an object".into(), "Write {\"ops\": [...]}")); }
+    if !s.is_object() { return Err(err("recipe.invalidField", rid, root.into(), "sculpt is an object".into(), Some(s.clone()), serde_json::json!({"type":"object"}))); }
     unknown(s, &KEYS, root, rid, "sculpt")?;
     let zones = protect(scene, s, root, rid)?;
     let ops = match s.get("ops") { None => return Ok((vec![], vec![])), Some(o) => o.as_array().ok_or_else(|| err("recipe.invalidField", rid, format!("{root}/ops"),
-        "ops is an array".into(), "Write ops: [{...}]"))? };
+        "ops is an array".into(), Some(o.clone()), serde_json::json!({"type":"array","minItems":0,"items":serde_json::json!({"type":"object"})})))? };
     let mut out = vec![];
     let mut entries = vec![];
     let mut ids = std::collections::HashSet::new();
@@ -901,42 +908,42 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
         let path = format!("{root}/ops/{i}");
         unknown(v, &OP_KEYS, &path, rid, "a sculpt op")?;
         let id = json::s(v, "id").filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
-            .ok_or_else(|| err("recipe.invalidField", rid, format!("{path}/id"), "every op has an id of letters, digits and _".into(), "Give the op an id"))?;
-        if !ids.insert(id.to_string()) { return Err(err("sculpt.duplicateId", id, format!("{path}/id"), format!("two ops are named {id}"), "Give each op its own id")); }
+            .ok_or_else(|| err("recipe.invalidField", rid, format!("{path}/id"), "every op has an id of letters, digits and _".into(), v.get("id").cloned(), serde_json::json!({"type":"string","pattern":"^[A-Za-z0-9_]+$"})))?;
+        if !ids.insert(id.to_string()) { return Err(err("sculpt.duplicateId", id, format!("{path}/id"), format!("two ops are named {id}"), Some(serde_json::json!(id)), serde_json::json!({"description":"unique op id"}))); }
         let name = json::s(v, "op").unwrap_or("");
         if !OPS.contains(&name) {
-            return Err(err("sculpt.unknownOp", id, format!("{path}/op"), format!("no sculpt op {name:?}"), &format!("Use one of: {}", OPS.join(", "))));
+            return Err(err("sculpt.unknownOp", id, format!("{path}/op"), format!("no sculpt op {name:?}"), v.get("op").cloned(), serde_json::json!({"enum":OPS})));
         }
         match json::s(v, "stage").unwrap_or("field") {
             "field" => {}
             "mesh" => return Err(err("sculpt.unsupportedStage", id, format!("{path}/stage"), "mesh-stage sculpt detail is not available".into(),
-                "Only the field stage is supported")),
-            other => return Err(err("recipe.invalidField", id, format!("{path}/stage"), format!("stage is field or mesh, got {other:?}"), "Use field")),
+                v.get("stage").cloned(), serde_json::json!({"const":"field"}))),
+            other => return Err(err("recipe.invalidField", id, format!("{path}/stage"), format!("stage is field or mesh, got {other:?}"), v.get("stage").cloned(), serde_json::json!({"const":"field"}))),
         }
-        let enabled = match v.get("enabled") { None => true, Some(Value::Bool(b)) => *b, Some(x) => return Err(err("recipe.invalidField", id, format!("{path}/enabled"), format!("enabled is true or false, got {x}"), "Use true or false")) };
+        let enabled = match v.get("enabled") { None => true, Some(Value::Bool(b)) => *b, Some(x) => return Err(err("recipe.invalidField", id, format!("{path}/enabled"), format!("enabled is true or false, got {x}"), Some(x.clone()), serde_json::json!({"type":"boolean"}))) };
         let pair = match json::s(v, "mirror").unwrap_or("none") { "none" => false, "pair" => true,
-            other => return Err(err("recipe.invalidField", id, format!("{path}/mirror"), format!("mirror is none or pair, got {other:?}"), "Use none or pair")) };
+            other => return Err(err("recipe.invalidField", id, format!("{path}/mirror"), format!("mirror is none or pair, got {other:?}"), v.get("mirror").cloned(), serde_json::json!({"enum":["none","pair"]}))) };
         // A crease is a line, and its width is its falloff.
         let line = ["crease", "ridge", "pinch"].contains(&name);
         let radius = number(v, "radius", &path, id, if line { 1e-6 } else { 2.0 * scene.voxel }, 1e-6, 10.0)?;
         let falloff = number(v, "falloff", &path, id, if line { 4.0 } else { 2.0 } * scene.voxel, if line { 1e-6 } else { 0.0 }, 10.0)?;
         if v.get("pinch").is_some() && !["crease", "ridge"].contains(&name) {
-            return Err(err("recipe.invalidField", id, format!("{path}/pinch"), format!("pinch is for crease and ridge, not {name}"), "pinch is accepted only by crease and ridge"));
+            return Err(err("recipe.invalidField", id, format!("{path}/pinch"), format!("pinch is for crease and ridge, not {name}"), v.get("pinch").cloned(), serde_json::json!({"not":{}})));
         }
         if v.get("uneven").is_some() && name != "folds" {
-            return Err(err("recipe.invalidField", id, format!("{path}/uneven"), format!("uneven is for folds, not {name}"), "Remove it"));
+            return Err(err("recipe.invalidField", id, format!("{path}/uneven"), format!("uneven is for folds, not {name}"), v.get("uneven").cloned(), serde_json::json!({"not":{}})));
         }
-        let seed = match v.get("seed") { None => 0, Some(x) => x.as_u64().ok_or_else(|| err("recipe.invalidField", id, format!("{path}/seed"), "seed is a whole number".into(), "seed is an unsigned integer"))? };
+        let seed = match v.get("seed") { None => 0, Some(x) => x.as_u64().ok_or_else(|| err("recipe.invalidField", id, format!("{path}/seed"), "seed is a whole number".into(), Some(x.clone()), serde_json::json!({"type":"integer","minimum":0})))? };
         let names: Vec<&str> = match v.get("group") {
-            None if name == "envelope" => return Err(err("sculpt.invalidGroup", id, format!("{path}/group"), "an envelope needs a group of regions".into(), "Add group: [\"region\", ...]")),
+            None if name == "envelope" => return Err(err("sculpt.invalidGroup", id, format!("{path}/group"), "an envelope needs a group of regions".into(), None, serde_json::json!({"type":"array","minItems":1,"items":serde_json::json!({"type":"string"})}))),
             None => vec![],
-            Some(_) if name != "envelope" => return Err(err("recipe.invalidField", id, format!("{path}/group"), format!("group is for envelope, not {name}"), "group is accepted only by envelope")),
+            Some(_) if name != "envelope" => return Err(err("recipe.invalidField", id, format!("{path}/group"), format!("group is for envelope, not {name}"), v.get("group").cloned(), serde_json::json!({"not":{}}))),
             Some(g) => g.as_array().filter(|a| !a.is_empty() && a.iter().all(Value::is_string)).map(|a| a.iter().filter_map(Value::as_str).collect())
-                .ok_or_else(|| err("sculpt.invalidGroup", id, format!("{path}/group"), "group is a list of region names".into(), "Write group: [\"region\", ...]"))?,
+                .ok_or_else(|| err("sculpt.invalidGroup", id, format!("{path}/group"), "group is a list of region names".into(), Some(g.clone()), serde_json::json!({"type":"array","minItems":1,"items":serde_json::json!({"type":"string"})})))?,
         };
         let v_mask = v.get("mask");
         if v_mask.is_none() && name != "envelope" {
-            return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), "an op needs a mask".into(), "Add mask: {\"sphere\": [x, y, z]}"));
+            return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), "an op needs a mask".into(), None, serde_json::json!({"type":"object"})));
         }
         for suffix in if pair { vec!["_L", "_R"] } else { vec![""] } {
             let (f, a) = frame(scene, v.get("frame"), &format!("{path}/frame"), id, suffix)?;
@@ -947,11 +954,11 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
                 let found: Vec<u32> = if suffix.is_empty() {
                     scene.regions.iter().enumerate().filter(|(_, r)| *r == g || r.strip_suffix("_L").or(r.strip_suffix("_R")) == Some(g)).map(|(i, _)| i as u32).collect()
                 } else { vec![region(scene, g, suffix, &format!("{path}/group/{k}"), id)?] };
-                if found.is_empty() { return Err(err("sculpt.unknownRegion", id, format!("{path}/group/{k}"), format!("no region {g}"), &format!("Name a region: {}", scene.regions.join(", ")))); }
+                if found.is_empty() { return Err(err("sculpt.unknownRegion", id, format!("{path}/group/{k}"), format!("no region {g}"), Some(serde_json::json!(g)), serde_json::json!({"enum":scene.regions}))); }
                 group.extend(found);
             }
             let clay = (!group.is_empty()).then(|| split(scene, &|k, _| group.contains(&scene.prim_region[k]), falloff)).flatten();
-            if !group.is_empty() && clay.is_none() { return Err(err("sculpt.unknownRegion", id, format!("{path}/group"), "the group has no clay".into(), "Name regions with clay")); }
+            if !group.is_empty() && clay.is_none() { return Err(err("sculpt.unknownRegion", id, format!("{path}/group"), "the group has no clay".into(), v.get("group").cloned(), serde_json::json!({"description":"regions have clay"}))); }
             let mut m = match (v_mask, clay) {
                 (Some(vm), None) => mask(scene, vm, &f, radius, falloff, &format!("{path}/mask"), id, suffix)?,
                 (Some(vm), Some(c)) => Mask::Intersect(vec![mask(scene, vm, &f, radius, falloff, &format!("{path}/mask"), id, suffix)?, c]),
@@ -962,7 +969,7 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
                 None => None,
                 Some(t) => {
                     let r = region(scene, t, suffix, &format!("{path}/target"), id)?;
-                    let own = split(scene, &|k, _| scene.prim_region[k] == r, falloff).ok_or_else(|| err("sculpt.unknownRegion", id, format!("{path}/target"), format!("region {t} has no clay"), "Name a region with clay"))?;
+                    let own = split(scene, &|k, _| scene.prim_region[k] == r, falloff).ok_or_else(|| err("sculpt.unknownRegion", id, format!("{path}/target"), format!("region {t} has no clay"), Some(serde_json::json!(t)), serde_json::json!({"description":"region has clay"})))?;
                     m = Mask::Intersect(vec![m, own]);
                     Some(r)
                 }
@@ -974,12 +981,12 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
                 "deflate" => Kind::Inflate(-strength(scene.voxel, 0.0, 1.0)?),
                 "smooth" => Kind::Smooth { strength: strength(0.5, 0.0, 1.0)?, iterations: number(v, "iterations", &path, id, 2.0, 1.0, 50.0)? as usize },
                 "grab" => {
-                    let d = vec3(v.get("vector").ok_or_else(|| err("recipe.invalidField", id, format!("{path}/vector"), "grab needs a vector in the op's frame".into(), "Add vector: [x, y, z]"))?, &format!("{path}/vector"), id)?;
+                    let d = vec3(v.get("vector").ok_or_else(|| err("recipe.invalidField", id, format!("{path}/vector"), "grab needs a vector in the op's frame".into(), None, vector_schema(3)))?, &format!("{path}/vector"), id)?;
                     Kind::Grab(scale(f.dir(d), strength(1.0, 0.0, 10.0)?))
                 }
                 "flatten" => {
                     let n = vec3(v.get("normal").unwrap_or(&serde_json::json!([0, 1, 0])), &format!("{path}/normal"), id)?;
-                    if len(n) < 1e-9 { return Err(err("recipe.invalidField", id, format!("{path}/normal"), "the normal is zero".into(), "Give a direction")); }
+                    if len(n) < 1e-9 { return Err(err("recipe.invalidField", id, format!("{path}/normal"), "the normal is zero".into(), v.get("normal").cloned(), serde_json::json!({"description":"nonzero direction vector"}))); }
                     Kind::Flatten { strength: strength(1.0, 0.0, 1.0)?, normal: norm(f.dir(n)) }
                 }
                 "bend" => Kind::Bend { degrees: strength(15.0, -180.0, 180.0)? * if f.flip { -1.0 } else { 1.0 }, length },
@@ -990,26 +997,26 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
                 "folds" => {
                     let size = number(v, "size", &path, id, 8.0 * scene.voxel, 1e-6, 10.0)?;
                     let height = strength(0.25 * size, 0.0, 10.0)?;
-                    if height > 0.5 * size { return Err(err("recipe.invalidField", id, format!("{path}/strength"), format!("a fold is at most half as high as it is wide: strength {height}, size {size}"), "strength must be at most half of size")); }
-                    if m.along([0.0; 3]).is_none() { return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), "folds lie side by side along a line".into(), "Use a capsule, curve or path mask, on its own or in an intersect")); }
-                    if !m.along([0.0; 3]).is_some_and(|(_, whole)| whole.is_finite() && whole > 1e-6) { return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), "the line the folds lie along has no length".into(), "Give it two different ends, or more points")); }
+                    if height > 0.5 * size { return Err(err("recipe.invalidField", id, format!("{path}/strength"), format!("a fold is at most half as high as it is wide: strength {height}, size {size}"), Some(serde_json::json!(height)), serde_json::json!({"type":"number","minimum":0.0,"maximum":0.5*size}))); }
+                    if m.along([0.0; 3]).is_none() { return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), "folds lie side by side along a line".into(), v.get("mask").cloned(), serde_json::json!({"description":"path, curve, or capsule mask, or a bounded intersection with one"}))); }
+                    if !m.along([0.0; 3]).is_some_and(|(_, whole)| whole.is_finite() && whole > 1e-6) { return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), "the line the folds lie along has no length".into(), v.get("mask").cloned(), serde_json::json!({"description":"line length greater than 1e-6"}))); }
                     Kind::Folds { height, size, uneven: number(v, "uneven", &path, id, 0.3, 0.0, 1.0)?, seed }
                 }
                 "pinch" => Kind::Crease { raise: 0.0, pinch: strength(0.5, 0.0, 0.9)? },
                 _ => Kind::Noise { amount: strength(scene.voxel * 0.5, 0.0, 1.0)?, size: number(v, "size", &path, id, 2.0 * scene.voxel, 1e-6, 10.0)?, seed },
             };
             if let Kind::Crease { raise, .. } = kind { if raise.abs() >= falloff {
-                return Err(err("recipe.invalidField", id, format!("{path}/strength"), format!("a {name} is wider than it is deep: strength {} is not less than falloff {falloff}", raise.abs()), "Absolute strength must be strictly less than falloff"));
+                return Err(err("recipe.invalidField", id, format!("{path}/strength"), format!("a {name} is wider than it is deep: strength {} is not less than falloff {falloff}", raise.abs()), Some(serde_json::json!(raise.abs())), serde_json::json!({"type":"number","exclusiveMaximum":falloff})));
             } }
             if line && m.core([0.0; 3]).is_none() {
-                return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), format!("{name} draws the skin toward a point or a line"), "Use a path, curve, capsule or sphere mask, or a union of only those"));
+                return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), format!("{name} draws the skin toward a point or a line"), v.get("mask").cloned(), serde_json::json!({"description":"path, curve, capsule, sphere or union of those"})));
             }
             let mut axes = f.axes;
             if f.flip { axes[0] = scale(axes[0], -1.0); }
             let op = Op { id: format!("{id}{suffix}"), kind, mask: m, falloff, protect: zones.clone(), origin: f.origin, axes };
             let axes = op.axes;
             let b = op.bounds().ok_or_else(|| err("sculpt.unboundedMask", id, format!("{path}/mask"), "the mask is unbounded (a plane or inversion on its own)".into(),
-                "Intersect it with a sphere, capsule, curve or region"))?;
+                v.get("mask").cloned(), serde_json::json!({"description":"bounded mask"})))?;
             entries.push(Entry { name: op.id.clone(), op: name.into(), path: path.clone(), frame: a.map(|a| a.point), axes, enabled, bounds: [b.min, b.max] });
             if enabled { out.push(SculptOp { name: op.id.clone(), id: id.into(), index: i, target, group, op }); }
         }

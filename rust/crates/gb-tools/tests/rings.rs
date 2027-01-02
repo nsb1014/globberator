@@ -249,7 +249,6 @@ fn what_it_cannot_do_it_says_and_where() {
     many["limbs"].as_array_mut().unwrap().push(long);
     for (v, at, what) in [(json!(true), "/skin/rings", "list of the joints"), (json!([1]), "/skin/rings", "list of the joints"), (json!(["long"]), "/skin/rings", "24 is the most"), (json!(["fin", "wing"]), "/skin/rings/1", "Bones are"), (json!([root]), "/skin/rings/0", "is the root")] {
         let e = gb_rig::assemble(&Recipe::from_value(ringed(&many, v)).unwrap(), &Default::default()).err().unwrap();
-        let e = format!("{e:?}");
-        assert!(e.contains(at) && e.contains(what), "{e}");
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("recipe.invalidField",at));assert!(d.allowed.is_object());if what=="24 is the most"{assert_eq!(d.allowed["maximum"],24);assert!(d.received.as_ref().unwrap().as_u64().unwrap()>24);}else{assert!(d.received.is_some());}
     }
 }

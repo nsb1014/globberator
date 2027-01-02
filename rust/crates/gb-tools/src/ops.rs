@@ -194,9 +194,9 @@ pub fn new_recipe(name: &str, template: &str) -> Result<Value> {
     let text = match template {
         "blank" => include_str!("../templates/blank.json"),
         "quadruped" => bail!(
-            "template \"quadruped\" was removed; start with `new --template blank` (default); `describe --generators` lists geometry generators"
+            Diagnostic::error("recipe.removedTemplate",template,"--template","template removed",Some(json!(template)),json!({"enum":["blank"]}))
         ),
-        other => bail!("unknown template {other}; have blank (use `new --template blank`)"),
+        other => bail!(Diagnostic::error("recipe.unknownTemplate",other,"--template","unknown template",Some(json!(other)),json!({"enum":["blank"]}))),
     };
     let mut v: Value = serde_json::from_str(text)?;
     v["name"] = json!(name);
@@ -250,8 +250,8 @@ fn unescape_pointer_token(raw: &str) -> Result<String> {
             match chars.next() {
                 Some('0') => out.push('~'),
                 Some('1') => out.push('/'),
-                Some(other) => bail!("invalid JSON Pointer escape '~{other}' in token {raw:?}; use ~0 for '~' and ~1 for '/'"),
-                None => bail!("trailing '~' in JSON Pointer token {raw:?}; use ~0 for '~' and ~1 for '/'"),
+                Some(_other) => bail!(Diagnostic::error("edit.invalidPath","apply","/path","invalid JSON pointer escape",Some(json!(raw)),json!({"escapeEnum":["~0","~1"]}))),
+                None => bail!(Diagnostic::error("edit.invalidPath","apply","/path","trailing JSON pointer escape",Some(json!(raw)),json!({"escapeEnum":["~0","~1"]}))),
             }
         } else {
             out.push(c);
@@ -269,7 +269,7 @@ fn unescape_pointer_token(raw: &str) -> Result<String> {
 fn parse_path(v: &Value) -> Result<(Vec<Seg>, bool)> {
     match v {
         Value::Array(items) => {
-            ensure!(!items.is_empty(), "path array must not be empty");
+            ensure!(!items.is_empty(), Diagnostic::error("edit.invalidPath","apply","/path","empty path",Some(v.clone()),json!({"minItems":1})));
             let mut segs = Vec::with_capacity(items.len());
             for item in items {
                 match item {
@@ -281,7 +281,7 @@ fn parse_path(v: &Value) -> Result<(Vec<Seg>, bool)> {
             Ok((segs, false))
         }
         Value::String(s) if s.starts_with('/') => {
-            ensure!(s.len() > 1, "JSON Pointer path must not be empty");
+            ensure!(s.len() > 1, Diagnostic::error("edit.invalidPath","apply","/path","empty pointer",Some(v.clone()),json!({"minLength":2})));
             let mut segs = vec![];
             for raw in s[1..].split('/') {
                 segs.push(Seg::Token(unescape_pointer_token(raw)?));
@@ -307,10 +307,10 @@ fn parse_path(v: &Value) -> Result<(Vec<Seg>, bool)> {
                 }
             }
             if !cur.is_empty() { segs.push(Seg::Token(cur)); }
-            ensure!(!segs.is_empty(), "path must not be empty");
+            ensure!(!segs.is_empty(), Diagnostic::error("edit.invalidPath","apply","/path","empty path",Some(v.clone()),json!({"minLength":1})));
             Ok((segs, true))
         }
-        _ => bail!("needs a path (JSON Pointer \"/...\", dot-path string, or segment array)"),
+        _ => bail!(Diagnostic::error("edit.invalidPath","apply","/path","invalid path type",Some(v.clone()),json!({"anyOf":[{"type":"string","minLength":1},{"type":"array","minItems":1}]}))),
     }
 }
 
@@ -347,13 +347,13 @@ fn guard_dotted_key(target: &Value, prefix: Option<(&str, usize)>, segs: &[Seg])
             let ptr = format_pointer(prefix, &suggested);
             let obj = cur.and_then(Value::as_object);
             if obj.is_some_and(|o| o.contains_key(&joined)) {
-                bail!("dot-path split existing literal key {joined:?}; use JSON Pointer {ptr:?}, an escaped dot, or a path array instead");
+                bail!(Diagnostic::error("edit.splitKey","apply",&ptr,"dot path splits literal key",Some(json!(joined)),json!({"relation":"one segment for literal dotted key"})));
             }
             let prev = i.checked_sub(1).and_then(|j| segs[j].as_str());
             let in_track_map = matches!(prev, Some("tracks"));
             let looks_like_track = a.starts_with("bone:") || matches!(b, "rotation" | "translation" | "hand" | "weight" | "swivel");
             if in_track_map && looks_like_track {
-                bail!("dot-path split track key {joined:?} inside {prev:?}; use JSON Pointer {ptr:?}, an escaped dot, or a path array instead", prev = prev.unwrap_or(""));
+                bail!(Diagnostic::error("edit.splitKey","apply",&ptr,"dot path splits track key",Some(json!(joined)),json!({"relation":"one segment for literal dotted key"})));
             }
         }
         cur = cur.and_then(|v| match (v, k) {
@@ -422,7 +422,7 @@ fn fresh_container(prefix: Option<(&str, usize)>, parent_segs: &[Seg], next_seg:
             }
             let parent_ptr = format_pointer(prefix, parent_segs);
             bail!(
-                "ambiguous missing parent {parent_ptr:?} for numeric segment {s:?}: initialize {parent_ptr:?} as {{}} or [] first, or pass an explicit path array (string for object key, integer for array index)"
+                Diagnostic::error("edit.ambiguousParent","apply",parent_ptr,"ambiguous missing parent",Some(json!(s)),json!({"relation":"explicit container type required"}))
             );
         }
         _ => Ok(json!({})),
@@ -460,7 +460,7 @@ fn set_at(v: &mut Value, prefix: Option<(&str, usize)>, segs: &[Seg], value: Val
                     o = obj.get_mut(s).unwrap();
                 }
                 Value::Array(arr) => {
-                    let ix = canonical_index(s).ok_or_else(|| anyhow!("invalid array index {s:?}"))?;
+                    let ix = canonical_index(s).ok_or_else(|| Diagnostic::error("edit.invalidIndex","apply",format_pointer(prefix,parent_segs),"invalid array index",Some(json!(s)),json!({"pattern":"^(0|[1-9][0-9]*)$"})))?;
                     while arr.len() <= ix { arr.push(Value::Null); }
                     if last { arr[ix] = value; return Ok(()); }
                     if arr[ix].is_null() { arr[ix] = fresh_container(prefix, parent_segs, next_seg)?; }
@@ -477,15 +477,15 @@ fn set_at(v: &mut Value, prefix: Option<(&str, usize)>, segs: &[Seg], value: Val
 fn edit_fields<'a>(op: &'a Value, allowed: &[&str]) -> Result<Option<&'a str>> {
     let obj = op.as_object().context("op must be an object")?;
     for key in obj.keys() {
-        ensure!(allowed.contains(&key.as_str()), "unused field {key:?} on this op");
+        ensure!(allowed.contains(&key.as_str()), Diagnostic::error("edit.unknownField","apply",format!("/{}",gb_core::diagnostic::pointer(key)),"unused edit field",Some(op[key].clone()),json!({"additionalProperties":false,"properties":allowed})));
     }
-    op.get("uid").map(|u| u.as_str().filter(|s| !s.is_empty()).context("uid must be a nonempty string")).transpose()
+    op.get("uid").map(|u| u.as_str().filter(|s| !s.is_empty()).ok_or_else(||Diagnostic::error("edit.invalidUid","apply","/uid","UID must be a nonempty string",Some(u.clone()),json!({"type":"string","minLength":1})).into())).transpose()
 }
 
 fn edit_path(raw: &Value) -> Result<(Vec<Seg>, bool)> {
     if let Some(p) = raw.as_str() {
         ensure!(p.starts_with('/') || !p.contains('/') || p.contains('.'),
-            "malformed path {p:?}: use a JSON Pointer such as /parts/0/offset or a dot path such as parts.0.offset (use a path array for literal keys)");
+            Diagnostic::error("edit.invalidPath","apply","/path","malformed path",Some(raw.clone()),json!({"relation":"starts with slash or is dot path"})));
         if !p.starts_with('/') {
             // The legacy parser skips empty dot segments. On an edit that
             // could silently address a different field from what was written.
@@ -498,13 +498,13 @@ fn edit_path(raw: &Value) -> Result<(Vec<Seg>, bool)> {
                     present = true;
                     escaped = true;
                 } else if c == '.' {
-                    ensure!(present, "malformed dot path {p:?}: empty segment; use a JSON Pointer or path array");
+                    ensure!(present, Diagnostic::error("edit.invalidPath","apply","/path","empty dot path segment",Some(raw.clone()),json!({"relation":"nonempty dot path segments"})));
                     present = false;
                 } else {
                     present = true;
                 }
             }
-            ensure!(present, "malformed dot path {p:?}: empty segment; use a JSON Pointer or path array");
+            ensure!(present, Diagnostic::error("edit.invalidPath","apply","/path","empty dot path segment",Some(raw.clone()),json!({"relation":"nonempty dot path segments"})));
         }
     }
     parse_path(raw)
@@ -513,7 +513,7 @@ fn edit_path(raw: &Value) -> Result<(Vec<Seg>, bool)> {
 fn unique_edit_item(next: &mut Value, uid: &str) -> Result<(&'static str, usize)> {
     let count = ["limbs", "parts", "spine"].iter().map(|key|
         j::arr(next, key).iter().filter(|item| j::s(item, if *key == "spine" { "id" } else { "uid" }) == Some(uid)).count()).sum::<usize>();
-    ensure!(count <= 1, "ambiguous uid {uid:?}: use a root path for a field edit, or make the identifier unique before removing the whole item");
+    ensure!(count <= 1, Diagnostic::error("edit.ambiguousUid",uid,"/uid","UID resolves to multiple items",Some(json!({"uid":uid,"matches":count})),json!({"matches":{"maximum":1}})));
     find_item(next, uid)
 }
 
@@ -527,7 +527,7 @@ fn remove_at(v: &mut Value, segs: &[Seg], pointer: &str) -> Result<Value> {
             (Value::Array(a), Seg::Index(i)) => a.get_mut(*i),
             (Value::Array(a), Seg::Token(s)) => canonical_index(s).and_then(|i| a.get_mut(i)),
             _ => None,
-        }.with_context(|| format!("cannot remove {pointer}: parent path does not exist"))?;
+        }.ok_or_else(||Diagnostic::error("edit.missingParent","apply",pointer,"parent path does not exist",None,json!({"relation":"parent path exists"})))?;
     }
     let removed = match (target, last) {
         (Value::Object(m), Seg::Field(n) | Seg::Token(n)) => m.shift_remove(n),
@@ -535,7 +535,7 @@ fn remove_at(v: &mut Value, segs: &[Seg], pointer: &str) -> Result<Value> {
         (Value::Array(a), Seg::Token(s)) => canonical_index(s).filter(|i| *i < a.len()).map(|i| a.remove(i)),
         _ => None,
     };
-    removed.with_context(|| format!("cannot remove {pointer}: path does not exist"))
+    removed.ok_or_else(||Diagnostic::error("edit.missingPath","apply",pointer,"path does not exist",None,json!({"relation":"target path exists"})).into())
 }
 
 fn scale_value(v: &Value, f: f64) -> Value {
@@ -603,18 +603,18 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                     let pointer = format_pointer(prefix, &keys);
                     let before = get_at(target, &keys).cloned();
                     let value = if name == "scale" {
-                        let f = op.get("factor").map(|v| v.as_f64().filter(|f| f.is_finite()).context("scale factor must be a finite number")).transpose()?.unwrap_or(1.0);
+                        let f = op.get("factor").map(|v| v.as_f64().filter(|f| f.is_finite()).ok_or_else(||Diagnostic::error("edit.invalidFactor","apply","/factor","factor not finite number",Some(v.clone()),json!({"type":"number","finite":true})))).transpose()?.unwrap_or(1.0);
                         match &before {
                             Some(Value::Number(_)) | Some(Value::Array(_)) => scale_value(before.as_ref().unwrap(), f),
-                            _ => bail!("{pointer} is not numeric"),
+                            _ => bail!(Diagnostic::error("edit.notNumeric","apply",&pointer,"scale target not numeric",before.clone(),json!({"type":["number","array"]}))),
                         }
-                    } else { op.get("value").cloned().context("set needs a value (write null explicitly to set null)")? };
+                    } else { op.get("value").cloned().ok_or_else(||Diagnostic::error("edit.missingValue","apply","/value","missing value",None,json!({"required":true})))? };
                     set_at(target, prefix, &keys, value.clone())?;
                     changes.push(json!({"op": name, "uid": uid, "path": raw_path, "pointer": pointer, "before": before.unwrap_or(Value::Null), "after": value}));
                 }
                 "add" | "addPair" => {
                     let key = if name == "addPair" {
-                        ensure!(revision_checked, "rig.revisionRequired: preview addPair with rig resolve");
+                        ensure!(revision_checked, Diagnostic::error("rig.revisionRequired",name,"--revision","revision required",None,json!({"required":true})));
                         "limbs"
                     } else {
                         j::s(op, "to").unwrap_or("")
@@ -634,14 +634,14 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                     changes.push(json!({"op": name, "to": key, "uid": item.get("uid").or(item.get("id")).cloned().unwrap_or(Value::Null), "index": at}));
                 }
                 "swapTip" => {
-                    ensure!(revision_checked, "rig.revisionRequired: preview swapTip with rig resolve");
+                    ensure!(revision_checked, Diagnostic::error("rig.revisionRequired",name,"--revision","revision required",None,json!({"required":true})));
                     let uid = j::s(op, "uid").context("swapTip needs a limb uid")?;
                     let tip = op.get("tip").context("swapTip needs an authored tip object or null")?;
                     let before = swap_tip(&mut next, uid, tip)?;
                     changes.push(json!({"op": name, "uid": uid, "before": before, "after": tip}));
                 }
                 "swapCore" => {
-                    ensure!(revision_checked, "rig.revisionRequired: preview swapCore with rig resolve");
+                    ensure!(revision_checked, Diagnostic::error("rig.revisionRequired",name,"--revision","revision required",None,json!({"required":true})));
                     let body = op.get("body").context("swapCore needs a body object")?;
                     let id = j::s(body, "part").context("swapCore body needs part")?;
                     ensure!(BODY_IDS.contains(&id), "unknown core {id}");
@@ -680,8 +680,8 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                     if let Some(raw_path) = op.get("path") {
                         let (keys, is_dot_path) = edit_path(raw_path)?;
                         let root_list = matches!(keys.first().and_then(Seg::as_str), Some("parts" | "limbs" | "spine"));
-                        ensure!(!(uid.is_some() && root_list), "remove with uid needs a relative path, not a root parts/limbs/spine path; omit uid to use the root path");
-                        ensure!(!(uid.is_none() && root_list && keys.len() <= 2), "remove whole limbs, parts or spine stations by uid, without path");
+                        ensure!(!(uid.is_some() && root_list), Diagnostic::error("edit.absoluteUidPath","apply","/path","absolute path with UID",Some(raw_path.clone()),json!({"relation":"relative path when UID provided"})));
+                        ensure!(!(uid.is_none() && root_list && keys.len() <= 2), Diagnostic::error("edit.removeWholeItem","apply","/path","whole item removal requires UID",Some(raw_path.clone()),json!({"relation":"whole item identified by UID without path"})));
                         let (prefix, target): (Option<(&str, usize)>, &mut Value) = match uid {
                             Some(u) => { let (k, i) = unique_edit_item(&mut next, u)?; (Some((k, i)), &mut next[k][i]) }
                             None => (None, &mut next),
@@ -692,12 +692,12 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                         changes.push(json!({"op":"remove","uid":uid,"path":raw_path,"pointer":pointer,"before":before}));
                         return Ok(());
                     }
-                    let uid = uid.context("remove needs uid for a whole item or path for a field")?;
+                    let uid = uid.ok_or_else(||Diagnostic::error("edit.missingUid","apply","/uid","missing UID for whole item",None,json!({"required":true})))?;
                     let (key, i) = unique_edit_item(&mut next, uid)?;
                     let deps: Vec<String> = j::arr(&next, "parts").iter().filter(|p| j::s(p, "on") == Some(uid) || j::s(p, "onLimb") == Some(uid)).filter_map(|p| j::s(p, "uid").map(String::from)).collect();
-                    if !deps.is_empty() { bail!("parts {} are mounted on {uid}; removal refused", deps.join(", ")); }
+                    if !deps.is_empty() { bail!(Diagnostic::error("edit.dependentMount",uid,"/uid","mounted dependants exist",Some(json!(deps)),json!({"maxItems":0}))); }
                     let linked: Vec<String> = connect_referrers(&next, uid);
-                    if !linked.is_empty() { bail!("{} connect to {uid}; removal refused", linked.join(", ")); }
+                    if !linked.is_empty() { bail!(Diagnostic::error("edit.dependentConnection",uid,"/uid","connections exist",Some(json!(linked)),json!({"maxItems":0}))); }
                     next[key].as_array_mut().unwrap().remove(i);
                     changes.push(json!({"op": "remove", "uid": uid}));
                 }
@@ -759,7 +759,7 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                 }
                 n if n.starts_with("sculpt") => changes.push(sculpt_op(&mut next, op, n)?),
                 n if crate::topology::OPS.contains(&n) => {
-                    ensure!(revision_checked, "rig.revisionRequired: preview {n} with rig resolve --ops");
+                    ensure!(revision_checked, Diagnostic::error("rig.revisionRequired",n,"--revision","revision required",None,json!({"required":true})));
                     changes.push(crate::topology::apply(&mut next, op, n)?);
                 }
                 other => bail!("unknown op \"{other}\""),
@@ -782,7 +782,7 @@ fn sculpt_op(recipe: &mut Value, op: &Value, name: &str) -> Result<Value> {
     let position = |ops: &[Value], id: &str| -> Result<usize> {
         ops.iter().position(|o| j::s(o, "id") == Some(id)).ok_or_else(|| {
             let ids: Vec<&str> = ops.iter().filter_map(|o| j::s(o, "id")).collect();
-            Diagnostic::error("sculpt.unknownId", id, "/sculpt/ops", format!("no sculpt op {id:?}"), &format!("Name one of: {}", ids.join(", "))).into()
+            Diagnostic::error("sculpt.unknownId", id, "/sculpt/ops", format!("no sculpt op {id:?}"), Some(json!(id)), json!({"enum":ids})).into()
         })
     };
     let id = j::s(op, "id").unwrap_or("");
@@ -790,7 +790,7 @@ fn sculpt_op(recipe: &mut Value, op: &Value, name: &str) -> Result<Value> {
         "sculptAdd" => {
             let item = op.get("item").filter(|v| v.is_object()).cloned().context("sculptAdd needs an item")?;
             let new = j::s(&item, "id").context("the item needs an id")?.to_string();
-            ensure!(position(ops, &new).is_err(), "sculpt.duplicateId: an op is already named {new}");
+            ensure!(position(ops, &new).is_err(), Diagnostic::error("sculpt.duplicateId",&new,"/item/id","sculpt ID already exists",Some(json!(new)),json!({"unique":true})));
             let at = op.get("index").and_then(Value::as_u64).map(|i| i as usize).unwrap_or(ops.len()).min(ops.len());
             ops.insert(at, item);
             json!({"op": name, "id": new, "index": at})
@@ -814,7 +814,7 @@ fn sculpt_op(recipe: &mut Value, op: &Value, name: &str) -> Result<Value> {
         "sculptSet" => {
             let i = position(ops, id)?;
             let field = j::s(op, "field").context("sculptSet needs a field")?;
-            ensure!(field != "id", "rename an op by removing and adding it");
+            ensure!(field != "id", Diagnostic::error("sculpt.immutableId",id,"/field","sculpt ID cannot be edited",Some(json!(field)),json!({"not":{"const":"id"}})));
             let before = ops[i].get(field).cloned().unwrap_or(Value::Null);
             let value = op.get("value").cloned().unwrap_or(Value::Null);
             if value.is_null() { ops[i].as_object_mut().unwrap().remove(field); } else { ops[i][field] = value.clone(); }
@@ -832,13 +832,13 @@ fn swap_tip(recipe: &mut Value, uid: &str, tip: &Value) -> Result<Value> {
     let (index, limb) = recipe["limbs"].as_array_mut().context("rig.noLimbs")?
         .iter_mut().enumerate().find(|(_, l)| l["uid"] == uid)
         .ok_or_else(|| Diagnostic::error("rig.unknownLimb", uid, "/limbs",
-            format!("No limb named {uid}"), "Select a UID from rig resolve"))?;
+            format!("No limb named {uid}"), Some(json!(uid)), json!({"relation":"UID resolves to an existing limb"})))?;
     if !tip.is_null() {
         let id = j::s(tip, "part").or(tip.as_str()).unwrap_or("");
         if !tip.is_object() || id != "prims" {
             return Err(Diagnostic::error("rig.unknownTip", uid, format!("/limbs/{index}/tip/part"),
                 format!("invalid tip {id:?}: expected an authored prims object"),
-                "The accepted tip generator is prims.").into());
+                Some(json!(id)), json!({"const":"prims"})).into());
         }
     }
     let before = limb["tip"].clone();
@@ -852,7 +852,7 @@ fn swap_seated(recipe: &mut Value, index: usize, uid: &str, tip: &Value) -> Resu
     let id = j::s(tip, "part").or(tip.as_str()).unwrap_or("");
     if !["prims", "blob"].contains(&id) || !tip.is_object() {
         return Err(Diagnostic::error("rig.unknownTip", uid, format!("/parts/{index}/part"), format!("{uid} is a part on a socket and cannot use tip {tip}"),
-            "Give a file with a prims or blob shape").into());
+            Some(json!(id)), json!({"enum":["prims","blob"]})).into());
     }
     let part = recipe["parts"][index].as_object_mut().context("part must be an object")?;
     let mut before = json!({});

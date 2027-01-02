@@ -1,7 +1,7 @@
 //! Construction invariants that must hold before recording any animation.
 use crate::{Asset, TipContacts};
 use anyhow::{ensure, Context, Result};
-use gb_core::{json as j, math::*};
+use gb_core::{diagnostic::Diagnostic, json as j, math::*};
 use serde_json::Value;
 
 fn reflected(left: &Value, right: &Value, uid: &str) -> Result<()> {
@@ -20,8 +20,9 @@ fn reflected(left: &Value, right: &Value, uid: &str) -> Result<()> {
                 && dot(norm(x), norm(y)) > 0.99999
                 && l["angle"] == r["angle"]
                 && l["role"] == r["role"],
-            "rig.reversedHinge {uid}.hinges[{i}] {}",
-            r["bone"]
+            Diagnostic::error("rig.reversedHinge",uid,format!("/rig/hinges/{i}"),"reflected local hinge axes, angles or roles disagree",
+                Some(serde_json::json!({"rightBone":r["bone"],"leftAxis":x,"rightAxis":y,"rightAngle":r["angle"],"rightRole":r["role"]})),
+                serde_json::json!({"properties":{"rightAxis":{"description":"nonzero, same direction as leftAxis"},"rightAngle":{"const":l["angle"]},"rightRole":{"const":l["role"]}}}))
         );
     }
     if !a.is_empty() {
@@ -109,9 +110,10 @@ mod tests {
         b["hinges"][0]["bone"] = json!("jaw_R");
         reflected(&a, &b, "claw").unwrap();
         b["hinges"][0]["axis"] = json!([0, -1, 0]);
-        assert!(reflected(&a, &b, "claw")
-            .unwrap_err()
-            .to_string()
-            .contains("jaw_R"));
+        let error=reflected(&a,&b,"claw").unwrap_err();
+        let d=error.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("rig.reversedHinge","/rig/hinges/0"));
+        assert_eq!(d.received.as_ref().unwrap()["rightBone"],json!("jaw_R"));
+        assert_eq!(d.received.as_ref().unwrap()["rightAxis"],json!([0.0,-1.0,0.0]));
     }
 }

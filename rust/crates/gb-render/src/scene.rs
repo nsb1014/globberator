@@ -3,7 +3,8 @@
 //! checked exactly as an engine would load them).
 use crate::raster::{AlphaMode, RenderMesh, Textures};
 use anyhow::{anyhow, bail, Result};
-use gb_core::math::*;
+use gb_core::{math::*,diagnostic::Diagnostic};
+use serde_json::{json,Value};
 use anyhow::Context;
 use gb_gltf::Glb;
 use gb_motion::{pose_at, posed_skin, Clip};
@@ -95,7 +96,8 @@ impl SceneBudget {
     fn new()->Self{Self{retained:0,limit:gb_gltf::MAX_DECODED_BYTES}}
     fn check(&self,temporary:usize,loc:&str)->Result<()> {
         let bytes=self.retained.checked_add(temporary).context("decoded scene byte count overflow")?;
-        anyhow::ensure!(bytes<=self.limit,"{loc}: decoded scene needs {bytes} bytes; limit is {} bytes",self.limit);
+        if bytes>self.limit {return Err(Diagnostic::error("render.sceneBudget",loc,"--glb","Decoded scene byte budget exceeded",
+            Some(json!({"bytes":bytes,"temporary":temporary,"retained":self.retained})),json!({"bytes":{"maximum":self.limit}})).into());}
         Ok(())
     }
     fn retain(&mut self,bytes:usize,loc:&str)->Result<()> {
@@ -125,7 +127,8 @@ pub struct GlbAsset { pub glb: Glb, parents: Vec<Option<usize>>, order: Vec<usiz
 
 // The evaluator only consumes the selected clip. Merely inspecting a mesh at
 // rest must not parse the keys of unrequested clips, or fail on a foreign one.
-type ClipChecks = BTreeMap<String,std::sync::OnceLock<std::result::Result<(),String>>>;
+enum ClipError { Input(Diagnostic), Other(String) }
+type ClipChecks = BTreeMap<String,std::sync::OnceLock<std::result::Result<(),ClipError>>>;
 fn clip_checks(g:&Glb)->ClipChecks{
     g.json["animations"].as_array().into_iter().flatten()
         .map(|a|(a["name"].as_str().unwrap_or("").to_owned(),std::sync::OnceLock::new())).collect()
@@ -159,18 +162,30 @@ fn gather(glb: &mut Glb) -> Result<()> {
     let mut moves: Vec<(usize, u64, Vec<serde_json::Value>)> = vec![];
     for (i, n) in nodes.iter().enumerate().filter(|(_, n)| mark(n)) {
         let tag = &n["extras"]["globberator"];
-        let refuse = |why: &str| anyhow!("{}: this mesh is marked as a separate object, but {why}. Build or export the file again, or remove the globberator extras from its node to read it as a mesh of its own", n["name"].as_str().unwrap_or("a mesh"));
-        if !tag["object"].is_string() { return Err(refuse("its object has no name")); }
-        let Some(&level) = tag["lod"].as_u64().and_then(|l| own.get(l as usize)) else { return Err(refuse(&format!("the creature has no detail level {}", tag["lod"]))) };
+        let id=n["name"].as_str().unwrap_or("mesh");
+        let refuse=|code:&'static str,field:&str,why:&str,received:Option<Value>,allowed:Value| -> anyhow::Error {
+            Diagnostic::error(code,id,format!("/nodes/{i}/{field}"),why,received,allowed).into()
+        };
+        if !tag["object"].is_string() {
+            return Err(refuse("glb.objectName","extras/globberator/object","Separate object name must be a string",tag.get("object").cloned(),json!({"type":"string"})));
+        }
+        let Some(&level) = tag["lod"].as_u64().and_then(|l| own.get(l as usize)) else {
+            return Err(refuse("glb.objectLod","extras/globberator/lod","Object LOD has no matching detail level",tag.get("lod").cloned(),json!({"type":"integer","minimum":0,"exclusiveMaximum":own.len()})));
+        };
         let to = &nodes[level];
-        if !n["skin"].is_u64() || n["skin"] != to["skin"] { return Err(refuse("it is not on the creature's skeleton")); }
+        if !n["skin"].is_u64() || n["skin"] != to["skin"] {
+            return Err(refuse("glb.objectSkin","skin","Object skin differs from host skin",n.get("skin").cloned(),json!({"type":"integer","const":to["skin"]})));
+        }
         let mesh = |n: &serde_json::Value| n["mesh"].as_u64().and_then(|m| j["meshes"].get(m as usize));
-        let (Some(from), Some(host)) = (mesh(n), mesh(to)) else { return Err(refuse("its mesh is missing")) };
+        let (Some(from), Some(host)) = (mesh(n), mesh(to)) else { return Err(refuse("glb.objectMesh","mesh","Object or host mesh is missing",n.get("mesh").cloned(),json!({"type":"integer","minimum":0,"exclusiveMaximum":j["meshes"].as_array().map_or(0,Vec::len),"hostMesh":to["mesh"]}))) };
         let targets = |m: &serde_json::Value| m["primitives"].as_array().into_iter().flatten().map(|p| p["targets"].as_array().map_or(0, Vec::len)).collect::<std::collections::BTreeSet<_>>();
         let standing = |n: &serde_json::Value, m: &serde_json::Value| { let w = if n["weights"].is_array() { &n["weights"] } else { &m["weights"] }; w.as_array().map_or(vec![], |w| w.iter().filter_map(serde_json::Value::as_f64).collect::<Vec<_>>()) };
         let mut same = targets(from) == targets(host) && standing(n, from) == standing(to, host);
         for a in j["animations"].as_array().into_iter().flatten() { same = same && shaped(a, i)? == shaped(a, level)?; }
-        if !same { return Err(refuse("its shape keys differ from the creature's")); }
+        if !same {
+            return Err(refuse("glb.objectMorph","extras/globberator","Object shape keys differ from host",
+                tag.get("object").cloned(),json!({"relation":"object target counts, standing weights and animated weight channels equal host","hostNode":level})));
+        }
         let mut more = from["primitives"].as_array().cloned().unwrap_or_default();
         for p in &mut more { p["extras"] = n["extras"].clone(); }
         moves.push((i, to["mesh"].as_u64().unwrap(), more));
@@ -199,8 +214,10 @@ impl GlbAsset {
         // accessor reader. Optional compressed data may have a valid plain
         // fallback; don't reject it merely because the extension is declared.
         for name in ["KHR_draco_mesh_compression","EXT_meshopt_compression"] {
-            anyhow::ensure!(!glb.json["extensionsRequired"].as_array().is_some_and(|a| a.iter().any(|v| v == name)),
-                "unsupported required geometry compression {name}; export an uncompressed GLB for review");
+            if let Some(i)=glb.json["extensionsRequired"].as_array().and_then(|a|a.iter().position(|v|v==name)) {
+                return Err(Diagnostic::error("glb.requiredCompression",name,format!("/extensionsRequired/{i}"),"Required geometry compression is unsupported",Some(json!(name)),
+                    json!({"not":{"enum":["KHR_draco_mesh_compression","EXT_meshopt_compression"]}})).into());
+            }
         }
         let j = &glb.json;
         for n in j["nodes"].as_array().into_iter().flatten() {
@@ -214,8 +231,10 @@ impl GlbAsset {
                 let fallback = |v: &serde_json::Value| -> Result<()> {
                     let id = v.as_u64().and_then(|k| usize::try_from(k).ok()).context("invalid Draco fallback accessor index")?;
                     let a = j["accessors"].get(id).with_context(|| format!("Draco fallback accessor {id} does not exist"))?;
-                    anyhow::ensure!(a.get("bufferView").is_some() || a.get("sparse").is_some(),
-                        "mesh {mi} primitive {pi}: optional KHR_draco_mesh_compression accessor {id} has no stored conventional fallback; export an uncompressed GLB for review");
+                    if a.get("bufferView").is_none() && a.get("sparse").is_none() {
+                        return Err(Diagnostic::error("glb.dracoFallback","KHR_draco_mesh_compression",format!("/accessors/{id}"),"Compressed attribute has no stored conventional fallback",
+                            Some(json!({"accessor":id,"mesh":mi,"primitive":pi})),json!({"anyOf":[{"required":["bufferView"]},{"required":["sparse"]}]})).into());
+                    }
                     glb.shape(id).with_context(|| format!("mesh {mi} primitive {pi}: optional KHR_draco_mesh_compression fallback accessor {id} is unavailable"))?;
                     Ok(())
                 };
@@ -243,9 +262,6 @@ impl GlbAsset {
         Ok(Self { checked_clips:Default::default(),source_path:None,glb, parents, order, names, strict_capture: true, tex_cache: Default::default() })
     }
     pub fn with_source(mut self,path:&std::path::Path)->Self{self.source_path=Some(path.to_owned());self}
-    fn file_error(&self,why:&str)->anyhow::Error{
-        match &self.source_path{Some(p)=>anyhow!("{}: {why}",p.display()),None=>anyhow!("{why}")}
-    }
     /// Change reporting metadata/clip selection only; accessor layouts,
     /// geometry and the node hierarchy remain the same. Invalidate clip
     /// preparation so no old verdict is used for a new view of the channels.
@@ -278,8 +294,15 @@ impl GlbAsset {
         let a = self.glb.json["animations"].as_array().and_then(|x| x.iter().find(|a| a["name"] == name)).ok_or_else(|| anyhow!("no animation {name}"))?;
         if !self.strict_capture {
             if let Some(slot)=self.checked_clips.get(name){
-                let verdict=slot.get_or_init(||self.glb.playback_clip(a).map_err(|e|format!("{e:#}")));
-                if let Err(why)=verdict{return Err(self.file_error(why));}
+                let verdict=slot.get_or_init(||self.glb.playback_clip(a).map_err(|e|match e.downcast_ref::<Diagnostic>(){
+                    Some(d)=>ClipError::Input(d.clone()),None=>ClipError::Other(format!("{e:#}"))
+                }));
+                if let Err(why)=verdict {
+                    let e: anyhow::Error=match why {
+                        ClipError::Input(d)=>d.clone().into(),ClipError::Other(e)=>anyhow!("{e}")
+                    };
+                    return Err(match &self.source_path {Some(p)=>e.context(format!("{}: animation {name}",p.display())),None=>e.context(format!("animation {name}"))});
+                }
             }else{self.glb.playback_clip(a)?;}
         }
         let mut out = vec![];
@@ -329,7 +352,9 @@ impl GlbAsset {
                         if self.strict_capture {
                             let norm2 = v.iter().map(|x| x*x).sum::<f64>();
                             if !norm2.is_finite() || norm2 == 0.0 {
-                                bail!("GLB animation {name} node {node}: zero or non-finite evaluated CUBICSPLINE quaternion at time {t}");
+                                return Err(Diagnostic::error("glb.cubicQuaternion",name,format!("/nodes/{node}/rotation"),"Evaluated CUBICSPLINE quaternion is zero or nonfinite",
+                                    Some(json!({"node":node,"time":t,"value":v.iter().map(|&x|if x.is_finite(){json!(x)}else{json!(x.to_string())}).collect::<Vec<_>>()})),
+                                    json!({"normSquared":{"exclusiveMinimum":0},"finite":true})).into());
                             }
                         }
                         quat_normalize([v[0], v[1], v[2], v[3]]).to_vec()
@@ -781,7 +806,10 @@ impl GlbAsset {
         for (pi,prim) in mesh["primitives"].as_array().into_iter().flatten().enumerate() {
             let loc=format!("node {node} primitive {pi}");
             self.primitive_budget(prim,morph,geometry_only,foreign,native_paint,skin_bytes,budget,&loc)?;
-            if foreign { anyhow::ensure!(prim.get("mode").is_none_or(|m| m == 4), "external GLB review requires triangle primitives (mode 4)"); }
+            if foreign && prim.get("mode").is_some_and(|m|m!=4) {
+                return Err(Diagnostic::error("glb.primitiveMode","mode",format!("/meshes/{}/primitives/{pi}/mode",nd["mesh"]),"External GLB review requires triangles",
+                    prim.get("mode").cloned(),json!({"const":4})).into());
+            }
             let attr = |n: &str| prim["attributes"][n].as_u64().map(|a| self.glb.read(a as usize).map(|r| r.0)).transpose();
             let pos = attr("POSITION")?.ok_or_else(|| anyhow!("primitive without POSITION"))?;
             let nrm = attr("NORMAL")?.unwrap_or_else(|| vec![0.0; pos.len()]);
@@ -829,7 +857,7 @@ impl GlbAsset {
             let material = prim["material"].as_u64();
             let m = material.and_then(|i|self.glb.json["materials"].get(i as usize));
             let (alpha_mode,alpha_factor,emissive_factor,double_sided)=if foreign {
-                if let Some(m)=m { Self::appearance(m)? } else { (AlphaMode::Opaque,1.,[0.;3],false) }
+                if let Some(m)=m { Self::appearance(m,material.unwrap())? } else { (AlphaMode::Opaque,1.,[0.;3],false) }
             }else{(AlphaMode::Opaque,1.,[0.;3],false)};
             let mut vertex_alpha=None;
             let mut colors: Vec<f32> = if geometry_only {Vec::new()} else if let Some(id)=prim["attributes"]["COLOR_0"].as_u64(){
@@ -933,8 +961,9 @@ impl GlbAsset {
         Ok(())
     }
 
-    fn appearance(m:&serde_json::Value)->Result<(AlphaMode,f32,[f32;3],bool)> {
-        let unit=|v:&serde_json::Value,name:&str|->Result<f32>{v.as_f64().filter(|v|(0.0..=1.0).contains(v)).map(|v|v as f32).with_context(||format!("{name} must be in 0..1"))};
+    fn appearance(m:&serde_json::Value,mi:u64)->Result<(AlphaMode,f32,[f32;3],bool)> {
+        let unit=|v:&serde_json::Value,path:&str|->Result<f32>{v.as_f64().filter(|v|(0.0..=1.0).contains(v)).map(|v|v as f32)
+            .ok_or_else(||Diagnostic::error("glb.materialFactor","material",path,"Material factor outside supported range",Some(v.clone()),json!({"type":"number","minimum":0,"maximum":1})).into())};
         let alpha_mode=match m["alphaMode"].as_str() {
             Some("MASK")=>AlphaMode::Mask(if let Some(v)=m.get("alphaCutoff"){v.as_f64().filter(|v|v.is_finite()&&*v>=0.).context("alphaCutoff must be nonnegative")?.min(f32::MAX as f64) as f32}else{0.5}),
             Some("BLEND")=>AlphaMode::Blend,
@@ -942,11 +971,12 @@ impl GlbAsset {
             Some(mode)=>bail!("unsupported material alphaMode {mode}"),
         };
         let (base,key)=Self::diffuse(m,true);
-        let alpha_factor=if let Some(v)=base.get(key) {unit(&v[3],key)?}else{1.};
+        let prefix=if key=="diffuseFactor" {"extensions/KHR_materials_pbrSpecularGlossiness"}else{"pbrMetallicRoughness"};
+        let alpha_factor=if let Some(v)=base.get(key) {unit(&v[3],&format!("/materials/{mi}/{prefix}/{key}/3"))?}else{1.};
         let mut emission=[0.;3];
         if let Some(v)=m.get("emissiveFactor") {
             let a=v.as_array().filter(|a|a.len()==3).context("emissiveFactor must have three components")?;
-            for (i,v) in a.iter().enumerate(){emission[i]=unit(v,"emissiveFactor")?;}
+            for (i,v) in a.iter().enumerate(){emission[i]=unit(v,&format!("/materials/{mi}/emissiveFactor/{i}"))?;}
         }
         Ok((alpha_mode,alpha_factor,emission,m["doubleSided"]==true))
     }
@@ -956,10 +986,12 @@ impl GlbAsset {
         let m = self.glb.json["materials"].get(mi as usize).with_context(|| format!("material {mi} does not exist"))?;
         let (mat,name) = Self::diffuse(m,foreign);
         let Some(f) = mat.get(name) else { return Ok([1.;3]); };
-        let a = f.as_array().filter(|a| a.len() == 4).with_context(|| format!("{name} must have four components"))?;
+        let prefix=if name=="diffuseFactor" {"extensions/KHR_materials_pbrSpecularGlossiness"}else{"pbrMetallicRoughness"};
+        let path=format!("/materials/{mi}/{prefix}/{name}");
+        let a = f.as_array().filter(|a| a.len() == 4).ok_or_else(||Diagnostic::error("glb.materialFactorShape","material",&path,"Material factor must contain four components",Some(f.clone()),json!({"type":"array","minItems":4,"maxItems":4})))?;
         let mut rgb = [1.;3];
         for (k,v) in a.iter().enumerate() {
-            let x = v.as_f64().filter(|x| (0.0..=1.0).contains(x)).with_context(|| format!("{name} components must be in 0..1"))?;
+            let x = v.as_f64().filter(|x| (0.0..=1.0).contains(x)).ok_or_else(||Diagnostic::error("glb.materialFactor","material",format!("{path}/{k}"),"Material factor outside supported range",Some(v.clone()),json!({"type":"number","minimum":0,"maximum":1})))?;
             if k < 3 { rgb[k] = x; }
         }
         Ok(rgb)
@@ -998,9 +1030,10 @@ impl GlbAsset {
         if tex["texCoord"].as_u64().unwrap_or(0) != 0 || tex["extensions"]["KHR_texture_transform"].is_object() { return Ok(None); }
         let Some((id,bytes)) = self.image_bytes(tex)? else { return Ok(None); };
         if let Some(mime) = self.glb.json["images"][id].get("mimeType") {
-            let mime = mime.as_str().with_context(|| format!("image {id}: declared mimeType must be a string"))?;
-            anyhow::ensure!(matches!(mime,"image/png"|"image/jpeg"),
-                "image {id}: unsupported embedded image MIME {mime}; use PNG or JPEG");
+            let mime = mime.as_str().ok_or_else(|| Diagnostic::error("image.mimeType","mimeType",format!("/images/{id}/mimeType"),"Declared MIME must be a string",Some(mime.clone()),json!({"type":"string"})))?;
+            if !matches!(mime,"image/png"|"image/jpeg") {
+                return Err(Diagnostic::error("image.unsupportedMime","mimeType",format!("/images/{id}/mimeType"),"Unsupported embedded image MIME",Some(json!(mime)),json!({"enum":["image/png","image/jpeg"]})).into());
+            }
         }
         Ok(Some((id,bytes)))
     }
@@ -1009,7 +1042,7 @@ impl GlbAsset {
         let Some(mi) = material else { return Ok(None) };
         // Decoded once per material (video renders hundreds of frames).
         if let Some(t) = self.tex_cache.lock().unwrap().get(&(mi,foreign,native_factor.is_some())) { return Ok(t.clone()); }
-        let t=self.decode_textures(mi,foreign,native_factor).map_err(|e|self.file_error(&format!("{e:#}")))?;
+        let t=self.decode_textures(mi,foreign,native_factor).map_err(|e|match &self.source_path {Some(p)=>e.context(format!("{}",p.display())),None=>e})?;
         let mut cache=self.tex_cache.lock().unwrap();
         if let Some(existing)=cache.get(&(mi,foreign,native_factor.is_some())) {return Ok(existing.clone());}
         if foreign && t.as_ref().is_some_and(|v|v.appearance_bytes()>0) {
@@ -1090,8 +1123,11 @@ mod geometry_tests {
         b.retain(16,"primitive 0").unwrap();
         b.check(48,"primitive 1").unwrap();
         b.retain(16,"primitive 1").unwrap();
-        let e=b.check(48,"primitive 2").unwrap_err().to_string();
-        assert!(e.contains("80")&&e.contains("64")&&e.contains("primitive 2"),"{e}");
+        let e=b.check(48,"primitive 2").unwrap_err();
+        let d=e.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.id.as_str(),d.path.as_str()),("render.sceneBudget","primitive 2","--glb"));
+        assert_eq!(d.received,Some(json!({"bytes":80,"temporary":48,"retained":32})));
+        assert_eq!(d.allowed["bytes"]["maximum"],64);
         assert!(numeric_bytes(usize::MAX,24).is_err());
     }
 

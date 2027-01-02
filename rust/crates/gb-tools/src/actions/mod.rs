@@ -6,6 +6,7 @@ pub use table::{ACTIONS, FIELDS};
 
 use crate::cmd::Args;
 use anyhow::{bail, Result};
+use gb_core::diagnostic::Diagnostic;
 use serde_json::{json, Map, Value};
 
 /// What an action is for. Looking and measuring change nothing.
@@ -60,9 +61,26 @@ impl Arg {
             _ => None,
         }
     }
+    /// Technical value contract used for input refusals, independently of the explanatory sentence.
+    fn allowed(&self) -> Value {
+        if self.form == Form::Flag { return json!({"type":"boolean"}); }
+        if let Some(c)=self.choices() { return json!({"enum":c}); }
+        match self.holds {
+            Value_::Number if self.name=="ao-rays" => json!({"type":"number","minimum":1}),
+            Value_::Number => json!({"type":"number"}),
+            Value_::Index => json!({"type":"integer","minimum":0,"maximum":usize::MAX}),
+            Value_::IndexOrAll => json!({"anyOf":[{"type":"integer","minimum":0,"maximum":usize::MAX},{"const":"all"}]}),
+            Value_::Text => json!({"type":"string"}),
+            Value_::Object => json!({"type":"object"}),
+            Value_::List => json!({"anyOf":[{"type":"string"},{"type":"array","items":{"type":"string"}}]}),
+        }
+    }
+    fn refusal(&self, id:&str, path: String, message:String, received:Option<Value>) -> anyhow::Error {
+        Diagnostic::error("argument.invalidValue",id,path,message,received,self.allowed()).into()
+    }
     /// The value of an MCP argument as words of a command line. One of another type, or one that would be read as an option, is refused.
     fn take(&self, v: &Value) -> Result<Vec<String>> {
-        let wrong = |what: &str| anyhow::anyhow!("{} must be {what}, got {v}", under(self.name).replace('|', " or "));
+        let wrong = |what: &str| self.refusal("MCP",format!("/{}",gb_core::diagnostic::pointer(&under(self.name))),format!("{} must be {what}, got {v}", under(self.name).replace('|', " or ")),Some(v.clone()));
         let one = |v: &Value| -> Result<String> {
             let s = match v {
                 Value::String(s) => s.clone(),
@@ -90,6 +108,11 @@ impl Arg {
     fn choices(&self) -> Option<Vec<&'static str>> {
         (self.val.contains('|') && self.val.bytes().all(|c| c.is_ascii_lowercase() || c == b'|' || c == b'-')).then(|| self.val.split('|').collect())
     }
+}
+
+/// Preserve invalid/nonfinite CLI spellings instead of serializing them as null.
+pub(crate) fn numeric_token(raw: &str) -> Value {
+    raw.parse::<f64>().ok().filter(|n|n.is_finite()).map_or_else(||json!(raw), |n|json!(n))
 }
 
 /// An exactly whole, nonnegative index in the addressable range. Accept
@@ -405,10 +428,10 @@ fn retired_option(command: &str, name: &str) -> Option<&'static str> {
 fn retired_mcp_options(action: &Action, args: &Value) -> Result<()> {
     for name in ["check","wait","override"] {
         if args.get(name).is_some_and(|v| !v.is_null()) {
-            if let Some(message) = retired_option(action.name,name) { bail!("{message}"); }
+            if let Some(message) = retired_option(action.name,name) { return Err(Diagnostic::error("argument.retired",action.name,format!("/{}",name),message,args.get(name).cloned(),json!({"not":{}})).into()); }
         }
     }
-    if action.name=="find" && args["kind"]=="check" { bail!("{RETIRED_KIND}"); }
+    if action.name=="find" && args["kind"]=="check" { return Err(Diagnostic::error("argument.retired",action.name,"/kind",RETIRED_KIND,Some(json!("check")),json!({"enum":["start","look","measure","edit","repair","share"]})).into()); }
     Ok(())
 }
 
@@ -477,7 +500,7 @@ pub fn accept(argv: &[String]) -> Result<()> {
 fn field_mode(action: &Action, a: &Args) -> Result<()> {
     if action.name == "describe" && a.get("field").is_some()
         && !(a.pos.is_empty() && a.kv.len()==1 && a.all("field").len()==1 && a.flags.is_empty()) {
-        bail!("describe --field PATH on its own; do not combine it with a recipe or another describe option");
+        return Err(Diagnostic::error("field.exclusive","describe","--field","describe --field PATH on its own; do not combine it with a recipe or another describe option",Some(json!({"positional":a.pos,"options":a.kv,"flags":a.flags})),json!({"options":["--field"],"maxOccurrences":1,"positional":0})).into());
     }
     Ok(())
 }
@@ -500,15 +523,14 @@ pub(crate) const REMOVED_ROOT_MOTION: &str = "--root-motion was removed with the
 
 fn known_args(action: &Action, a: &Args) -> Result<()> {
     for name in a.kv.keys().chain(&a.flags) {
-        if let Some(message) = retired_option(action.name,name) { bail!("{message}"); }
+        if let Some(message) = retired_option(action.name,name) { return Err(Diagnostic::error("argument.retired",action.name,format!("--{name}"),message,a.get(name).map(|v|json!(v)).or_else(||a.flag(name).then(||json!(true))),json!({"not":{}})).into()); }
     }
-    if action.name=="find" && a.get("kind")==Some("check") { bail!("{RETIRED_KIND}"); }
-    if a.flag("root-motion") || a.get("root-motion").is_some() { bail!("{REMOVED_ROOT_MOTION}"); }
+    if action.name=="find" && a.get("kind")==Some("check") { return Err(Diagnostic::error("argument.retired",action.name,"--kind",RETIRED_KIND,Some(json!("check")),json!({"enum":["start","look","measure","edit","repair","share"]})).into()); }
+    if a.flag("root-motion") || a.get("root-motion").is_some() { return Err(Diagnostic::error("argument.retired",action.name,"--root-motion",REMOVED_ROOT_MOTION,a.get("root-motion").map(|v|json!(v)).or_else(||a.flag("root-motion").then(||json!(true))),json!({"not":{}})).into()); }
     if let Some(o) = a.kv.keys().chain(&a.flags).find(|o| option_arg(action, o).is_none()) {
         let mut takes: Vec<&str> = action.args().filter(|x| !x.placed()).map(|x| x.name).collect();
         takes.sort_unstable();
-        if takes.is_empty() { bail!("{} has no option --{o}. It takes none", action.name); }
-        bail!("{} has no option --{o}. It takes {}", action.name, takes.iter().map(|t| format!("--{t}")).collect::<Vec<_>>().join(", "));
+        return Err(Diagnostic::error("argument.unknown",action.name,format!("--{o}"),format!("{} has no option --{o}. It takes {}",action.name,if takes.is_empty(){"none".into()}else{takes.iter().map(|t|format!("--{t}")).collect::<Vec<_>>().join(", ")}),Some(json!(o)),json!({"enum":takes})).into());
     }
     Ok(())
 }
@@ -519,17 +541,17 @@ fn typed_args(action: &Action, taken: usize, a: &Args) -> Result<()> {
     for name in &a.flags {
         let x = option_arg(action, name).unwrap(); // known_args just checked
         if x.form != Form::Flag {
-            bail!("{}: --{name} needs a value ({}); supply it or omit --{name}", action.name, x.val);
+            return Err(x.refusal(action.name,format!("--{name}"),format!("--{name} needs a value ({})",x.val),None));
         }
     }
     for (name, values) in &a.kv {
         let x = option_arg(action, name).unwrap();
         if x.form == Form::Flag {
-            bail!("{}: --{name} takes no value (got {:?}); use --{name} alone, or omit it", action.name, values[0]);
+            return Err(x.refusal(action.name,format!("--{name}"),format!("--{name} takes no value (got {:?})",values[0]),Some(json!(values[0]))));
         }
         for s in values {
             if let Some(problem) = x.value_problem(s) {
-                bail!("{}: --{name} needs {problem}, got {s:?}; supply a valid {}", action.name, x.val);
+                return Err(x.refusal(action.name,format!("--{name}"),format!("--{name} needs {problem}, got {s:?}"),Some(json!(s))));
             }
             // Check every supplied spelling before loading a recipe/GLB or
             // starting a renderer. Named close-ups use the same grammar as try.
@@ -543,7 +565,7 @@ fn typed_args(action: &Action, taken: usize, a: &Args) -> Result<()> {
         }
     }
     for (x, s) in action.args().filter(|x| x.placed()).zip(a.pos.iter().skip(taken - 1)) {
-        if let Some(problem) = x.value_problem(s) { bail!("{}: {} needs {problem}, got {s:?}", action.name, x.val); }
+        if let Some(problem) = x.value_problem(s) { return Err(x.refusal(action.name,x.name.to_string(),format!("{} needs {problem}, got {s:?}",x.val),Some(json!(s)))); }
     }
     Ok(())
 }
@@ -641,7 +663,7 @@ pub fn to_argv(tool: &str, args: &Value) -> Result<Vec<String>> {
     if !a.user_only.is_empty() { bail!("{} is not an MCP tool: {}", a.name, a.user_only); }
     let empty = Map::new();
     let given = args.as_object().unwrap_or(&empty);
-    if ["root_motion", "root-motion"].iter().any(|k| given.get(*k).is_some_and(|v| !v.is_null())) { bail!("{REMOVED_ROOT_MOTION}"); }
+    if let Some(k)=["root_motion","root-motion"].iter().find(|k|given.get(**k).is_some_and(|v|!v.is_null())) { return Err(Diagnostic::error("argument.retired",a.name,format!("/{}",k),REMOVED_ROOT_MOTION,given.get(*k).cloned(),json!({"not":{}})).into()); }
     let there = |k: &str| given.get(k).filter(|v| !v.is_null() && **v != json!(false));
     let mut argv: Vec<String> = a.name.split(' ').map(String::from).collect();
     let mut used = vec![];
@@ -657,12 +679,13 @@ pub fn to_argv(tool: &str, args: &Value) -> Result<Vec<String>> {
         if used.contains(k) { continue; }
         let Some(x) = a.args().find(|x| !x.placed() && under(x.name) == *k) else {
             if there(k).is_none() { continue; }
-            bail!("{} has no argument {k}. It takes {}", a.name, a.args().filter(|x| x.cli_only.is_empty()).map(|x| under(x.name).replace('|', ", ")).collect::<Vec<_>>().join(", "));
+            let allowed=a.args().filter(|x|x.cli_only.is_empty()).flat_map(|x|x.name.split('|').map(under)).collect::<Vec<_>>();
+            return Err(Diagnostic::error("argument.unknown",a.name,format!("/{}",gb_core::diagnostic::pointer(k)),format!("{} has no argument {k}. It takes {}",a.name,allowed.join(", ")),Some(json!(k)),json!({"enum":allowed})).into());
         };
         if !x.cli_only.is_empty() { bail!("{k} is only in the command line: {}", x.cli_only); }
         if v.is_null() { continue; }
         if x.form == Form::Flag {
-            let Some(on) = v.as_bool() else { bail!("{k} must be true or false, got {v}") };
+            let Some(on) = v.as_bool() else { return Err(x.refusal(a.name,format!("/{}",gb_core::diagnostic::pointer(k)),format!("{k} must be true or false, got {v}"),Some(v.clone()))); };
             if on { argv.push(format!("--{}", x.name)); flags.push(x.name); }
             continue;
         }
@@ -886,7 +909,10 @@ mod tests {
     fn retired_root_motion_is_only_recognized_for_its_migration_error() {
         for run in ["build r --out d --root-motion", "build r --out d --root-motion true",
             "keep r --root-motion"] {
-            assert_eq!(accept(&argv(run)).unwrap_err().to_string(), REMOVED_ROOT_MOTION, "{run}");
+            let e=accept(&argv(run)).unwrap_err();
+            let d=e.downcast_ref::<Diagnostic>().unwrap();
+            assert_eq!((d.code,d.path.as_str()),("argument.retired","--root-motion"));
+            assert_eq!(d.allowed,json!({"not":{}}));
         }
         let (build, _) = action(&["build"]).unwrap();
         assert!(option_arg(build, "root-motion").is_none());

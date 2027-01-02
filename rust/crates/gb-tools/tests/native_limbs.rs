@@ -125,8 +125,7 @@ fn exchanging_a_grasping_arm_tip_changes_available_actuators() {
     assert!(!table.rows.iter().flat_map(|row| &row.part_hinges).any(|h| h.role=="grip"));
     for side in ["L","R"] { assert!(!asset.bone_index.contains_key(&format!("arm_tip_grip_{side}"))); }
     // The same authored operation is no longer possible on this tip.
-    let err=gb_motion::build_clips(&asset,&r,None).err().unwrap().to_string();
-    assert!(err.contains("arm_tip_grip"),"{err}");
+    let err=gb_motion::build_clips(&asset,&r,None).err().unwrap();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"rig.unknownBone");assert!(d.received.as_ref().unwrap().as_str().unwrap().starts_with("arm_tip_grip"));
 }
 
 #[test]
@@ -161,8 +160,7 @@ fn tip_contacts_follow_their_mode() {
     assert!(toe[2] > heel[2], "measured points: {heel:?} {toe:?}");
     // Authored points are required where the mode asks for them.
     r.0["limbs"][0]["tip"]["contactMode"] = json!("anatomical");
-    let err = gb_rig::layout(&r).err().unwrap().to_string();
-    assert!(err.contains("contacts") && err.contains("heel"), "{err}");
+    let err=gb_rig::layout(&r).err().unwrap();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"rig.tipContactsMissing");assert!(d.path.ends_with("/tip/params/contacts"));assert!(d.allowed["required"].as_array().unwrap().contains(&json!("heel")));
 }
 
 fn curl_recipe() -> Recipe {
@@ -239,8 +237,7 @@ fn curl_respects_declared_hinge_and_refuses_unknown_or_zero() {
         let mut bad=r.clone();
         bad.0["limbs"][0]["articulation"]["joints"][0]=constraint;
         let asset=gb_rig::assemble(&bad,&Default::default()).unwrap();
-        let err=gb_motion::build_clips(&asset,&bad,None).err().expect("curl must refuse").to_string();
-        assert!(err.contains("motion.jointIntent") && err.contains("arm_1"),"{err}");
+        let err=gb_motion::build_clips(&asset,&bad,None).err().expect("curl must refuse");let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.jointIntent");assert!(d.received.is_some());
     }
 }
 
@@ -249,10 +246,8 @@ fn curl_respects_declared_hinge_and_refuses_unknown_or_zero() {
 fn removed_library_limbs_say_what_to_use() {
     let mut r = walker().0;
     r["limbs"][0]["family"] = json!("wing_feathered");
-    let err = Recipe::from_value(r).and_then(|r| gb_rig::layout(&r).map(|_| ())).unwrap_err().to_string();
-    assert!(err.contains("family"), "{err}");
+    let err=Recipe::from_value(r).and_then(|r|gb_rig::layout(&r).map(|_|())).unwrap_err();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("recipe.removedField","/limbs/0/family"));assert!(d.received.is_some());
     let mut r = walker().0;
     r["limbs"][0]["generator"] = json!("leg_digitigrade");
-    let err = Recipe::from_value(r).and_then(|r| gb_rig::layout(&r).map(|_| ())).unwrap_err().to_string();
-    assert!(err.contains("removed") && err.contains("chain"), "{err}");
+    let err=Recipe::from_value(r).and_then(|r|gb_rig::layout(&r).map(|_|())).unwrap_err();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert!(d.path.ends_with("/generator"));assert_eq!(d.received.as_ref(),Some(&json!("leg_digitigrade")));
 }

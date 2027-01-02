@@ -29,13 +29,13 @@ fn hierarchy(g: &GlbAsset, role: &str, path: &Path) -> Result<&'static str> {
     let nodes = g.mesh_nodes();
     ensure!(!nodes.is_empty(), "{role} GLB has no mesh nodes");
     if nodes.len() == 1 { return Ok("singleMesh"); }
-    let refuse = || -> anyhow::Error { gb_core::diagnostic::Diagnostic::error("lod.ambiguousHierarchy",role,path.display().to_string(),format!("{role} GLB has {} mesh nodes without a recognized Globberator LOD hierarchy; a single mesh or recognized LOD hierarchy is required",nodes.len()),"").into() };
+    let refuse = || -> anyhow::Error { gb_core::diagnostic::Diagnostic::error("lod.ambiguousHierarchy",role,path.display().to_string(),format!("{role} GLB has {} mesh nodes without a recognized Globberator LOD hierarchy; a single mesh or recognized LOD hierarchy is required",nodes.len()),Some(json!(nodes.len())),json!({"anyOf":[{"const":1},{"recognizedLodHierarchy":true}]})).into() };
     if let Some(lods) = meta(g).get("lods") {
         let lods = lods.as_array().ok_or_else(refuse)?;
         if !(meta(g)["format"] == "globberator.asset" && lods.len() == nodes.len() &&
             lods.iter().zip(&nodes).all(|(l,(_,name))| !name.is_empty() && l["name"] == *name) &&
             nodes.iter().map(|(_,name)|name).collect::<BTreeSet<_>>().len() == nodes.len()) {
-            return Err(gb_core::diagnostic::Diagnostic::error("lod.inconsistentHierarchy",role,path.display().to_string(),format!("{role} GLB has inconsistent Globberator LOD metadata and mesh-node order: {} metadata entries, {} mesh nodes",lods.len(),nodes.len()),"").into());
+            return Err(gb_core::diagnostic::Diagnostic::error("lod.inconsistentHierarchy",role,path.display().to_string(),format!("{role} GLB has inconsistent Globberator LOD metadata and mesh-node order: {} metadata entries, {} mesh nodes",lods.len(),nodes.len()),Some(json!({"metadataCount":lods.len(),"meshCount":nodes.len(),"metadataNames":lods.iter().map(|l|&l["name"]).collect::<Vec<_>>() })),json!({"metadataCount":nodes.len(),"metadataNames":nodes.iter().map(|(_,name)|name).collect::<Vec<_>>(),"format":"globberator.asset"})).into());
         }
         return Ok("globberatorMetadata");
     }
@@ -148,8 +148,13 @@ fn compatible(g: &GlbAsset, r: &GlbAsset, clip: Option<&str>, times: &[f64]) -> 
         for name in &matched {
             let a = a.iter().find(|j| j.name == *name).context("missing joint transform")?;
             let b = b.iter().find(|j| j.name == *name).context("missing reference joint transform")?;
-            ensure!(len(sub(a.position,b.position)) < 1e-5 && (0..3).all(|k| len(sub(a.basis[k],b.basis[k])) < 1e-5),
-                "reference skin joint {name} differs at {} {t}s; compare aligned exports of the same pose", c.unwrap_or("rest"));
+            let position_delta=len(sub(a.position,b.position));
+            let basis_delta=[0,1,2].map(|k|len(sub(a.basis[k],b.basis[k])));
+            if !(position_delta<1e-5 && basis_delta.iter().all(|&d|d<1e-5)) {
+                return Err(gb_core::diagnostic::Diagnostic::error("lod.referenceJoint",name,"--reference","Reference skin joint differs from source pose",
+                    Some(json!({"clip":c,"time":t,"positionDelta":position_delta,"basisDelta":basis_delta})),
+                    json!({"positionDelta":{"exclusiveMaximum":1e-5},"basisDelta":{"items":{"exclusiveMaximum":1e-5}}})).into());
+            }
         }
     }
     Ok(json!({"assumedCoRegistered":true,"checkedSkinJoints":matched.len(),

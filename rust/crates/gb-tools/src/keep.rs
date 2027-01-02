@@ -77,7 +77,7 @@ fn all_versions(root: &Path) -> Result<Vec<PathBuf>> {
 /// The recipe bytes a version fixed, refused if anything changed them since.
 fn bytes(dir: &Path, version: &Value) -> Result<Vec<u8>> {
     let b = gb_core::file_access::read_data(dir.join("recipe.json"))?;
-    ensure!(version["recipeSha256"] == sha(&b).as_str(), "{} was edited after it was kept; keep the edit as a new version instead", dir.join("recipe.json").display());
+    ensure!(version["recipeSha256"] == sha(&b).as_str(), gb_core::diagnostic::Diagnostic::error("keep.recipeChanged",version["id"].as_str().unwrap_or("version"),"/recipeSha256","kept recipe was changed",Some(json!(sha(&b))),json!({"const":version["recipeSha256"]})));
     Ok(b)
 }
 
@@ -86,7 +86,7 @@ fn locked(dir: &Path, version: &Value) -> Result<Option<Value>> {
     if version["references"].is_null() { return Ok(None); }
     let file = dir.join(LOCK);
     let b = gb_core::file_access::read_data(&file).with_context(|| file.display().to_string())?;
-    ensure!(version["referencesSha256"] == sha(&b).as_str(), "{} was changed after the version was kept; give the views again with --references FILE, or --references none", file.display());
+    ensure!(version["referencesSha256"] == sha(&b).as_str(), gb_core::diagnostic::Diagnostic::error("keep.referencesChanged",version["id"].as_str().unwrap_or("version"),"/referencesSha256","kept references were changed",Some(json!(sha(&b))),json!({"const":version["referencesSha256"]})));
     Ok(Some(serde_json::from_slice(&b)?))
 }
 
@@ -221,7 +221,7 @@ fn references(recipe: &Recipe, path: &Path, before: Option<&PathBuf>, asked: Opt
 /// unless the references differ from the last version's: the next version takes over
 /// what the last one was held to, so a change of them has to be the last.
 pub fn fix(recipe: &Path, a: &Args) -> Result<(PathBuf, bool)> {
-    anyhow::ensure!(!a.flag("root-motion") && a.get("root-motion").is_none(), "{}", crate::actions::REMOVED_ROOT_MOTION);
+    anyhow::ensure!(!a.flag("root-motion") && a.get("root-motion").is_none(), gb_core::diagnostic::Diagnostic::error("argument.removedOption","keep","--root-motion",crate::actions::REMOVED_ROOT_MOTION,Some(a.get("root-motion").map_or(json!(true),|v|json!(v))),json!({"notSupported":true})));
     let text = gb_core::file_access::read_data(recipe).with_context(|| recipe.display().to_string())?;
     let value: Value = serde_json::from_slice(&text).with_context(|| format!("{} is not valid JSON", recipe.display()))?;
     let made = Recipe::from_value(value)?;
@@ -439,7 +439,7 @@ pub fn kept(recipe: &Path, a: &Args) -> Result<Value> {
     let all = versions(&root, &source)?;
     if let Some(to) = a.get("deliver") { return deliver(recipe, &all, a.get("id"), Path::new(to), a); }
     let decide = ["reject", "restore"].into_iter().filter(|k| a.flag(k)).collect::<Vec<_>>();
-    ensure!(decide.len() < 2, "choose one of --reject and --restore");
+    ensure!(decide.len() < 2, gb_core::diagnostic::Diagnostic::error("keep.conflictingDecision","kept","--reject","conflicting decision flags",Some(json!({"reject":true,"restore":true})),json!({"maxProperties":1})));
     if a.get("id").is_none() && decide.is_empty() {
         let live = gb_core::file_access::read_data(recipe).map(|b| sha(&b)).unwrap_or_default();
         let (mut rows, mut at) = (vec![], Value::Null);
@@ -466,27 +466,25 @@ pub fn kept(recipe: &Path, a: &Args) -> Result<Value> {
 
 fn named(all: &[PathBuf], id: &str, recipe: &Path) -> Result<PathBuf> {
     for v in all { if v.file_name().is_some_and(|n| n == id) || read(&v.join("version.json"))?["id"] == id { return Ok(v.clone()); } }
-    bail!("no kept version {id} of {}; `kept {}` lists them", recipe.display(), recipe.display())
+    bail!(gb_core::diagnostic::Diagnostic::error("keep.unknownVersion",id,"--id",format!("unknown kept version for {}",recipe.display()),Some(json!(id)),json!({"relation":"id belongs to recipe"})))
 }
 
 /// `kept RECIPE --deliver DIR`: copy immutable saved files byte for byte,
 /// with every clip on video at its real speed and a list of what is there.
 fn deliver(recipe: &Path, all: &[PathBuf], id: Option<&str>, to: &Path, a: &Args) -> Result<Value> {
-    ensure!(!["reject", "restore"].iter().any(|k| a.flag(k)), "--deliver goes alone: decide on the version first");
+    ensure!(!["reject", "restore"].iter().any(|k| a.flag(k)), gb_core::diagnostic::Diagnostic::error("keep.conflictingDelivery","kept","--deliver","delivery cannot be combined with decision",Some(json!({"reject":a.flag("reject"),"restore":a.flag("restore")})),json!({"reject":{"const":false},"restore":{"const":false}})));
     let dir = match id {
         Some(id) => named(all, id, recipe)?,
         None => {
             let live = sha(&gb_core::file_access::read_data(recipe).with_context(|| recipe.display().to_string())?);
             let same = |v: &&PathBuf| read(&v.join("version.json")).is_ok_and(|x| x["recipeSha256"] == live.as_str());
-            all.iter().rev().find(same).cloned().with_context(|| format!("{} was edited since it was last kept; keep it first, or name a version with --id", recipe.display()))?
+            all.iter().rev().find(same).cloned().ok_or_else(||gb_core::diagnostic::Diagnostic::error("keep.notKept","kept","/recipeSha256","live recipe is not kept",Some(json!(live)),json!({"relation":"matches a kept version"})))?
         }
     };
     let s = state(&dir)?;
     let name = s["id"].as_str().unwrap_or("").to_string();
-    ensure!(s["finished"] == true, "version {name} isn't ready to deliver: it is {}{}{}. See `kept {} --id {name}`", s["artifactStatus"].as_str().unwrap_or(""),
-        s["problem"].as_str().map(|p| format!(" ({p})")).unwrap_or_default(),
-        if s["decision"]["is"] == "rejected" { " and it was rejected" } else { "" }, recipe.display());
-    ensure!(!gb_core::file_access::exists(to) || gb_core::file_access::read_dir(to)?.next().is_none(), "{} already has something in it; choose a new folder", to.display());
+    ensure!(s["finished"] == true, gb_core::diagnostic::Diagnostic::error("keep.notReady",&name,"--id","version not ready to deliver",Some(json!({"artifactStatus":s["artifactStatus"],"problem":s["problem"],"decision":s["decision"],"finished":s["finished"]})),json!({"finished":{"const":true}})));
+    ensure!(!gb_core::file_access::exists(to) || gb_core::file_access::read_dir(to)?.next().is_none(), gb_core::diagnostic::Diagnostic::error("keep.destinationNotEmpty",&name,"--deliver","destination is not empty",Some(json!(to)),json!({"relation":"destination absent or empty"})));
     let (version, artifact) = (read(&dir.join("version.json"))?,read(&dir.join("artifact.json"))?);
     let mut manifest=artifact.clone();
     // Historical check reports are not part of a current delivery. Only
@@ -510,7 +508,7 @@ fn deliver(recipe: &Path, all: &[PathBuf], id: Option<&str>, to: &Path, a: &Args
     for (kind, file) in manifest["files"].as_object().into_iter().flatten() {
         let from = dir.join(file.as_str().unwrap_or(""));
         let b = gb_core::asset_io::read(&from, artifact_limit(kind))?;
-        ensure!(manifest["sha256"][kind] == sha(&b).as_str(), "{} was changed after it was saved", from.display());
+        ensure!(manifest["sha256"][kind] == sha(&b).as_str(), gb_core::diagnostic::Diagnostic::error("keep.artifactChanged",&name,format!("/sha256/{}",gb_core::diagnostic::pointer(kind)),"saved artifact changed",Some(json!(sha(&b))),json!({"const":manifest["sha256"][kind]})));
         let name = match kind.as_str() { "references" => LOCK.into(), "comparison" => "reference.json".into(), "comparisonSheet" => "reference.png".into(), "standard" => "standard.png".into(), "sheet" => "sheet.png".into(),
             k if k.starts_with("comparisonOverlay") => format!("reference_overlay_{}.png",&k["comparisonOverlay".len()..]),
             _ => from.file_name().unwrap().to_string_lossy().into_owned() };

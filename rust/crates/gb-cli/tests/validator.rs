@@ -54,22 +54,29 @@ fn cargo_artifact_and_installed_copy_use_their_own_validator_configuration() {
     fs::write(&malformed, b"not a GLB").unwrap();
     let (ok, v, err) = inspect(&malformed, None);
     assert!(!ok && v["valid"]==false, "{v} {err}");
-    assert!(v["validation"]["messages"].as_array().unwrap().iter()
-        .any(|m|m.as_str().is_some_and(|m|m.contains("not a GLB file"))), "{v}");
+    let diagnostics=v["validation"]["diagnostics"].as_array().unwrap();
+    assert_eq!(diagnostics[0]["code"],"glb.magic");
+    assert_eq!(diagnostics[0]["path"],"/header/magic");
+    assert_eq!(diagnostics[0]["received"],serde_json::json!([110,111,116,32]));
+    assert_eq!(diagnostics[0]["allowed"]["const"],serde_json::json!([103,108,84,70]));
+    assert_eq!(fs::read(&malformed).unwrap(),b"not a GLB");
     assert!(!err.contains("Node.js") && !v.to_string().contains("Node.js"), "{v} {err}");
 
     let installed = project.join("installed").join(exe.file_name().unwrap());
     fs::create_dir(installed.parent().unwrap()).unwrap();
     fs::copy(exe, &installed).unwrap();
     let relocated = validated(&installed, project, None, "installed-out");
-    assert_eq!(relocated["validator"],
-        "structural only (Khronos validator unavailable: run npm ci --prefix rust/tools in a Globberator checkout, then set GLOBBERATOR_TOOLS to that rust/tools folder)",
-        "{relocated}");
+    assert_eq!(relocated["validatorDiagnostic"]["code"],"validator.notInstalled");
+    assert_eq!(relocated["validatorDiagnostic"]["path"],"GLOBBERATOR_TOOLS");
+    assert_eq!(relocated["errors"],0);
     if has_validator {
         assert_eq!(validated(&installed, project, Some(&tools), "configured"), original);
     }
     let invalid = validated(exe, project, Some(Path::new("missing tools")), "invalid");
-    let why = invalid["validator"].as_str().unwrap();
-    assert!(why.contains("structural only") && why.contains("GLOBBERATOR_TOOLS") && why.contains("not a directory"), "{why}");
+    let diagnostic=&invalid["validatorDiagnostic"];
+    assert_eq!(diagnostic["code"],"validator.toolsDirectory");
+    assert_eq!(diagnostic["path"],"GLOBBERATOR_TOOLS");
+    assert_eq!(diagnostic["received"],serde_json::json!(project.join("missing tools")));
+    assert_eq!(diagnostic["allowed"]["directory"],true);
     assert_eq!((invalid["errors"].as_u64(), invalid["warnings"].as_u64()), (Some(0), Some(0)));
 }

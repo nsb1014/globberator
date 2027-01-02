@@ -181,8 +181,8 @@ struct Authored<'a> {
     facing: V3,
 }
 
-fn err(code: &'static str, id: &str, path: String, message: String, fix: &str) -> anyhow::Error {
-    Diagnostic::error(code, id, path, message, fix).into()
+fn err(code: &'static str, id: &str, path: String, message: String, received: Option<Value>, allowed: Value) -> anyhow::Error {
+    Diagnostic::error(code, id, path, message, received, allowed).into()
 }
 
 fn vec3(v: &Value, id: &str, path: &str) -> Result<V3> {
@@ -190,7 +190,7 @@ fn vec3(v: &Value, id: &str, path: &str) -> Result<V3> {
     match a.and_then(|_| json::v3(v)).filter(|p| p.iter().all(|x| x.is_finite())) {
         Some(p) => Ok(p),
         None => Err(err("recipe.invalidField", id, path.into(), format!("{path} must be [x, y, z] finite numbers, got {v}"),
-            "Supply three finite numbers")),
+            Some(v.clone()), crate::sculpt::vector_schema(3))),
     }
 }
 
@@ -198,7 +198,7 @@ fn unknown(v: &Value, allowed: &[&str], id: &str, path: &str) -> Result<()> {
     for k in v.as_object().into_iter().flat_map(|o| o.keys()) {
         if !allowed.contains(&k.as_str()) {
             return Err(err("recipe.unknownField", id, format!("{path}/{}", pointer(k)),
-                format!("{k:?} is not a field here"), &format!("Remove it, or use one of: {}", allowed.join(", "))));
+                format!("{k:?} is not a field here"), Some(serde_json::json!(k)), serde_json::json!({"enum":allowed})));
         }
     }
     Ok(())
@@ -208,7 +208,7 @@ fn unknown(v: &Value, allowed: &[&str], id: &str, path: &str) -> Result<()> {
 pub fn constraint(v:&Value,id:&str,path:&str)->Result<Declaration>{
     let d=gb_core::joint_intent::read(v,id,path,false)?;
     if d.rotation.is_none()&&d.translation.is_none()&&d.scale.is_none(){
-        return Err(err("recipe.invalidField",id,format!("{path}/type"),"empty joint constraint".into(),"Supply a rotation type or translation/scale bounds"));
+        return Err(err("recipe.invalidField",id,format!("{path}/type"),"empty joint constraint".into(),Some(v.clone()), serde_json::json!({"description":"rotation type or translation or scale bounds"})));
     }
     Ok(d)
 }
@@ -222,10 +222,10 @@ fn read(recipe: &Recipe) -> Result<Vec<Authored<'_>>> {
     for (i, j) in json::arr(sk, "joints").iter().enumerate() {
         let path = format!("/skeleton/joints/{i}");
         let id = json::s(j, "id").filter(|s| !s.is_empty())
-            .ok_or_else(|| err("recipe.invalidField", "skeleton", format!("{path}/id"), format!("joint {i} has no id"), "Set a unique id"))?.to_string();
+            .ok_or_else(|| err("recipe.invalidField", "skeleton", format!("{path}/id"), format!("joint {i} has no id"), j.get("id").cloned(), serde_json::json!({"type":"string","minLength":1})))?.to_string();
         unknown(j, &JOINT_KEYS, &id, &path)?;
         if !ids.insert(id.clone()) {
-            return Err(err("rig.ambiguous", &id, format!("{path}/id"), format!("joint id {id} is used twice"), "Give each joint a unique id"));
+            return Err(err("rig.ambiguous", &id, format!("{path}/id"), format!("joint id {id} is used twice"), Some(serde_json::json!(id)), serde_json::json!({"description":"unique id"})));
         }
         let at = match j.get("at") { Some(v) => vec3(v, &id, &format!("{path}/at"))?, None => [0.0; 3] };
         let rotate = match j.get("rotate") { Some(v) => vec3(v, &id, &format!("{path}/rotate"))?, None => [0.0; 3] };
@@ -234,7 +234,7 @@ fn read(recipe: &Recipe) -> Result<Vec<Authored<'_>>> {
             Some(r) => {
                 unknown(r, &REPEAT_KEYS, &id, &format!("{path}/repeat"))?;
                 let count = r["count"].as_u64().filter(|c| (1..=64).contains(c))
-                    .ok_or_else(|| err("recipe.invalidField", &id, format!("{path}/repeat/count"), "repeat.count must be 1 to 64".into(), "Supply a count"))?;
+                    .ok_or_else(|| err("recipe.invalidField", &id, format!("{path}/repeat/count"), "repeat.count must be 1 to 64".into(), r.get("count").cloned(), serde_json::json!({"type":"integer","minimum":1,"maximum":64})))?;
                 let step = match r.get("at") { Some(v) => vec3(v, &id, &format!("{path}/repeat/at"))?, None => [0.0; 3] };
                 let turn = match r.get("rotate") { Some(v) => vec3(v, &id, &format!("{path}/repeat/rotate"))?, None => [0.0; 3] };
                 Some((count as usize, step, turn))
@@ -243,7 +243,7 @@ fn read(recipe: &Recipe) -> Result<Vec<Authored<'_>>> {
         let radius = match j.get("radius") {
             None => None,
             Some(v) => Some(v.as_f64().filter(|r| r.is_finite() && *r > 0.0).ok_or_else(|| err("recipe.invalidField", &id,
-                format!("{path}/radius"), format!("radius must be a number greater than 0, got {v}"), "Supply a radius"))?),
+                format!("{path}/radius"), format!("radius must be a number greater than 0, got {v}"), Some(v.clone()), serde_json::json!({"type":"number","exclusiveMinimum":0})))?),
         };
         let constraint = match j.get("constraint") { Some(c) => Some(constraint(c, &id, &format!("{path}/constraint"))?), None => None };
         let facing = match j.get("facing") {
@@ -251,7 +251,7 @@ fn read(recipe: &Recipe) -> Result<Vec<Authored<'_>>> {
             Some(v) => {
                 let f = vec3(v, &id, &format!("{path}/facing"))?;
                 if len(f) < 1e-9 { return Err(err("recipe.invalidField", &id, format!("{path}/facing"),
-                    "facing must be a nonzero direction in the joint's own axes".into(), "Supply [x, y, z], e.g. [0, 0, 1] for the joint's forward axis")); }
+                    "facing must be a nonzero direction in the joint's own axes".into(), j.get("facing").cloned(), serde_json::json!({"description":"nonzero three-component direction"}))); }
                 norm(f)
             }
         };
@@ -290,16 +290,16 @@ fn expansion_count(authored: &[Authored<'_>], limit: usize, depth_limit: usize) 
         let a = &authored[k];
         visited[k] = true;
         let path = format!("/skeleton/joints/{}",a.index);
-        anyhow::ensure!(depth <= depth_limit, "{path}/parent: estimated authored tree depth {depth}; limit {depth_limit}; reduce skeleton.joints parent-chain depth");
+        anyhow::ensure!(depth <= depth_limit, err("rig.authoredDepthLimit", &a.id, format!("{path}/parent"), format!("estimated authored tree depth {depth} exceeds {depth_limit}"), Some(serde_json::json!(depth)), serde_json::json!({"type":"integer","maximum":depth_limit})));
         // Every parent's repetition includes each child subtree, and a
         // root mirror duplicates every node/marker, not just that root.
         let copies = parent_copies.checked_mul(a.repeat.map_or(1, |r|r.0))
             .and_then(|n| n.checked_mul(if a.mirror { 2 } else { 1 }))
-            .ok_or_else(|| anyhow::anyhow!("{path}/repeat: estimated expanded joint items exceed integer range; limit {limit}; use fewer skeleton.joints/contacts or lower repeat.count"))?;
+            .ok_or_else(|| err("rig.expandedJointLimit", &a.id, format!("{path}/repeat"), "estimated expanded joint items exceed integer range".into(), Some(serde_json::json!("integer overflow")), serde_json::json!({"type":"integer","maximum":limit})))?;
         let contacts = a.raw["contacts"].as_object().map_or(0, |c|c.len());
         total = contacts.checked_add(1).and_then(|n|n.checked_mul(copies)).and_then(|n|total.checked_add(n))
-            .ok_or_else(|| anyhow::anyhow!("{path}/repeat: estimated expanded joint items exceed integer range; limit {limit}; use fewer skeleton.joints/contacts or lower repeat.count"))?;
-        anyhow::ensure!(total <= limit, "{path}/repeat: estimated {total} expanded joints and contact markers; limit {limit}; use fewer skeleton.joints/contacts or lower repeat.count");
+            .ok_or_else(|| err("rig.expandedJointLimit", &a.id, format!("{path}/repeat"), "estimated expanded joint items exceed integer range".into(), Some(serde_json::json!("integer overflow")), serde_json::json!({"type":"integer","maximum":limit})))?;
+        anyhow::ensure!(total <= limit, err("rig.expandedJointLimit", &a.id, format!("{path}/repeat"), format!("estimated {total} expanded joints and contact markers exceeds {limit}"), Some(serde_json::json!(total)), serde_json::json!({"type":"integer","maximum":limit})));
         // The checked total includes every joint; this sum cannot exceed it.
         joints += copies;
         for &c in &children[k] {
@@ -311,7 +311,7 @@ fn expansion_count(authored: &[Authored<'_>], limit: usize, depth_limit: usize) 
     if let Some(k) = visited.iter().position(|v| !*v) {
         let a=&authored[k];
         return Err(err("rig.cycle", &a.id, format!("/skeleton/joints/{}/parent", a.index),
-            format!("joint {} is its own ancestor", a.id), "Reparent one joint of the loop outside it"));
+            format!("joint {} is its own ancestor", a.id), Some(serde_json::json!(a.parent)), serde_json::json!({"description":"acyclic parent graph"})));
     }
     Ok((joints,total))
 }
@@ -325,7 +325,7 @@ pub(crate) fn preflight(recipe: &Recipe) -> Result<()> {
 
 pub fn ensure_skin_joint_count(path: &str, actual: usize) -> Result<()> {
     anyhow::ensure!(actual <= MAX_SKIN_JOINTS,
-        "{path}: estimated {actual} skin joints; u16 joint-index limit {MAX_SKIN_JOINTS}");
+        err("rig.skinJointLimit", "skeleton", path.into(), format!("estimated {actual} skin joints exceeds u16 joint-index limit {MAX_SKIN_JOINTS}"), Some(serde_json::json!(actual)), serde_json::json!({"type":"integer","maximum":MAX_SKIN_JOINTS})));
     Ok(())
 }
 
@@ -344,17 +344,17 @@ pub fn build(recipe: &Recipe, generated: &Generated) -> Result<Skeleton> {
             if generated_names.contains(n) || ["_L", "_R"].iter().any(|s| generated_names.contains(format!("{n}{s}").as_str())) {
                 return Err(err("rig.contradiction", &a.id, format!("{path}/id"),
                     format!("{n} is already a generated bone; it would have two rest transforms"),
-                    "Rename the joint, or edit the generator that owns that bone"));
+                    Some(serde_json::json!(n)), serde_json::json!({"description":"joint ids distinct from generated names"})));
             }
         }
         if !by_id.contains_key(a.parent.as_str()) && !generated_names.contains(a.parent.as_str()) {
             return Err(err("rig.unknownParent", &a.id, format!("{path}/parent"), format!("no joint or bone {}", a.parent),
-                "Name an authored joint id or an existing bone"));
+                Some(serde_json::json!(a.parent)), serde_json::json!({"enum":by_id.keys().copied().chain(generated_names.iter().copied()).collect::<Vec<_>>()})));
         }
         if let (Some(st), Some(sp)) = (&a.station, generated.spine) {
-            sp.station(st).map_err(|_| err("rig.unknownStation", &a.id, format!("{path}/station"), format!("no station {st}"), "Name a spine station id"))?;
+            sp.station(st).map_err(|_| err("rig.unknownStation", &a.id, format!("{path}/station"), format!("no station {st}"), Some(serde_json::json!(st)), serde_json::json!({"description":"existing spine station id"})))?;
         } else if a.station.is_some() {
-            return Err(err("rig.unknownStation", &a.id, format!("{path}/station"), "the body has no spine".into(), "Remove station"));
+            return Err(err("rig.unknownStation", &a.id, format!("{path}/station"), "the body has no spine".into(), a.raw.get("station").cloned(), serde_json::json!({"not":{}})));
         }
     }
     let mut children: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -372,11 +372,11 @@ pub fn build(recipe: &Recipe, generated: &Generated) -> Result<Skeleton> {
     for j in &out.joints {
         if !names.insert(j.name.clone()) {
             return Err(err("rig.ambiguous", &j.id, format!("/skeleton/joints/{}", j.source),
-                format!("two joints export as {}", j.name), "Exported joint names must be unique"));
+                format!("two joints export as {}", j.name), Some(serde_json::json!(j.name)), serde_json::json!({"description":"unique exported joint names"})));
         }
         if generated_names.contains(j.name.as_str()) {
             return Err(err("rig.contradiction", &j.id, format!("/skeleton/joints/{}", j.source),
-                format!("{} is already a generated bone", j.name), "Rename the joint"));
+                format!("{} is already a generated bone", j.name), Some(serde_json::json!(j.name)), serde_json::json!({"description":"joint names distinct from generated names"})));
         }
     }
     Ok(out)
@@ -396,7 +396,7 @@ impl Place<'_> {
         let a = &self.authored[k];
         if a.mirror && root != a.id {
             return Err(err("rig.invalidMirror", &a.id, format!("/skeleton/joints/{}/mirror", a.index),
-                "only the top joint of a tree can mirror it".into(), "A mirrored tree starts at a joint whose parent is a generated bone"));
+                "only the top joint of a tree can mirror it".into(), a.raw.get("mirror").cloned(), serde_json::json!({"const":false})));
         }
         let copies: Vec<(V3, V3, String)> = match a.repeat {
             None => vec![(a.at, a.rotate, tag.to_string())],
@@ -550,14 +550,24 @@ mod tests {
         ]}}));
         let authored=read(&recipe).unwrap();
         assert_eq!(expansion_count(&authored,80,10).unwrap(),(32,80));
-        let error=expansion_count(&authored,79,10).unwrap_err().to_string();
-        assert!(error.contains("/skeleton/joints/1/repeat") && error.contains("estimated 80") && error.contains("limit 79"),"{error}");
+        let error=expansion_count(&authored,79,10).unwrap_err();
+        let d=error.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("rig.expandedJointLimit","/skeleton/joints/1/repeat"));
+        assert_eq!(d.received,Some(serde_json::json!(80)));
+        assert_eq!(d.allowed,serde_json::json!({"type":"integer","maximum":79}));
         let huge=Recipe(serde_json::json!({"skeleton":{"joints":(0..5).map(|i| serde_json::json!({
             "id":format!("j{i}"), "parent":if i==0 {"root".into()} else {format!("j{}",i-1)}, "repeat":{"count":64}
         })).collect::<Vec<_>>()}}));
-        let error=preflight(&huge).unwrap_err().to_string();
-        assert!(error.contains("estimated 4160") && error.contains("limit 4096") && error.contains("lower repeat.count"),"{error}");
-        assert!(expansion_count(&authored,80,1).unwrap_err().to_string().contains("estimated authored tree depth 2; limit 1"));
+        let error=preflight(&huge).unwrap_err();
+        let d=error.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("rig.expandedJointLimit","/skeleton/joints/1/repeat"));
+        assert_eq!(d.received,Some(serde_json::json!(4160)));
+        assert_eq!(d.allowed,serde_json::json!({"type":"integer","maximum":4096}));
+        let error=expansion_count(&authored,80,1).unwrap_err();
+        let d=error.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("rig.authoredDepthLimit","/skeleton/joints/1/parent"));
+        assert_eq!(d.received,Some(serde_json::json!(2)));
+        assert_eq!(d.allowed,serde_json::json!({"type":"integer","maximum":1}));
         assert!(ensure_skin_joint_count("/rig",MAX_SKIN_JOINTS).is_ok());
         assert!(ensure_skin_joint_count("/rig",MAX_SKIN_JOINTS+1).is_err());
     }

@@ -55,7 +55,9 @@ fn ordinary_render_color_marks_the_same_location_as_export_and_clay_is_explicit(
         let r = Recipe::from_value(value).unwrap();
         let mut asset = gb_rig::assemble(&r, &gb_rig::AssembleOptions{voxel:Some(0.01),..Default::default()}).unwrap();
         let original = asset.colors.clone();
-        asset.colors = gb_game::material::preview_colors(&asset);
+        let (colors, roughness) = gb_game::material::preview_material(&asset);
+        asset.colors = colors;
+        asset.preview_roughness = Some(roughness);
         assert_ne!(asset.colors,original);
         let preview = Source::asset_source(asset,vec![],&r).unwrap();
         let expected = render_one(&preview,"front",None,0.,&ra).unwrap();
@@ -78,5 +80,32 @@ fn ordinary_render_color_marks_the_same_location_as_export_and_clay_is_explicit(
         assert!(actual.get("previewColor").is_none());
         assert_eq!(first_png(&actual),render_one(&export,"front",None,0.,&ra).unwrap().png());
     }
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
+fn ordinary_recipe_preview_exposes_roughness_and_retains_white_surface_detail() {
+    let d = std::env::temp_dir().join(format!("globberator-preview-finish-{}",std::process::id()));
+    let _=std::fs::remove_dir_all(&d);std::fs::create_dir_all(&d).unwrap();
+    let path=d.join("r.json");
+    let draw=|name:&str,material:Value,clay:bool|{
+        std::fs::write(&path,recipe(material).to_string()).unwrap();
+        let r=run(&path,&d.join(name),clay);
+        let raw=first_png(&r);
+        raw
+    };
+    let smooth=json!({"finish":{"color":[1.,1.,1.],"roughness":0.15}});
+    let rough=json!({"finish":{"color":[1.,1.,1.],"roughness":0.9}});
+    let a=draw("smooth",smooth.clone(),false);
+    let b=draw("matte",rough.clone(),false);
+    assert_ne!(a,b,"roughness edits must affect ordinary colored review");
+    assert_eq!(draw("smooth-clay",smooth,true),draw("matte-clay",rough,true));
+    // The direct material sampler uses the same layering and roughness units
+    // as the bake, not a color trick.
+    let r=Recipe::from_value(recipe(json!({"finish":{"roughness":0.2}}))).unwrap();
+    let asset=gb_rig::assemble(&r,&gb_rig::AssembleOptions{voxel:Some(0.01),..Default::default()}).unwrap();
+    let (colors,roughness)=gb_game::material::preview_material(&asset);
+    assert_eq!(colors,asset.colors);
+    assert!(roughness.iter().all(|v|(*v-0.2).abs()<1e-6));
     std::fs::remove_dir_all(d).unwrap();
 }

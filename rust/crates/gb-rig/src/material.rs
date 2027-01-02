@@ -229,6 +229,7 @@ pub fn covers(recipe: &Value, scene: &Scene) -> Result<Vec<Cover>> {
         let mut masks = vec![];
         if let Some(m) = v.get("mask") {
             for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
+                crate::sculpt::paired_frame(v.get("frame"), &format!("{root}/frame"), name, suffix)?;
                 let (f, _) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
                 masks.push(mask(scene, m, &f, radius, falloff + 2.0 * scene.voxel, &format!("{root}/mask"), name, suffix)?);
             }

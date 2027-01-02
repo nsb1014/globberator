@@ -614,8 +614,10 @@ pub fn render(src: crate::render::Source, recipe: &gb_core::Recipe, out: &std::p
     let mut selected = chosen.iter().map(|&b| visual_joint(b,&table.rows[b],old.iter().find(|j|j.bone==b)))
         .collect::<anyhow::Result<Vec<_>>>()?;
     let c = visual_clip(&asset,&mut selected);
-    if !stretch && !clay && asset.layout.material.iter().any(|c| c.color.is_some()) {
-        asset.colors = gb_game::material::preview_colors(&asset);
+    if !stretch && !clay && asset.layout.material.iter().any(|c| c.color.is_some() || c.roughness.is_some()) {
+        let (colors, roughness) = gb_game::material::preview_material(&asset);
+        asset.colors = colors;
+        asset.preview_roughness = Some(roughness);
     }
     let src = Source::Asset { asset, clips:vec![c], scenes:Default::default(), mpu:1. };
     let Source::Asset { asset,clips,.. } = &src else { unreachable!() };
@@ -653,7 +655,7 @@ pub fn render(src: crate::render::Source, recipe: &gb_core::Recipe, out: &std::p
             "rom selected geometry needs {pose_bytes} bytes of posed position/normal buffers; limit is {} bytes; use a coarser --voxel",gb_gltf::MAX_DECODED_BYTES);
     }
     let mut scene=gb_render::Scene{meshes:vec![gb_render::raster::RenderMesh{
-        colors:asset.colors.clone(),indices:asset.indices.clone(),..Default::default()}],joints:vec![]};
+        colors:asset.colors.clone(),vertex_roughness:asset.preview_roughness.clone(),indices:asset.indices.clone(),..Default::default()}],joints:vec![]};
     let rest=if stretch {
         let rest=gb_render::Scene{meshes:vec![gb_render::raster::RenderMesh{
             positions:asset.positions.clone(), normals:asset.normals.clone(),

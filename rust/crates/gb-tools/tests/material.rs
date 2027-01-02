@@ -479,3 +479,39 @@ fn cover_does_not_bake_shadows_into_host_or_from_omitted_pieces() {
     assert!(DenseRef{host:0,..all}.validate().is_err());
     assert!(DenseRef{host_vertices:0,..all}.validate().is_err());
 }
+
+#[test]
+fn paired_material_uses_both_frames_and_refuses_fixed_side() {
+    let mut r = recipe(json!({"paired":{"on":"horn","color":[1,0,0],"pair":true,
+        "frame":{"joint":"horn"},"mask":{"sphere":[0,0.12,0],"radius":0.12},"falloff":0.001}}));
+    // Horn origins are 0.30 units apart: neither 0.12-radius mask reaches the other side.
+    r["parts"][0]["mount"]["theta"]=json!(0);
+    let b = build(&r).unwrap();
+    let g = Glb::parse(&b.glb).unwrap();
+    let color = pixels(&b,"basecolor");
+    let regions = g.json["scenes"][0]["extras"]["globberator"]["regions"].as_array().unwrap();
+    let mut seen = [0,0];
+    for n in g.json["nodes"].as_array().unwrap().iter().filter(|n| n["name"].as_str().is_some_and(|n| n.ends_with("_LOD0"))) {
+        let p = &g.json["meshes"][n["mesh"].as_u64().unwrap() as usize]["primitives"][0];
+        let read = |v:&Value| g.read(v.as_u64().unwrap() as usize).unwrap().0;
+        let (uv, region, index) = (read(&p["attributes"]["TEXCOORD_0"]),read(&p["attributes"]["_REGION"]),read(&p["indices"]));
+        for t in index.chunks_exact(3) {
+            let which = match regions[region[t[0] as usize] as usize].as_str().unwrap() {
+                "horn_L"=>0,"horn_R"=>1,_=>continue
+            };
+            let e = |i:usize| [0,1].map(|k|uv[2*t[i] as usize+k]*512.);
+            let ([a,b],[c,d],[x,y]) = (e(0),e(1),e(2));
+            if ((c-a)*(y-b)-(x-a)*(d-b)).abs()<8. { continue; }
+            let at = (((b+d+y)/3.) as usize)*512 + ((a+c+x)/3.) as usize;
+            let p=color[at];
+            if p[0]>240 && p[1]<20 && p[2]<20 { seen[which]+=1; }
+        }
+    }
+    assert!(seen[0]>10 && seen[1]>10,"{seen:?}");
+    r["material"]["paired"]["frame"]["joint"]=json!("horn_L");
+    let err=build(&r).err().unwrap();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!(d.code,"rig.fixedPairedFrame");
+    assert_eq!(d.path,"/material/paired/frame/joint");
+    assert_eq!(d.received,Some(json!("horn_L")));
+}

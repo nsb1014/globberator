@@ -22,7 +22,7 @@ const SHOW: &[Arg] = &[
 const BUILD: &[Arg] = &[
     flag("no-anim", "leave out the clips"),
     opt("clips", "a,b", "only these clips"),
-    flag("dense", "all of the clay, with no smaller detail levels"),
+    flag("dense", "all of the clay, without baked recipe material layers or smaller detail levels"),
     opt("lods", "N,N,...", "explicit hard total triangle limits; default 20000,8000,3000 body targets plus cover pieces at 100%,40%,15%"),
     num("texture", "PX", "texture size in pixels per side, 1–8192 (1024)"),
     index("texture-padding", "PX", "optional chart margin, 1–128 pixels; smaller gives sharper detail up close but may bleed at a distance"),
@@ -66,10 +66,10 @@ pub const ACTIONS: &[Action] = &[
 
     // Looking.
     Action { name: "try", writes: Files, does: "Returns color pictures of a recipe/edit or frames across a whole clip", kind: Look, reads: "a recipe and optional edit", gives: "a numbered recipe and picture sheet", time: "seconds; selected clip measurements may take longer",
-        limits: "Coarse geometry unless --fine; coarse material colors unless --clay; overlays opt-in",
+        limits: "Coarse geometry unless --fine; coarse material color and roughness unless --clay; overlays opt-in",
         args: &[&[RECIPE, pos("ops", "OPS.json", "optional edit JSON (see globberator help apply); omit to draw the recipe"), flag("compare", "also draw the version before the edit, above it"), opt("against", "RECIPE", "another recipe to draw above it"), opt("views", "VIEW,VIEW,...", "views to draw (default side,three_quarter); part:UID and joint:BONE look closely at one thing"),
             opt("clip", "NAME", "draw this clip in place of the rest pose"), opt("paths", "NAME,...", "with clip: whole-clip ghost paths for limb, part or bone names. NAME:top/:side/:front follows an offset marker to show turns"),
-            opt("hold-still", "BONE", "with paths: draw it all as seen from this bone"), flag("clock", "with clip, and compare or against: match frames by seconds, not by share of the clip"), num("frames", "N", "frames of the clip (4, or 6 with --paths); with --show stretch/overlap/floor draws a color series"), flag("fine", "full geometry resolution in place of coarse"), flag("clay", "ordinary recipe preview without coarse material colors"), VOXEL,
+            opt("hold-still", "BONE", "with paths: draw it all as seen from this bone"), flag("clock", "with clip, and compare or against: match frames by seconds, not by share of the clip"), num("frames", "N", "frames of the clip (4, or 6 with --paths); with --show stretch/overlap/floor draws a color series"), flag("fine", "full geometry resolution in place of coarse"), flag("clay", "ordinary recipe preview without material color or roughness"), VOXEL,
             opt("size", "WxH", "size of each picture (600x400)"), opt("out", "DIR", "folder for tries"), flag("watch", "redraw on every save, one JSON line for each").cli("it never returns")], SHOW],
         ways: &[way("try RECIPE", "See a recipe in color", "picture image see look view model asset recipe preview"),
             way("try RECIPE --clip NAME", "See color frames across a clip", "picture image see look view walk walking run running animation motion clip frames"),
@@ -85,7 +85,7 @@ pub const ACTIONS: &[Action] = &[
             way("try RECIPE --show pieces", "Color disconnected mesh components", "preview show disconnected components separate color")], ..NONE },
     Action { name: "render", writes: Files, does: "Returns color pictures of a recipe or GLB, at rest or across a whole clip", kind: Look, reads: "a recipe or a GLB", gives: "pictures and a contact sheet", time: "seconds; selected clip measurements may take longer",
         args: &[&[pos("recipe", "RECIPE", "recipe path"), opt("glb", "FILE", "a GLB in place of the recipe"), opt("scene-recipe","RECIPE","explicit scene reference for GLB clip review"), index("lod", "N", "detail level of the GLB"), OUT, opt("views", "VIEW,VIEW,...", "side, front, three_quarter, top, bottom, rear, head, paw, paw_side, low_side, part:UID or joint:BONE"), opt("clip", "NAME", "draw frames of this clip"), num("frames", "N", "frames of the clip; with --show stretch/overlap/floor draws a color series"),
-            opt("bone", "NAME", "color the skin by how much this bone moves it"), flag("wire", "draw the triangles too"), flag("clay", "ordinary recipe preview without coarse material colors"), VOXEL, opt("size", "WxH", "size of each picture (1200x800)")], SHOW],
+            opt("bone", "NAME", "color the skin by how much this bone moves it"), flag("wire", "draw the triangles too"), flag("clay", "ordinary recipe preview without material color or roughness"), VOXEL, opt("size", "WxH", "size of each picture (1200x800)")], SHOW],
         either: &["recipe", "glb"],
         ways: &[way("render RECIPE --out DIR", "See color pictures from several sides", "image picture see look view screenshot turnaround views still check model appearance visual"),
             way("render RECIPE --clip NAME --out DIR", "See color frames across a clip", "picture image see look view walk walking run running animation motion clip frames"),
@@ -108,7 +108,7 @@ pub const ACTIONS: &[Action] = &[
         ways: &[way("lod review FILE.glb --out DIR", "See where lower detail levels lose shape and regions", "lod lower level detail quality decimation silhouette shape missing parts compare polygons"),
             way("lod review FILE.glb --clip walk --times 0,0.5 --out DIR", "Compare exported skin in matched poses", "lod lower tier posed animation deformation mesh quality reference")], ..NONE },
     Action { name: "video", writes: Files, does: "Record clips at their real speed", kind: Look, reads: "a recipe or a GLB", gives: "an MP4", time: "seconds", needs: "ffmpeg",
-        args: &[&[pos("recipe", "RECIPE", "recipe path"), opt("glb", "FILE", "a GLB in place of the recipe"), opt("scene-recipe", "RECIPE", "with GLB: reference scene and declared travel"), opt("out", "FILE.mp4", "film to write").need(), opt("clips", "a,b", "clips to record, all by default"), opt("view", "VIEW", "side (default), front, three_quarter, top, bottom, rear, head, paw, paw_side, low_side, part:UID or joint:BONE"), num("seconds", "S", "minimum seconds per clip (3); at most 18000 frames across all clips"), num("fps", "N", "frames a second (30)"),
+        args: &[&[pos("recipe", "RECIPE|FILE.glb", "recipe or exported GLB path"), opt("glb", "FILE", "a GLB in place of the positional path"), opt("scene-recipe", "RECIPE", "with GLB: reference scene and declared travel"), opt("out", "FILE.mp4", "film to write").need(), opt("clips", "a,b", "clips to record, all by default"), opt("view", "VIEW", "side (default), front, three_quarter, top, bottom, rear, head, paw, paw_side, low_side, part:UID or joint:BONE"), num("seconds", "S", "minimum seconds per clip (3); at most 18000 frames across all clips"), num("fps", "N", "frames a second (30)"),
             opt("size", "WxH", "picture size (960x540)"), flag("no-label", "leave out the clip names"), index("lod", "N", "detail level of the GLB"), VOXEL]],
         either: &["recipe", "glb"],
         ways: &[way("video RECIPE --clips walk --out walk.mp4", "Watch a clip at normal speed", "movie film mp4 record playback animation looks unnatural stiff watch loop pops jump seam")], ..NONE },
@@ -195,7 +195,7 @@ pub const ACTIONS: &[Action] = &[
     // Motion.
     Action { name: "motion list", does: "List the recipe's declared clips and plan status", kind: Look, reads: "a recipe", gives: "available and blocked authored clips", time: "seconds",
         args: &[&[RECIPE]], ways: &[way("motion list RECIPE", "See which declared clips a creature can play", "animations available walk run idle fly swim attack names clip missing")], ..NONE },
-    Action { name: "motion plan", does: "How each clip will be made, before it is", kind: Look, reads: "a recipe", gives: "for each declared clip the route, authored ops and unused inputs", time: "seconds",
+    Action { name: "motion plan", does: "Resolve clip routes and evaluate their authored motion validity", kind: Look, reads: "a recipe", gives: "for each declared clip the route, authored ops and unused inputs", time: "seconds; evaluates selected clips",
         args: &[&[RECIPE, opt("clips", "a,b", "only these clips"), flag("strict", "fail when a clip has input that nothing uses")]],
         ways: &[way("motion plan RECIPE --clips walk", "See why a clip ignores a setting", "gait wrong pose stance height crouches squats stands contact timing footfall which feet down support ignored setting has no effect route engine ops order")], ..NONE },
     Action { name: "motion bvh-inspect", does: "Inspect BVH capture joints, channels and sample clock", kind: Look, reads: "a BVH capture", gives: "indexed hierarchy, end sites, offsets, ordered channels and frame timing", time: "seconds",

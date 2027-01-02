@@ -70,7 +70,7 @@ fn from_asset_capture(asset:&Asset,clip:Option<&Clip>,t:f64,heat_bone:Option<&st
         None => None,
     };
     Ok(Scene {
-        meshes: vec![RenderMesh { positions, normals, colors: asset.colors.clone(), indices: asset.indices.clone(), heat, ..Default::default() }],
+        meshes: vec![RenderMesh { positions, normals, colors: asset.colors.clone(), vertex_roughness:asset.preview_roughness.clone(), indices: asset.indices.clone(), heat, ..Default::default() }],
         joints: asset.bones.iter().zip(&wp).map(|(b, p)| (b.name.clone(), *p)).collect(),
     })
 }
@@ -116,7 +116,7 @@ fn add_bytes(total:&mut usize,bytes:usize)->Result<()>{
 fn mesh_bytes(m:&RenderMesh)->Result<usize>{
     let mut total=0;
     for n in [m.positions.len(),m.normals.len(),m.colors.len(),m.indices.len(),
-              m.uvs.as_ref().map_or(0,Vec::len),m.tangents.as_ref().map_or(0,Vec::len),m.vertex_alpha.as_ref().map_or(0,Vec::len)]{
+              m.uvs.as_ref().map_or(0,Vec::len),m.tangents.as_ref().map_or(0,Vec::len),m.vertex_alpha.as_ref().map_or(0,Vec::len),m.vertex_roughness.as_ref().map_or(0,Vec::len)]{
         add_bytes(&mut total,numeric_bytes(n,4)?)?;
     }
     Ok(total)
@@ -711,13 +711,6 @@ impl GlbAsset {
                 let (diffuse,factor)=Self::diffuse(m,true);
                 if factor=="diffuseFactor" {
                     notes.insert("Legacy specular/glossiness: diffuse factor and texture only; gloss/specular response not interpreted");
-                } else {
-                    // Do not report generic implicit defaults on every
-                    // material. Report authored metallic/roughness inputs.
-                    if diffuse.get("metallicRoughnessTexture").is_some() || diffuse["metallicFactor"].as_f64().is_some_and(|v|v!=0.) ||
-                        diffuse["roughnessFactor"].as_f64().is_some_and(|v|v!=1.) {
-                        notes.insert("Metallic/roughness inputs are not used for preview shading");
-                    }
                 }
                 if m["alphaMode"]=="BLEND" {notes.insert("BLEND material transparency is rendered with ordered sample coverage (approximation, not sorted compositing)");}
                 if m.get("emissiveTexture").is_some() || m["emissiveFactor"].as_array().is_some_and(|a|a.iter().any(|v|v.as_f64().is_some_and(|x|x!=0.))) {
@@ -736,7 +729,7 @@ impl GlbAsset {
                 if m.get("normalTexture").is_some() && base_supported && (p["attributes"].get("TANGENT").is_none() || p["attributes"].get("NORMAL").is_none()) {
                     notes.insert("Normal map omitted: authored normals and tangents are required");
                 }
-                for info in [base,&m["normalTexture"],&m["occlusionTexture"],&m["emissiveTexture"]] {
+                for info in [base,&m["normalTexture"],&m["occlusionTexture"],&m["emissiveTexture"],&diffuse["metallicRoughnessTexture"]] {
                     if info.is_null() {continue}
                     ext(info,&mut extensions);
                     if info["texCoord"].as_u64().unwrap_or(0)!=0 || !uv {
@@ -859,6 +852,9 @@ impl GlbAsset {
             let (alpha_mode,alpha_factor,emissive_factor,double_sided)=if foreign {
                 if let Some(m)=m { Self::appearance(m,material.unwrap())? } else { (AlphaMode::Opaque,1.,[0.;3],false) }
             }else{(AlphaMode::Opaque,1.,[0.;3],false)};
+            let pbr = if !geometry_only && (foreign || native_paint) {
+                material.map(|mi|self.pbr_factors(mi,foreign)).transpose()?.flatten()
+            } else { None };
             let mut vertex_alpha=None;
             let mut colors: Vec<f32> = if geometry_only {Vec::new()} else if let Some(id)=prim["attributes"]["COLOR_0"].as_u64(){
                 let (values,width)=self.glb.read(id as usize)?;
@@ -900,12 +896,12 @@ impl GlbAsset {
                     let n=norm(cross(sub(at(1),at(0)),sub(at(2),at(0)))).map(|c|c as f32);
                     [n,n,n].into_iter().flatten()
                 }).collect();
-                let rendered=RenderMesh { positions:p, normals, colors:pick(&colors,3), indices:(0..count).collect(), uvs:uvs.map(|u|pick(&u,2)), tangents:None, textures:tex, heat:None, alpha_mode, alpha_factor, vertex_alpha:vertex_alpha.map(|a|pick(&a,1)), emissive_factor, double_sided };
+                let rendered=RenderMesh { positions:p, normals, colors:pick(&colors,3), indices:(0..count).collect(), uvs:uvs.map(|u|pick(&u,2)), tangents:None, textures:tex, heat:None, alpha_mode, alpha_factor, vertex_alpha:vertex_alpha.map(|a|pick(&a,1)), emissive_factor, pbr, vertex_roughness:None, double_sided };
                 budget.retain(mesh_bytes(&rendered)?,&loc)?;
                 meshes.push(rendered);
                 continue;
             }
-            let rendered=RenderMesh { positions: p_out, normals: n_out, colors, indices: idx, uvs, tangents: t_out, textures: tex, heat: None, alpha_mode, alpha_factor, vertex_alpha, emissive_factor, double_sided };
+            let rendered=RenderMesh { positions: p_out, normals: n_out, colors, indices: idx, uvs, tangents: t_out, textures: tex, heat: None, alpha_mode, alpha_factor, vertex_alpha, emissive_factor, pbr, vertex_roughness:None, double_sided };
             budget.retain(mesh_bytes(&rendered)?,&loc)?;
             meshes.push(rendered);
         }
@@ -959,6 +955,22 @@ impl GlbAsset {
             budget.check(flat,loc)?;
         }
         Ok(())
+    }
+
+    fn pbr_factors(&self, mi:u64, foreign:bool)->Result<Option<[f32;2]>> {
+        let m=self.glb.json["materials"].get(mi as usize).with_context(||format!("material {mi} does not exist"))?;
+        let (pbr,name)=Self::diffuse(m,foreign);
+        if name=="diffuseFactor" {return Ok(None);}
+        let read=|key:&str|->Result<f32>{
+            let Some(v)=pbr.get(key) else{return Ok(1.);};
+            v.as_f64().filter(|v|(0.0..=1.0).contains(v)).map(|v|v as f32)
+                .ok_or_else(||Diagnostic::error("glb.materialFactor","material",format!("/materials/{mi}/pbrMetallicRoughness/{key}"),"Material factor outside supported range",Some(v.clone()),json!({"type":"number","minimum":0,"maximum":1})).into())
+        };
+        let factors=[read("roughnessFactor")?,read("metallicFactor")?];
+        // Keep an ordinary native clay export identical. Material edits and
+        // baked textures take the appearance path.
+        if !foreign && factors==[0.85,0.] && pbr.get("metallicRoughnessTexture").is_none() && self.base_factor(Some(mi),false)?==[1.;3] {return Ok(None);}
+        Ok(Some(factors))
     }
 
     fn appearance(m:&serde_json::Value,mi:u64)->Result<(AlphaMode,f32,[f32;3],bool)> {
@@ -1045,10 +1057,10 @@ impl GlbAsset {
         let t=self.decode_textures(mi,foreign,native_factor).map_err(|e|match &self.source_path {Some(p)=>e.context(format!("{}",p.display())),None=>e})?;
         let mut cache=self.tex_cache.lock().unwrap();
         if let Some(existing)=cache.get(&(mi,foreign,native_factor.is_some())) {return Ok(existing.clone());}
-        if foreign && t.as_ref().is_some_and(|v|v.appearance_bytes()>0) {
+        if t.as_ref().is_some_and(|v|v.appearance_bytes()>0) {
             let mut bytes=t.as_ref().map_or(0,|v|v.appearance_bytes());
             for v in cache.values().flatten(){add_bytes(&mut bytes,v.appearance_bytes())?;}
-            anyhow::ensure!(bytes<=gb_gltf::MAX_DECODED_BYTES,"imported appearance map cache needs {bytes} bytes; limit is {}",gb_gltf::MAX_DECODED_BYTES);
+            anyhow::ensure!(bytes<=gb_gltf::MAX_DECODED_BYTES,"appearance map cache needs {bytes} bytes; limit is {}",gb_gltf::MAX_DECODED_BYTES);
         }
         cache.insert((mi,foreign,native_factor.is_some()), t.clone());
         Ok(t)
@@ -1062,7 +1074,9 @@ impl GlbAsset {
             .with_context(|| format!("material {mi}: base color image"))?;
         let emissive=if foreign {self.render_image_bytes(&m["emissiveTexture"],true)
             .with_context(||format!("material {mi}: emissive image"))?}else{None};
-        if base_input.is_none() && emissive.is_none(){return Ok(None);}
+        let mr=if factor_name=="baseColorFactor" {self.render_image_bytes(&mat["metallicRoughnessTexture"],foreign)
+            .with_context(||format!("material {mi}: metallic roughness image"))?}else{None};
+        if base_input.is_none() && emissive.is_none() && mr.is_none(){return Ok(None);}
         let (base_id,base)=base_input.unwrap_or((0,&[]));
         let normal = if base_input.is_some(){self.render_image_bytes(&m["normalTexture"],foreign)}else{Ok(None)}
             .with_context(|| format!("material {mi}: normal image"))?;
@@ -1102,12 +1116,20 @@ impl GlbAsset {
                 maps=maps.with_emissive_image(bytes,mime(id),sampler(&m["emissiveTexture"])?)
                     .with_context(||format!("material {mi}: emissive image"))?;
             }
+            if let Some((id,bytes))=mr {
+                maps=maps.with_metallic_roughness(bytes,mime(id),sampler(&mat["metallicRoughnessTexture"])?).with_context(||format!("material {mi}: metallic roughness image"))?;
+            }
             maps.with_vertex_modulation().with_wrap([
                 if base_input.is_some(){sampler(&mat[key])?}else{[10497;2]},
                 if normal.is_some(){sampler(&m["normalTexture"])?}else{[10497;2]},
                 if orm.is_some(){sampler(&m["occlusionTexture"])?}else{[10497;2]},
             ])
-        } else if let Some(factor)=native_factor { maps.with_base_factor(factor) } else { maps })))
+        } else {
+            if let Some((id,bytes))=mr {
+                maps=maps.with_metallic_roughness(bytes,mime(id),[33071;2]).with_context(||format!("material {mi}: metallic roughness image"))?;
+            }
+            if let Some(factor)=native_factor { maps.with_base_factor(factor) } else { maps }
+        })))
     }
 }
 

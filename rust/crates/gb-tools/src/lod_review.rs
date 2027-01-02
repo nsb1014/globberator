@@ -180,7 +180,7 @@ impl Bounds {
             "side" => (dims[2],dims[1],[1.,0.,0.]),
             "front" => (dims[0],dims[1],[0.,0.,1.]),
             "top" => (dims[0],dims[2],[0.,1.,0.]),
-            _ => bail!("--views must contain side, front or top"),
+            _ => bail!(gb_core::diagnostic::Diagnostic::error("lod.reviewView","lod review","--views","unsupported view",Some(json!(view)),json!({"enum":["side","front","top"]}))),
         };
         let height = (vertical.max(horizontal*h as f64/w as f64)*1.12).max(1e-6);
         let dist = len(dims).max(1e-6)*2.;
@@ -210,7 +210,10 @@ fn difference(base: &[bool], other: &[bool], w: usize, h: usize) -> (Value, Imag
 pub fn review(a: Review<'_>) -> Result<Value> {
     let (w,h) = a.size;
     ensure!((128..=1200).contains(&w) && (128..=1200).contains(&h), "--size must be 128..1200 pixels per axis");
-    ensure!(!a.views.is_empty() && a.views.iter().all(|v| matches!(v.as_str(),"side"|"front"|"top")), "--views must contain side, front or top");
+    ensure!(!a.views.is_empty(), gb_core::diagnostic::Diagnostic::error("lod.reviewView","lod review","--views","empty view list",Some(json!(a.views)),json!({"type":"array","minItems":1,"items":{"enum":["side","front","top"]}})));
+    for view in &a.views {
+        ensure!(matches!(view.as_str(),"side"|"front"|"top"),gb_core::diagnostic::Diagnostic::error("lod.reviewView","lod review","--views","unsupported view",Some(json!(view)),json!({"enum":["side","front","top"]})));
+    }
     ensure!(a.views.iter().collect::<BTreeSet<_>>().len() == a.views.len(), "duplicate view");
     let g = load(a.glb)?;
     let provenance = hierarchy(&g,"source",a.glb)?;

@@ -225,6 +225,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
         let firm = protect(scene, v, &root, name)?;
         let whole = json!({"region": "body"});
         for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
+            crate::sculpt::paired_frame(v.get("frame"), &format!("{root}/frame"), name, suffix)?;
             let (f, _) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
             let mask = mask(scene, v.get("mask").unwrap_or(&whole), &f, radius, falloff + 2.0 * scene.voxel, &format!("{root}/mask"), name, suffix)?;
             let mut materials = vec![];

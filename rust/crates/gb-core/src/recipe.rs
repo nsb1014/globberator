@@ -51,7 +51,7 @@ pub const ROOT_FIELDS: [RootFact; 27] = [
     RootFact::new("sculpt", "Ordered rest-geometry edits and protected regions."),
     RootFact::new("shapes", "Named morph shape definitions, authored independently of the rest asset."),
     RootFact::new("loose", "Named loose-skin regions for secondary deformation."),
-    RootFact::new("material", "Ordered named procedural material layers; baked game GLB color, roughness, AO and normal maps, distinct from plain clay preview. Native recipes do not embed imported image textures."),
+    RootFact::new("material", "Object keyed by layer name; ordered procedural layers produce game GLB color, roughness, AO and normal maps. Dense clay exports omit these layers. Native recipes do not embed imported image textures."),
     RootFact::new("cages", "Named deformation cages, applied after other rest geometry; each samples pre-cage rest and their displacements add. Move skin, joint positions, contacts and morphs, not joint axes. Incompatible with rig.glides."),
     RootFact::new("pads", "Named deformable support pads."),
     RootFact::new("soft", "Named soft deformation regions and materials."),

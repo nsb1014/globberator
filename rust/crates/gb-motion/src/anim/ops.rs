@@ -326,7 +326,7 @@ fn resolve_chain(rig: &AnimRig, parents: &[Option<usize>], v: &Value, path: &str
                 let mut ks: Vec<&str> = rig.limbs.iter().map(|l| l.key.as_str()).collect();
                 ks.sort();
                 ks.dedup();
-                bail!("{path}: no chain {s:?}; use spine, bone:NAME, a limb ({}) or [bone, ...]", ks.join(", "));
+                bail!(gb_core::diagnostic::Diagnostic::error("motion.unknownChain","motion",path,"unknown chain",Some(json!(s)),json!({"oneOf":[{"enum":ks},{"const":"spine"},{"pattern":"bone:NAME"},{"type":"array","items":{"type":"string"}}]})));
             }
             Ok(found)
         }
@@ -819,7 +819,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
             }
             "reach" => {
                 let key = j::s(r, "limb").with_context(|| format!("{path}.limb: expected a limb key"))?;
-                let li = rig.limbs.iter().position(|l| l.key == key).with_context(|| format!("{path}.limb: no limb {key:?}"))?;
+                let li = rig.limbs.iter().position(|l| l.key == key).ok_or_else(|| bad("motion.unknownLimb","/limb","unknown limb",json!(key),json!({"enum":rig.limbs.iter().map(|l|&l.key).collect::<Vec<_>>()})))?;
                 let target: V3 = serde_json::from_value(r["target"].clone()).with_context(|| format!("{path}.target: expected [x, y, z] in rest-frame recipe units"))?;
                 let (rots, residual) = ccd(rig, li, target, j::f(r, "iterations", 24.) as usize);
                 label = key.to_owned();
@@ -898,7 +898,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
             }
             "swing" => {
                 let key = j::s(r, "limb").with_context(|| format!("{path}.limb: expected a limb key"))?;
-                let li = rig.limbs.iter().position(|l| l.key == key).with_context(|| format!("{path}.limb: no limb {key:?}"))?;
+                let li = rig.limbs.iter().position(|l| l.key == key).ok_or_else(|| bad("motion.unknownLimb","/limb","unknown limb",json!(key),json!({"enum":rig.limbs.iter().map(|l|&l.key).collect::<Vec<_>>()})))?;
                 ensure!(end > start || phase, "{path}: a swing needs end after start");
                 let lift = j::f(r, "lift", 0.5);
                 label = key.to_owned();
@@ -921,7 +921,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                     let found: Vec<usize> = (0..rig.limbs.len()).filter(|&i| rig.limbs[i].key == v || rig.limbs[i].uid == v).collect();
                     let sides: Vec<&str> = found.iter().map(|&i| rig.limbs[i].key.as_str()).collect();
                     ensure!(found.len() < 2,bad("motion.holdAmbiguousLimb",&format!("/{k}"),"ambiguous hold limb",json!(v),json!({"enum":sides})));
-                    found.first().copied().with_context(|| format!("{path}.{k}: no limb {v:?}"))
+                    found.first().copied().ok_or_else(||bad("motion.unknownLimb",&format!("/{k}"),"unknown limb",json!(v),json!({"enum":rig.limbs.iter().map(|l|&l.key).collect::<Vec<_>>()})).into())
                 };
                 let (li, bones) = match (j::s(r, "limb"), j::s(r, "bone")) {
                     (Some(l), None) => { let li = limb("limb", l)?; (Some(li), rig.limbs[li].bones.clone()) }
@@ -989,7 +989,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
             }
             "plant" | "release" => {
                 let key = j::s(r, "limb").with_context(|| format!("{path}.limb: expected a limb key"))?;
-                ensure!(rig.limbs.iter().any(|l| l.key == key), "{path}.limb: no limb {key:?}");
+                ensure!(rig.limbs.iter().any(|l| l.key == key),bad("motion.unknownLimb","/limb","unknown limb",json!(key),json!({"enum":rig.limbs.iter().map(|l|&l.key).collect::<Vec<_>>()})));
                 label = key.to_owned();
                 events.push(json!({"time":start,"type":if kind=="plant" {"footdown"} else {"footup"},"foot":key,"source":ids[i]}));
             }

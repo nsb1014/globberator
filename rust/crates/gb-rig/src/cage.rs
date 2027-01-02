@@ -118,6 +118,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Cage>> {
         let falloff = number(v, "falloff", &path, id, (2. * most).max(2. * scene.voxel), 0., 10.)?;
         let pair = match v.get("pair") { None => false, Some(Value::Bool(b)) => *b, Some(_) => return Err(invalid(id, format!("{path}/pair"), "pair is true or false", v.get("pair").cloned(), serde_json::json!({"type":"boolean"}))) };
         for suffix in if pair { vec!["_L", "_R"] } else { vec![""] } {
+            crate::sculpt::paired_frame(v.get("frame"), &format!("{path}/frame"), id, suffix)?;
             let (f, _) = frame(scene, v.get("frame"), &format!("{path}/frame"), id, suffix)?;
             let mask = v.get("mask").map(|m| mask(scene, m, &f, 2. * scene.voxel, falloff, &format!("{path}/mask"), id, suffix)).transpose()?;
             let mut axes = f.axes;

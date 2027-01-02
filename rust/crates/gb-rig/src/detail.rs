@@ -76,6 +76,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Place>> {
             (None, Some(m)) => {
                 let radius = number(v, "radius", &root, name, 2.0 * scene.voxel, 1e-6, 10.0)?;
                 for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
+                    crate::sculpt::paired_frame(v.get("frame"), &format!("{root}/frame"), name, suffix)?;
                     let (f, _) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
                     let m = mask(scene, m, &f, radius, margin, &format!("{root}/mask"), name, suffix)?;
                     let b = m.bounds().ok_or_else(|| bad(format!("{root}/mask"), "this mask goes on without end".into(), v.get("mask").cloned(), serde_json::json!({"description":"bounded mask"})))?;

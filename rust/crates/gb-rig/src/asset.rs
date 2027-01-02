@@ -18,6 +18,8 @@ pub struct Asset {
     pub positions: Vec<f32>,
     pub normals: Vec<f32>,
     pub colors: Vec<f32>,
+    /// Rest-vertex roughness for direct recipe previews only; never exported.
+    pub preview_roughness: Option<Vec<f32>>,
     pub indices: Vec<u32>,
     pub skin_index: Vec<u16>,
     pub skin_weight: Vec<f32>,
@@ -364,7 +366,7 @@ pub fn draft(recipe: &Recipe) -> Result<Asset> {
         "note": "Skeleton preview. Ground uses the lowest authored contact or the lowest layout joint. Automatic pivot centering and mesh-derived foot contacts require a full build."
     });
     let asset = Asset {
-        name: recipe.name().to_string(), positions: vec![], normals: vec![], colors: vec![],
+        name: recipe.name().to_string(), positions: vec![], normals: vec![], colors: vec![], preview_roughness: None,
         indices: vec![], skin_index: vec![], skin_weight: vec![], bones, bone_index, contacts,
         regions: lay.regions.clone(), region: vec![], shapes: vec![], felt: Default::default(), mesh_start: vec![], lent: vec![], layout: lay, report, ground, unsculpted: None, uncaged: None, reshape: None, rests: vec![], rings: Default::default(), cover: vec![],
     };
@@ -785,7 +787,7 @@ fn assemble_layout_inner(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layou
             "shape moves nothing: its masks miss the skin",Some(json!(0)),json!({"type":"integer","minimum":1})).into());
     }
     let asset = Asset {
-        name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,
+        name: recipe.name().to_string(), positions, normals, colors, preview_roughness: None, indices, skin_index, skin_weight,
         bones, bone_index, contacts, regions: lay.regions.clone(), region, shapes, felt: Default::default(), mesh_start, lent, layout: lay, report, ground, unsculpted, uncaged: None, reshape: None, rests: vec![], rings: Default::default(), cover: vec![],
     };
     let mut asset = if opts.uncaged || asset.layout.cages.is_empty() { asset } else { crate::cage::apply(asset, firm)? };

@@ -89,7 +89,7 @@ impl<T: Copy> TextureMap<T> {
     }
 }
 
-pub struct Textures { base: TextureMap<[f32; 3]>, alpha: Option<TextureMap<u8>>, emissive: Option<TextureMap<[f32;3]>>, emissive_wrap: [u32;2], normal: Option<TextureMap<[f32; 3]>>, occlusion: Option<TextureMap<f32>>, modulate_vertices: bool, wrap: [[u32;2];3] }
+pub struct Textures { base: TextureMap<[f32; 3]>, alpha: Option<TextureMap<u8>>, emissive: Option<TextureMap<[f32;3]>>, emissive_wrap: [u32;2], normal: Option<TextureMap<[f32; 3]>>, occlusion: Option<TextureMap<f32>>, metallic_roughness: Option<TextureMap<[u8;2]>>, mr_wrap:[u32;2], modulate_vertices: bool, wrap: [[u32;2];3] }
 
 impl Textures {
     pub fn from_png(base: &[u8], normal: Option<&[u8]>, orm: Option<&[u8]>) -> anyhow::Result<Self> {
@@ -97,23 +97,24 @@ impl Textures {
         let base = TextureMap::from_png(base, |p| [srgb_to_lin(p[0]), srgb_to_lin(p[1]), srgb_to_lin(p[2])]).context("base color PNG")?;
         let normal = normal.map(|n| TextureMap::from_png(n, |p| [p[0] as f32 / 127.5 - 1.0, p[1] as f32 / 127.5 - 1.0, p[2] as f32 / 127.5 - 1.0])).transpose().context("normal PNG")?;
         let occlusion = orm.map(|o| TextureMap::from_png(o, |p| p[0] as f32 / 255.0)).transpose().context("occlusion PNG")?;
-        Ok(Textures { base, alpha:None, emissive:None, emissive_wrap:[10497;2], normal, occlusion, modulate_vertices: false, wrap: [[33071;2];3] })
+        Ok(Textures { base, alpha:None, emissive:None, emissive_wrap:[10497;2], normal, occlusion, metallic_roughness:None, mr_wrap:[33071;2], modulate_vertices: false, wrap: [[33071;2];3] })
     }
     pub(crate) fn from_images(base: (&[u8], Option<&str>), normal: Option<(&[u8], Option<&str>)>, orm: Option<(&[u8], Option<&str>)>) -> anyhow::Result<Self> {
         use anyhow::Context;
         let base = TextureMap::from_image(base.0, base.1, |p| [srgb_to_lin(p[0]), srgb_to_lin(p[1]), srgb_to_lin(p[2])]).context("base color image")?;
         let normal = normal.map(|(n,m)| TextureMap::from_image(n,m, |p| [p[0] as f32 / 127.5 - 1.0, p[1] as f32 / 127.5 - 1.0, p[2] as f32 / 127.5 - 1.0])).transpose().context("normal image")?;
         let occlusion = orm.map(|(o,m)| TextureMap::from_image(o,m, |p| p[0] as f32 / 255.0)).transpose().context("occlusion image")?;
-        Ok(Textures { base, alpha:None, emissive:None, emissive_wrap:[10497;2], normal, occlusion, modulate_vertices: false, wrap: [[33071;2];3] })
+        Ok(Textures { base, alpha:None, emissive:None, emissive_wrap:[10497;2], normal, occlusion, metallic_roughness:None, mr_wrap:[33071;2], modulate_vertices: false, wrap: [[33071;2];3] })
     }
     // Additional maps exist only on imported materials that actually use them.
     pub(crate) fn without_base() -> Self {
-        Self { base:TextureMap { w:1,h:1,data:vec![[1.;3]] }, alpha:None, emissive:None, emissive_wrap:[10497;2], normal:None, occlusion:None, modulate_vertices:true, wrap:[[10497;2];3] }
+        Self { base:TextureMap { w:1,h:1,data:vec![[1.;3]] }, alpha:None, emissive:None, emissive_wrap:[10497;2], normal:None, occlusion:None, metallic_roughness:None, mr_wrap:[10497;2], modulate_vertices:true, wrap:[[10497;2];3] }
     }
     // Retained imported-only appearance maps are charged separately in the
     // scene's texture cache; no extra per-sample or per-band buffers.
     pub(crate) fn appearance_bytes(&self)->usize {
-        self.alpha.as_ref().map_or(0,|m|m.data.len())+
+        self.metallic_roughness.as_ref().map_or(0,|m|m.data.len()*2)+
+            self.alpha.as_ref().map_or(0,|m|m.data.len())+
             self.emissive.as_ref().map_or(0,|m|m.data.len()*size_of::<[f32;3]>())
     }
     pub(crate) fn with_alpha_image(mut self, bytes: &[u8], mime: Option<&str>) -> anyhow::Result<Self> {
@@ -123,6 +124,12 @@ impl Textures {
     pub(crate) fn with_emissive_image(mut self, bytes: &[u8], mime: Option<&str>, wrap:[u32;2]) -> anyhow::Result<Self> {
         self.emissive=Some(TextureMap::from_image_limited(bytes,mime,MAX_TEXTURE_PIXELS.min(gb_gltf::MAX_DECODED_BYTES/size_of::<[f32;3]>()),|p|[srgb_to_lin(p[0]),srgb_to_lin(p[1]),srgb_to_lin(p[2])])?);
         self.emissive_wrap=wrap;
+        Ok(self)
+    }
+    pub(crate) fn with_metallic_roughness(mut self, bytes:&[u8], mime:Option<&str>, wrap:[u32;2])->anyhow::Result<Self>{
+        // glTF G and B are linear roughness and metallic, not sRGB.
+        self.metallic_roughness=Some(TextureMap::from_image_limited(bytes,mime,MAX_TEXTURE_PIXELS.min(gb_gltf::MAX_DECODED_BYTES/2),|p|[p[1],p[2]])?);
+        self.mr_wrap=wrap;
         Ok(self)
     }
     pub(crate) fn with_wrap(mut self, wrap: [[u32;2];3]) -> Self { self.wrap = wrap; self }
@@ -152,6 +159,10 @@ pub struct RenderMesh {
     pub uvs: Option<Vec<f32>>,
     pub tangents: Option<Vec<f32>>,
     pub textures: Option<Arc<Textures>>,
+    /// Optional glTF roughness, metallic factors. None retains plain clay shading.
+    pub pbr: Option<[f32;2]>,
+    /// Rest-vertex recipe roughness; overrides the uniform roughness factor.
+    pub vertex_roughness: Option<Vec<f32>>,
     /// 0..1 per vertex: replaces colour with a heat ramp.
     pub heat: Option<Vec<f32>>,
     pub alpha_mode: AlphaMode,
@@ -191,6 +202,47 @@ pub struct Options { pub width: usize, pub height: usize, pub supersample: usize
 impl Default for Options { fn default() -> Self { Options { width: 1200, height: 800, supersample: 2, ground: true, grid: 0.1, shadows: true, wire: false } } }
 
 const BG: [f32; 3] = [0.6939, 0.6724, 0.6308]; // 0xd9d6d0 in linear
+// Fixed preview environment: GGX microfacet distribution, Schlick Fresnel
+// and masking, with a simple reflected hemisphere instead of an HDR probe.
+// This is an inexpensive material preview, not a path-traced lighting match.
+fn shade_pbr(albedo:V3,n:V3,view:V3,h:V3,hemi:V3,ndl:f64,lit:f64,occ:f64,roughness:f64,metallic:f64)->V3 {
+    let r=roughness.clamp(0.0,1.0);
+    let metallic=metallic.clamp(0.0,1.0);
+    let nv=dot(n,view).max(1e-5);
+    let nh=dot(n,h).max(0.0);
+    let vh=dot(view,h).clamp(0.0,1.0);
+    // A finite highlight width approximates the non-point studio light.
+    let a2=r.max(0.15).powi(4);
+    let d=nh*nh*(a2-1.0)+1.0;
+    let distribution=a2/(std::f64::consts::PI*d*d);
+    let k=(r+1.0).powi(2)/8.0;
+    let vis=|x:f64| 1.0/(x*(1.0-k)+k);
+    let spec=distribution*vis(nv)*vis(ndl)*0.25;
+    let f=(1.0-vh).powi(5);
+    let grazing=(1.0-nv).powi(5);
+    let reflection=sub(scale(n,2.0*nv),view);
+    let reflected=lerp3(GROUND_LIGHT, SKY,0.5*reflection[1]+0.5);
+    let env=lerp3(reflected,hemi,r);
+    [0,1,2].map(|c|{
+        let f0=0.04*(1.0-metallic)+albedo[c]*metallic;
+        let fresnel=f0+(1.0-f0)*f;
+        let diffuse=albedo[c]*(1.0-metallic);
+        let direct=(diffuse*(1.0-fresnel)*std::f64::consts::FRAC_1_PI+fresnel*spec)*ndl*lit*2.2;
+        let ambient=diffuse*(1.0-f0)*hemi[c]*1.6*occ*std::f64::consts::FRAC_1_PI;
+        let reflect=f0+(1.0-f0)*grazing*(1.0-r);
+        direct+ambient+reflect*env[c]*0.45*occ
+    })
+}
+
+// Set the fixed studio exposure so a white diffuse surface stays below
+// display white even under the key light. Reserve the upper display range
+// for specular highlights; the continuous shoulder rolls those off instead
+// of clipping them, without compressing the ordinary diffuse range.
+fn preview_shoulder(x:f32)->f32 {
+    let x=x*0.82;
+    if x<=0.9 {x} else {let y=x-0.9;0.9+0.1*y/(y+0.1)}
+}
+
 const SKY: V3 = [1.0, 1.0, 1.0];
 const GROUND_LIGHT: V3 = [0.2542, 0.2307, 0.1845]; // 0x8a8478 linear
 
@@ -592,11 +644,16 @@ fn render_projection_impl<const DIAGNOSTIC:bool>(meshes: &[RenderMesh], cam: &Ca
         let mut n = norm([at(&m.normals, 3, 0), at(&m.normals, 3, 1), at(&m.normals, 3, 2)]);
         let mut albedo = if m.colors.is_empty() { [0.26; 3] } else { [at(&m.colors, 3, 0), at(&m.colors, 3, 1), at(&m.colors, 3, 2)] };
         let mut occ = 1.0;
+        let mut pbr = m.vertex_roughness.as_ref().map(|r| [at(r,1,0),0.0]).or_else(||m.pbr.map(|v|v.map(f64::from)));
         if let (Some(uv), Some(tex)) = (&m.uvs, &m.textures) {
             let (u, v) = (at(uv, 2, 0), at(uv, 2, 1));
             let base = tex.base.wrapped(u, v, tex.wrap[0]).map(|c| c as f64);
             albedo = if tex.modulate_vertices { [0,1,2].map(|k| base[k] * albedo[k]) } else { base };
             if let Some(o) = &tex.occlusion { occ = o.wrapped(u, v, tex.wrap[2]) as f64; }
+            if let (Some(factors),Some(map))=(&mut pbr,&tex.metallic_roughness) {
+                let rm=map.wrapped(u,v,tex.mr_wrap);
+                for k in 0..2 { factors[k]*=f64::from(rm[k])/255.0; }
+            }
             if let (Some(nm), Some(tg)) = (&tex.normal, &m.tangents) {
                 let tn = nm.wrapped(u, v, tex.wrap[1]);
                 let t0 = [at(tg, 4, 0), at(tg, 4, 1), at(tg, 4, 2)];
@@ -615,9 +672,14 @@ fn render_projection_impl<const DIAGNOSTIC:bool>(meshes: &[RenderMesh], cam: &Ca
         let lit = shadow.as_ref().map_or(1.0, |s| s.lit(add(pos, scale(n, bias)), bias));
         let ndl = dot(n, light).max(0.0);
         let hv = norm(add(light, view));
-        let spec = 0.04 * { let x = dot(n, hv).max(0.0); let x3 = x * x * x; let x6 = x3 * x3; x6 * x6 } * ndl * lit * 2.2;
-        let k = std::f64::consts::FRAC_1_PI;
-        let mut out = [0, 1, 2].map(|c| (albedo[c] * (hemi[c] * 1.6 * occ + 2.2 * ndl * lit) * k + spec) as f32);
+        let material = pbr.filter(|_|m.heat.is_none());
+        let mut out = if let Some([roughness,metallic])=material {
+            shade_pbr(albedo,n,view,hv,hemi,ndl,lit,occ,roughness,metallic).map(|v|v as f32)
+        } else {
+            let spec = 0.04 * { let x = dot(n, hv).max(0.0); let x3 = x * x * x; let x6 = x3 * x3; x6 * x6 } * ndl * lit * 2.2;
+            let k = std::f64::consts::FRAC_1_PI;
+            [0, 1, 2].map(|c| (albedo[c] * (hemi[c] * 1.6 * occ + 2.2 * ndl * lit) * k + spec) as f32)
+        };
         if m.emissive_factor != [0.;3] {
             let mut emission=m.emissive_factor;
             if let (Some(uv),Some(tex))=(&m.uvs,&m.textures) {
@@ -628,6 +690,7 @@ fn render_projection_impl<const DIAGNOSTIC:bool>(meshes: &[RenderMesh], cam: &Ca
             }
             for k in 0..3 { out[k]+=emission[k]; }
         }
+        if material.is_some() { out=out.map(preview_shoulder); }
         if opts.wire && p.bary().iter().cloned().fold(1.0f32, f32::min) < 0.04 { out = out.map(|v| v * 0.35); }
         out
     };
@@ -1000,4 +1063,27 @@ mod imported_alpha_tests {
         visible.indices.swap(1,2);
         assert_ne!(render(&[visible],&cam,&opts).px,hidden.px,"transparent double-sided back face");
     }
+    #[test]
+    fn white_material_preserves_highlight_variation_in_actual_pixels() {
+        let light=norm([2.5,4.,3.]);
+        let n1=norm([0.1,0.9,0.7]);
+        let n2=norm([0.4,0.9,0.5]);
+        let mut mesh=RenderMesh {
+            positions:vec![-1.,-1.,0.,1.,-1.,0.,0.,1.,0.],
+            normals:[light,n1,n2].into_iter().flatten().map(|v|v as f32).collect(),
+            colors:vec![1.;9],indices:vec![0,1,2],..Default::default()
+        };
+        let cam=Camera{eye:[0.,0.,4.],target:[0.,0.,0.],fov_deg:35.,near:0.01,far:10.};
+        let opts=Options{width:128,height:128,supersample:1,ground:false,shadows:false,..Default::default()};
+        let clay=render(std::slice::from_ref(&mesh),&cam,&opts);
+        mesh.pbr=Some([0.85,0.]);
+        let material=render(&[mesh],&cam,&opts);
+        // The previous fixed shader clipped this visible white surface. On
+        // those exact samples the revised material light retains variation.
+        let highlights:Vec<_>=clay.px.iter().zip(&material.px).filter(|(a,_)|**a==[255;3]).map(|(_,b)|*b).collect();
+        assert!(highlights.len()>100);
+        assert!(highlights.iter().all(|p|*p!=[255;3]));
+        assert!(highlights.iter().copied().collect::<std::collections::BTreeSet<_>>().len()>4);
+    }
+
 }

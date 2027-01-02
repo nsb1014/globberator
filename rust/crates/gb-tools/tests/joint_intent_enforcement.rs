@@ -340,3 +340,17 @@ fn group_members_follow_topology_remap_and_axes_follow_heading() {
     assert!(changed.contains(&"/rig/constraintGroups/0/joints/1".into()));
     assert_eq!(r["rig"]["constraintGroups"][0]["joints"],json!(["base","new_chest"]));
 }
+
+#[test]
+fn motion_plan_refuses_the_same_baked_joint_intent_as_try() {
+    let mut r=recipe();clip(&mut r,json!({"bone:probe.rotation":[[0,0,0,0],[1,25,0,0]]}));
+    let dir=common::scratch("plan-joint-intent");let p=dir.join("recipe.json");common::write_json(&p,&r);
+    let path=p.to_str().unwrap(); let out=dir.join("try");
+    let plan=common::cli(&["motion","plan",path,"--clips","act"]).unwrap_err();
+    let attempt=common::cli(&["try",path,"--clip","act","--out",out.to_str().unwrap()]).unwrap_err();
+    let a=plan.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    let b=attempt.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((a.code,a.id.as_str()),("motion.jointIntent","probe"));
+    assert_eq!((a.code,&a.path,&a.id,&a.received,&a.allowed),(b.code,&b.path,&b.id,&b.received,&b.allowed));
+    assert!(!out.exists());
+}

@@ -107,11 +107,7 @@ pub(crate) fn graph(recipe: &Recipe, asset: &gb_rig::Asset) -> Result<Value> {
     }
     let mut limbs = vec![];
     for (key, l) in &asset.layout.limbs {
-        let id = if l.suffix.is_empty() {
-            format!("{}/center", l.uid)
-        } else {
-            format!("{}/{}", l.uid, l.suffix.trim_start_matches('_'))
-        };
+        let id = key;
         let contacts: std::collections::BTreeMap<_, _> = asset
             .contacts
             .iter()

@@ -7,6 +7,8 @@
 //! so nothing is dropped silently.
 
 mod glb_out;
+mod fbx_out;
+pub use fbx_out::{write_fbx_bytes,write_fbx_bytes_auto,FbxWriteResult};
 mod report;
 mod textures;
 
@@ -1175,9 +1177,9 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
         notes.push(format!("triangulated {triangulated_ngons} non-triangle polygon face(s)"));
     }
 
-    // 4. Bake the source's own whole-frame clock. Sampling between FBX
-    // Euler keys can invent spins (equal poses written 360 degrees apart).
-    // Keep a fractional source tail explicit rather than sample it off-frame.
+    // 4. Bake the source's own frame clock, plus its exact terminal pose
+    // when it stops between frames. Do not add arbitrary interior subframes:
+    // interpolating FBX Euler keys can invent spins (equivalent 360° poses).
     let mut gltf_animations: Vec<Value> = Vec::new();
     let mut clip_reports: Vec<Value> = Vec::new();
     let hz = native_sample_rate(&scene)?;
@@ -1190,9 +1192,9 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
         let mut times_f32 = Vec::with_capacity(n_frames);
         let mut src_times = Vec::with_capacity(n_frames);
         for k in 0..n_frames {
-            let rel = k as f64 / hz;
+            let rel = native_frame_time(t0,t1,hz,k,n_frames);
             times_f32.push(rel as f32);
-            src_times.push(t0 + rel);
+            src_times.push(if k+1==n_frames {t1} else {t0+rel});
         }
 
         // Sample every node's TRS across frames.
@@ -1301,7 +1303,7 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
             push_unsupported(&mut unsupported, "emptyAnimation", cname.clone(),
                 "no non-root node can carry a constant animation channel");
         }
-        let last_rel = (n_frames - 1) as f64 / hz;
+        let last_rel = native_frame_time(t0,t1,hz,n_frames-1,n_frames);
         clip_reports.push(json!({
             "name": cname,
             "durationSeconds": delivered.then_some(*times_f32.last().unwrap() as f64),
@@ -1421,7 +1423,7 @@ fn read_scene(bytes: &[u8], limits: &Limits, textures_dir: Option<&Path>) -> Res
         // index touched by the fallback once, even if a valid weighted source
         // point had exactly the same exported attributes.
         "skinWeightReport": skin_weight_report,
-        "vertexErrorSampling": "serialized GLB at up to 8 native whole frames (including endpoints), up to 512 unique source vertices per mesh instance; not an interpolation or all-vertex guarantee",
+        "vertexErrorSampling": "serialized GLB at up to 8 native whole frames or the exact off-grid terminal pose, up to 512 unique source vertices per mesh instance; not an interpolation or all-vertex guarantee",
         "clips": clip_reports,
         "missingTextures": missing_textures,
         "resolvedTextures": resolved_textures,
@@ -1707,30 +1709,42 @@ pub(crate) fn native_sample_rate(scene: &ufbx::Scene) -> Result<f64> {
     Ok(hz)
 }
 
-/// Whole-frame lattice starting at the source stack's first time. Use exactly
-/// the same count in output preflight and baking. A small frame-space epsilon
-/// handles the representation of an exactly aligned FBX endpoint.
+/// Native whole-frame lattice from the source start, including one exact
+/// terminal pose if the take ends between frames. The count is shared by
+/// output preflight, import baking, and export to keep the extra key bounded.
 pub(crate) fn native_frame_count(t0: f64, t1: f64, hz: f64) -> Result<usize> {
     let duration = t1 - t0;
     ensure!(t0.is_finite() && duration.is_finite() && duration >= 0.0 && hz.is_finite() && hz > 0.0,
         "invalid FBX clip clock {t0}..{t1} at {hz} Hz");
     let span = duration * hz;
-    let nearest = span.round();
-    let intervals = if (span - nearest).abs() <= 1e-6 { nearest } else { span.floor() };
-    // This conservative bound guarantees consecutive f32 clock steps remain
-    // distinct (and avoids saturating float-to-integer conversion/overflow).
+    let floor = span.floor();
+    // If the duration and the last whole frame would have identical f32
+    // clocks, use one endpoint key, evaluated at the actual source end. This
+    // is a representation-based decision, not a fixed seconds tolerance.
+    let intervals = if duration == 0.0 { 0.0 }
+        else if floor >= 1.0 && (floor/hz) as f32 == duration as f32 { floor }
+        else { span.ceil().max(1.0) };
     ensure!(intervals.is_finite() && intervals >= 0.0 && intervals <= (1u32 << 23) as f64,
         "FBX clip too many native frame keys for a distinct f32 clock");
     let count = intervals as usize + 1;
     if count > 1 {
-        let step = 1.0 / hz;
-        let last = intervals / hz;
+        let last = duration;
         let prior = (intervals - 1.0) / hz;
-        ensure!((step as f32) > 0.0 && (last as f32).is_finite() && (last as f32) > (prior as f32)
-            && t0 + step > t0 && t0 + last > t0 + prior,
-            "FBX native frame clock cannot be represented distinctly");
+        ensure!((last as f32).is_finite() && (last as f32) > (prior as f32)
+            && t1 > t0 + prior, "FBX native frame clock cannot be represented distinctly");
+        if count > 2 {
+            let step=1.0/hz;
+            ensure!((step as f32)>0.0 && t0+step>t0,
+                "FBX native frame clock cannot be represented distinctly");
+        }
     }
     Ok(count)
+}
+
+/// Relative source time for a validated native frame clock. The final key is
+/// always the original take endpoint, including a partial last frame.
+pub(crate) fn native_frame_time(t0:f64,t1:f64,hz:f64,k:usize,count:usize)->f64 {
+    if k+1==count {t1-t0}else{k as f64/hz}
 }
 
 fn wrap_mode_gltf(w: ufbx::WrapMode) -> u32 {
@@ -1991,9 +2005,9 @@ fn measure_emitted_clip(
         }
     }
     for (key, pose) in keys.into_iter().zip(poses) {
-        let rel = key as f64 / hz;
+        let rel = native_frame_time(stack.time_begin,stack.time_end,hz,key,count);
         ensure!(clock[key] == (rel as f32) as f64, "emitted FBX key does not match native clock");
-        let time = stack.time_begin + rel;
+        let time = if key+1==count {stack.time_end}else{stack.time_begin+rel};
         let mut eopts = ufbx::EvaluateOpts::default();
         eopts.temp_allocator.memory_limit = limits.max_memory_bytes;
         eopts.result_allocator.memory_limit = limits.max_memory_bytes;

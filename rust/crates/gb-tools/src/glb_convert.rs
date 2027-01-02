@@ -1,4 +1,4 @@
-//! One public conversion route; the heavy reader owns FBX parsing and limits.
+//! Bidirectional native FBX/GLB conversion; codecs own format parsing and limits.
 use anyhow::{ensure, Context, Result};
 use gb_core::{asset_io, file_access};
 use serde_json::{json, Value};
@@ -51,6 +51,15 @@ fn compact(report: &Value, glb: &Path, saved: &Path) -> Value {
 }
 
 pub(crate) fn convert(input: &Path, out: &Path, textures: Option<&Path>) -> Result<Value> {
+    if input.extension().is_some_and(|x| x.eq_ignore_ascii_case("glb")) {
+        ensure!(textures.is_none(), "--textures is only supported for FBX to GLB conversion");
+        return write_fbx(input, out);
+    }
+    ensure!(input.extension().is_some_and(|x| x.eq_ignore_ascii_case("fbx")), "source needs a .fbx or .glb filename");
+    read_fbx(input, out, textures)
+}
+
+fn read_fbx(input: &Path, out: &Path, textures: Option<&Path>) -> Result<Value> {
     ensure!(out.extension().is_some_and(|x| x.eq_ignore_ascii_case("glb")), "--out needs a .glb filename");
     let saved = out.with_extension("report.json");
     file_access::path(input, false)?;
@@ -81,5 +90,62 @@ pub(crate) fn convert(input: &Path, out: &Path, textures: Option<&Path>) -> Resu
     }
     report_output.finish()?;
     glb_output.finish().with_context(|| format!("could not publish converted GLB; the completed conversion report remains at {}", saved.display()))?;
+    Ok(printed)
+}
+
+fn compact_written(report: &Value, out: &Path, saved: &Path) -> Value {
+    let summary: serde_json::Map<_,_> = ["format", "bytes", "nodes", "vertices",
+        "triangleCorners", "morphTargets", "materials", "textures", "embeddedImages", "skinJoints"]
+        .into_iter().filter_map(|k|report.get(k).map(|v|(k.to_owned(),v.clone()))).collect();
+    let mut kinds = BTreeMap::<&str,usize>::new();
+    for row in report["limitations"].as_array().into_iter().flatten() {
+        *kinds.entry(row.as_str().unwrap_or("other")).or_default() += 1;
+    }
+    let examples: Vec<_> = kinds.iter().take(16).map(|(reason,count)|json!({"reason":reason,"count":count})).collect();
+    let measurement = &report["motionMeasurement"];
+    let motion = if let Some(rows)=measurement.as_array() {
+        let max=rows.iter().filter_map(|r|r["max_sampled_vertex_error_m"].as_f64()).reduce(f64::max);
+        let measured=rows.iter().filter(|r|r["max_sampled_vertex_error_m"].as_f64().is_some()).count();
+        let counts=|key:&str|rows.iter().filter_map(|r|r[key].as_u64()).fold(0u64,u64::saturating_add);
+        json!({"maxSampledVertexErrorM":max,"measuredClips":measured,
+            "unmeasuredClips":rows.len()-measured,"timeSamples":counts("time_samples"),
+            "vertexTimeSamples":counts("vertex_time_samples")})
+    } else {
+        measurement.clone()
+    };
+    json!({"fbx":out.display().to_string(), "report":saved.display().to_string(),
+        "summary":summary, "frameRate":report["frameRate"],
+        "clips":report["clips"], "motionMeasurement":motion,
+        "limitations":examples, "limitationCount":kinds.values().sum::<usize>(),
+        "omittedLimitationKinds":kinds.len().saturating_sub(examples.len())})
+}
+
+fn write_fbx(input: &Path, out: &Path) -> Result<Value> {
+    ensure!(out.extension().is_some_and(|x|x.eq_ignore_ascii_case("fbx")), "--out needs a .fbx filename");
+    let saved = out.with_extension("report.json");
+    file_access::path(input, false)?;
+    let fbx_output = file_access::Output::new_file(out)?;
+    let report_output = file_access::Output::new_file(&saved)?;
+    let limits = gb_fbx::Limits::default();
+    let bytes = asset_io::read(input, limits.max_file_bytes.min(asset_io::GLB_BYTES as usize) as u64)
+        .with_context(||format!("read GLB {}",input.display()))?;
+    let mut result = gb_fbx::write_fbx_bytes_auto(&bytes, &limits)?;
+    drop(bytes);
+    result.report["input"] = json!(input.display().to_string());
+    result.report["fbx"] = json!(out.display().to_string());
+    let printed = compact_written(&result.report,out,&saved);
+    let mut detail = serde_json::to_vec_pretty(&result.report)?;
+    detail.push(b'\n');
+    asset_io::check_size(out,result.fbx.len() as u64,limits.max_output_bytes.min(asset_io::GLB_BYTES as usize) as u64)?;
+    asset_io::check_size(&saved,detail.len() as u64,asset_io::DATA_BYTES)?;
+    // Match the import route's write ordering and file access guarantees.
+    {
+        let mut fbx = fbx_output.create()?;
+        fbx.write_all(&result.fbx).context("write staged converted FBX")?;
+        let mut report = report_output.create()?;
+        report.write_all(&detail).context("write staged GLB conversion report")?;
+    }
+    report_output.finish()?;
+    fbx_output.finish().with_context(||format!("could not publish converted FBX; the completed conversion report remains at {}",saved.display()))?;
     Ok(printed)
 }

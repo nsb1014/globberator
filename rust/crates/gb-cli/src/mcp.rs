@@ -435,6 +435,102 @@ mod tests {
         assert!(status.success());
     }
 
+    // Tiny independently serialized animated, skinned triangle. No external
+    // model, codec fixture, Blender, generated recipe or source-file mutation.
+    fn fbx_roundtrip_glb() -> Vec<u8> {
+        let mut bin=vec![];
+        let mut views=vec![];
+        let mut accessors=vec![];
+        let floats=|a:&[f32]|a.iter().flat_map(|v|v.to_le_bytes()).collect::<Vec<_>>();
+        let shorts=|a:&[u16]|a.iter().flat_map(|v|v.to_le_bytes()).collect::<Vec<_>>();
+        let mut add=|data:Vec<u8>,component:u32,count:usize,kind:&str| {
+            while bin.len()%4!=0 {bin.push(0);}
+            let off=bin.len();
+            views.push(json!({"buffer":0,"byteOffset":off,"byteLength":data.len()}));
+            bin.extend(data);
+            let a=accessors.len();
+            accessors.push(json!({"bufferView":views.len()-1,"componentType":component,"count":count,"type":kind}));
+            a
+        };
+        let p=add(floats(&[0.,0.,0., 1.,0.,0., 0.,1.,0.]),5126,3,"VEC3");
+        let n=add(floats(&[0.,0.,1., 0.,0.,1., 0.,0.,1.]),5126,3,"VEC3");
+        let uv=add(floats(&[0.,0., 1.,0., 0.,1.]),5126,3,"VEC2");
+        let j=add(shorts(&[0;12]),5123,3,"VEC4");
+        let w=add(floats(&[1.,0.,0.,0., 1.,0.,0.,0., 1.,0.,0.,0.]),5126,3,"VEC4");
+        let ix=add(shorts(&[0,1,2]),5123,3,"SCALAR");
+        let ibm=add(floats(&[1.,0.,0.,0., 0.,1.,0.,0., 0.,0.,1.,0., 0.,0.,0.,1.]),5126,1,"MAT4");
+        let time=add(floats(&[0.,1.]),5126,2,"SCALAR");
+        let move_keys=add(floats(&[0.,0.,0., 0.25,0.,0.]),5126,2,"VEC3");
+        drop(add);
+        accessors[p]["min"]=json!([0.,0.,0.]);accessors[p]["max"]=json!([1.,1.,0.]);
+        accessors[time]["min"]=json!([0.]);accessors[time]["max"]=json!([1.]);
+        while bin.len()%4!=0 {bin.push(0);}
+        let root=json!({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,1]}],
+            "nodes":[{"name":"Triangle","mesh":0,"skin":0},{"name":"Joint"}],
+            "meshes":[{"name":"Triangle","primitives":[{"attributes":{"POSITION":p,"NORMAL":n,"TEXCOORD_0":uv,"JOINTS_0":j,"WEIGHTS_0":w},"indices":ix,"material":0}]}],
+            "materials":[{"name":"Red","pbrMetallicRoughness":{"baseColorFactor":[1.,0.,0.,1.],"metallicFactor":0.,"roughnessFactor":0.8}}],
+            "skins":[{"skeleton":1,"joints":[1],"inverseBindMatrices":ibm}],
+            "animations":[{"name":"move","samplers":[{"input":time,"output":move_keys,"interpolation":"LINEAR"}],"channels":[{"sampler":0,"target":{"node":1,"path":"translation"}}]}],
+            "buffers":[{"byteLength":bin.len()}],"bufferViews":views,"accessors":accessors});
+        let mut j=serde_json::to_vec(&root).unwrap();while j.len()%4!=0 {j.push(b' ');}
+        let mut glb=b"glTF".to_vec();
+        glb.extend(2u32.to_le_bytes());glb.extend(((12+8+j.len()+8+bin.len()) as u32).to_le_bytes());
+        glb.extend((j.len() as u32).to_le_bytes());glb.extend(b"JSON");glb.extend(j);
+        glb.extend((bin.len() as u32).to_le_bytes());glb.extend(b"BIN\0");glb.extend(bin);
+        glb
+    }
+
+    #[test]
+    fn fbx_conversion_cli_mcp_roundtrip_and_no_overwrite() {
+        let dir=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let at=|name:&str|dir.path().join(name);
+        let input=at("source.glb");
+        let bytes=fbx_roundtrip_glb();
+        std::fs::write(&input,&bytes).unwrap();
+        let cli_out=at("cli.fbx");
+        let mcp_out=at("mcp.fbx");
+        let cli=|src:&std::path::Path,out:&std::path::Path|gb_tools::cmd::dispatch(&["glb".into(),"convert".into(),src.display().to_string(),"--out".into(),out.display().to_string()]);
+        let a=cli(&input,&cli_out).unwrap();
+        let reply=call("glb",&json!({"action":"convert","file":input,"out":mcp_out}));
+        assert_eq!(reply["isError"],false,"{reply}");
+        let b:Value=serde_json::from_str(reply["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(a["summary"],b["summary"]);
+        assert_eq!(a["clips"],json!(["move"]));
+        assert_eq!(b["clips"],a["clips"]);
+        assert_eq!(b["frameRate"],24.0); // first source-aligned supported rate for keys at 0 and 1 s
+        for out in [&cli_out,&mcp_out] {
+            assert!(std::fs::metadata(out).unwrap().len()>0);
+            let detail:Value=serde_json::from_slice(&std::fs::read(out.with_extension("report.json")).unwrap()).unwrap();
+            assert_eq!(detail["clips"],json!(["move"]));
+            assert_eq!(detail["frameRate"],24.0);
+        }
+        let round=at("round.glb");
+        let imported=cli(&mcp_out,&round).unwrap();
+        assert!(imported["clips"].as_array().unwrap().iter().any(|c|c["name"]=="move"),"{imported}");
+        assert_eq!(&std::fs::read(&round).unwrap()[..4],b"glTF");
+        let previous=std::fs::read(&cli_out).unwrap();
+        assert!(cli(&input,&cli_out).is_err());
+        assert_eq!(std::fs::read(&cli_out).unwrap(),previous);
+        let blocked=at("blocked.fbx");
+        std::fs::write(blocked.with_extension("report.json"),b"existing").unwrap();
+        assert!(cli(&input,&blocked).is_err());
+        assert!(!blocked.exists());
+        assert_eq!(std::fs::read(blocked.with_extension("report.json")).unwrap(),b"existing");
+        let wrong=at("wrong.glb");
+        assert!(cli(&input,&wrong).is_err());
+        assert!(!wrong.exists());
+        let wrong=at("texture.fbx");
+        let reply=call("glb",&json!({"action":"convert","file":input,"out":wrong,"textures":dir.path()}));
+        assert_eq!(reply["isError"],true,"{reply}");
+        assert!(!wrong.exists());
+        let malformed=at("malformed.glb");
+        std::fs::write(&malformed,b"not a GLB").unwrap();
+        let out=at("malformed.fbx");
+        assert!(cli(&malformed,&out).is_err());
+        assert!(!out.exists()&&!out.with_extension("report.json").exists());
+        assert_eq!(std::fs::read(&input).unwrap(),bytes);
+    }
+
     #[test]
     fn protocol() {
         let init = handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})).unwrap();

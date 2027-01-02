@@ -172,7 +172,7 @@ impl<'a> Read<'a> {
     }
     fn value(&mut self)->Option<Value> { let b=self.blob()?; if b.len()>1024*1024 {return None} serde_json::from_slice(b).ok() }
 }
-fn lod_key(d:&lod::Dense,targets:&[usize],resolution:u32,padding:Option<u32>)->String {
+fn lod_key(d:&lod::Dense,targets:&[usize],resolution:u32,padding:Option<u32>,cover:&[gb_rig::CoverPiece],hard_limit:bool)->String {
     let mut k=Key::new("lod-v1");
     k.f32(d.positions);k.f32(d.normals);k.u32(d.indices);k.u16(d.skin_index);k.f32(d.skin_weight);
     k.n(usize::from(d.locked.is_some()));
@@ -182,6 +182,17 @@ fn lod_key(d:&lod::Dense,targets:&[usize],resolution:u32,padding:Option<u32>)->S
     k.n(d.rings.rows.len());for r in &d.rings.rows {k.n(r.bone);k.n(r.nth);k.n(r.of);k.put(&r.apart.to_le_bytes());k.put(&r.around.to_le_bytes());}
     k.n(targets.len());for &t in targets {k.n(t);}
     k.n(resolution as usize);k.n(usize::from(padding.is_some()));if let Some(p)=padding {k.n(p as usize);}
+    if !cover.is_empty() {
+        k.n(usize::from(hard_limit));
+        k.n(cover.len());
+        for p in cover {
+            k.n(p.vertices.start);k.n(p.vertices.end);k.n(p.indices.start);k.n(p.indices.end);
+            for i in p.host {k.n(i);}
+            for w in p.barycentric {k.put(&w.to_le_bytes());}
+            for v in p.root {k.put(&v.to_le_bytes());}
+            k.n(p.region as usize);
+        }
+    }
     k.finish()
 }
 fn encode_lods(lods:&[lod::Lod],atlas:&lod::Atlas)->Option<Vec<u8>> {
@@ -231,12 +242,15 @@ fn decode_lods(data:&[u8],d:&lod::Dense,targets:&[usize],resolution:u32,padding:
     r.0.is_empty().then_some((lods,lod::Atlas{info,unwrap_ms:0}))
 }
 pub(crate) fn lods(d:&lod::Dense,targets:&[usize],resolution:u32,padding:Option<u32>,fresh:bool,out:&mut Value)->anyhow::Result<(Vec<lod::Lod>,lod::Atlas)> {
+    cover_lods(d,targets,resolution,padding,fresh,out,&[],true)
+}
+pub(crate) fn cover_lods(d:&lod::Dense,targets:&[usize],resolution:u32,padding:Option<u32>,fresh:bool,out:&mut Value,cover:&[gb_rig::CoverPiece],hard_limit:bool)->anyhow::Result<(Vec<lod::Lod>,lod::Atlas)> {
     lod::validate_texture_size(resolution as usize)?;
     if let Some(p)=padding {lod::validate_padding(resolution as usize,p)?;}
-    let Some(dir)=(!fresh).then(dir).flatten() else {status(out,"bypass","cache disabled, fresh rebuild, or unavailable");return lod::build_lods_with_padding(d,targets,resolution,padding)};
-    let key=lod_key(d,targets,resolution,padding);
+    let Some(dir)=(!fresh).then(dir).flatten() else {status(out,"bypass","cache disabled, fresh rebuild, or unavailable");return lod::build_cover_lods_with_budget(d,targets,resolution,padding,cover,hard_limit)};
+    let key=lod_key(d,targets,resolution,padding,cover,hard_limit);
     if let Some(v)=get(&dir,&key,|b|decode_lods(b,d,targets,resolution,padding)) {status(out,"hit","actual inputs match");return Ok(v)}
-    let (l,a)=lod::build_lods_with_padding(d,targets,resolution,padding)?;
+    let (l,a)=lod::build_cover_lods_with_budget(d,targets,resolution,padding,cover,hard_limit)?;
     if let Some(bytes)=encode_lods(&l,&a) {store(&dir,&key,&bytes,out);}
     else {status(out,"miss","entry too large");}
     Ok((l,a))
@@ -245,6 +259,9 @@ pub(crate) fn lods(d:&lod::Dense,targets:&[usize],resolution:u32,padding:Option<
 fn bake_key(d:&bake::DenseRef,low:&lod::Lod,size:usize,rays:usize,roughness:f64,coat:Option<&Coat>)->String {
     let mut k=Key::new("maps-v1");
     k.f32(d.positions);k.f32(d.normals);k.f32(d.colors);k.u32(d.indices);k.u32(d.surface);
+    // Keep uncovered assets' cache identity exactly as before. Covered
+    // assets change shading with the partition and LOD0 source mapping.
+    if d.has_cover() {k.put(b"cover-host-v1");k.n(d.host);k.n(d.host_vertices);k.u32(&low.source);}
     k.f32(&low.positions);k.f32(&low.normals);k.f32(&low.uvs);k.u32(&low.indices);k.f32(&low.tangents);
     k.n(size);k.n(rays);k.put(&roughness.to_le_bytes());k.n(usize::from(coat.is_some()));
     if let Some(c)=coat {c.bake_identity(|bytes|k.put(bytes));}
@@ -282,6 +299,7 @@ fn decode_maps(data:&[u8],size:usize,coat:Option<&mut Coat>)->Option<bake::Maps>
 pub(crate) fn maps(d:&bake::DenseRef,low:&lod::Lod,size:usize,rays:usize,roughness:f64,mut coat:Option<&mut Coat>,fresh:bool,out:&mut Value)->anyhow::Result<bake::Maps> {
     lod::validate_texture_size(size)?;
     bake::validate_ao_work(d.positions.len()/3, rays)?;
+    d.validate()?;
     let Some(dir)=(!fresh).then(dir).flatten() else {status(out,"bypass","cache disabled, fresh rebuild, or unavailable");return bake::bake_maps(d,low,size,rays,roughness,coat)};
     let key=bake_key(d,low,size,rays,roughness,coat.as_deref());
     if let Some(m)=get(&dir,&key,|b|decode_maps(b,size,coat.as_deref_mut())) {status(out,"hit","actual inputs match");return Ok(m)}

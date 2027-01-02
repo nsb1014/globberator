@@ -156,6 +156,7 @@ pub struct Layout {
     pub soft: Vec<crate::soft::Soft>,
     /// Detail baked into the game textures, lowest layer first.
     pub material: Vec<crate::material::Cover>,
+    pub cover: Vec<crate::cover::Placement>,
     /// Bars pinned into closed loops, in the order they are solved.
     pub links: Vec<crate::links::Link>,
     /// Limbs whose root glides over its host, in the order they are solved.
@@ -445,6 +446,10 @@ fn preflight_authored_triangles(recipe:&Recipe, limit:usize) -> Result<()> {
                 charge(&format!("/{group}/{i}/{prefix}"),shapes,sides)?;
             }
         }
+    }
+    for (name,cover) in recipe.get("cover").as_object().into_iter().flatten() {
+        let count=cover["count"].as_u64().and_then(|n|usize::try_from(n).ok()).unwrap_or(0);
+        charge(&format!("/cover/{name}/params/shapes"),json::arr(&cover["params"],"shapes"),count)?;
     }
     Ok(())
 }
@@ -1049,12 +1054,12 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     // Sculpt last, on the finished rest clay. Defaults scale with the
     // recipe's voxel, not a build override, so an edit is the same shape
     // at every resolution.
-    let ((sculpt, sculpt_entries), shapes, (loose, loose_bones), (material, detail), cages, (pads, soft)) = {
+    let ((sculpt, sculpt_entries), shapes, (loose, loose_bones), (material, detail, cover), cages, (pads, soft)) = {
         let none = |_: &str, _: &str| -> Option<Vec<Prim>> { None };
         let ctx = crate::anchor::Ctx { bones: &bones, skeleton: &skeleton, spine: spine.as_deref(), trunk: &trunk, sockets: &sockets, surface: &none };
         let scene = crate::sculpt::Scene { ctx: &ctx, primitives: &primitives, prim_region: &prim_region, regions: &regions, membranes: &membranes,
             voxel: json::f(recipe.get("clay"), "voxel", 0.008) };
-        (crate::sculpt::resolve(&recipe.0, &scene)?, crate::sculpt::shapes(&recipe.0, &scene)?, crate::loose::areas(&recipe.0, &scene, &bones)?, (crate::material::covers(&recipe.0, &scene)?, crate::detail::resolve(&recipe.0, &scene)?), crate::cage::resolve(&recipe.0, &scene)?, (crate::pads::resolve(&recipe.0, &scene)?, crate::soft::resolve(&recipe.0, &scene)?))
+        (crate::sculpt::resolve(&recipe.0, &scene)?, crate::sculpt::shapes(&recipe.0, &scene)?, crate::loose::areas(&recipe.0, &scene, &bones)?, (crate::material::covers(&recipe.0, &scene)?, crate::detail::resolve(&recipe.0, &scene)?, crate::cover::resolve(&recipe.0, &scene)?), crate::cage::resolve(&recipe.0, &scene)?, (crate::pads::resolve(&recipe.0, &scene)?, crate::soft::resolve(&recipe.0, &scene)?))
     };
     let mut bones = bones;
     bones.extend(loose_bones);
@@ -1077,7 +1082,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             }
         }
     }
-    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, join_owners, continuous, shells, independent, objects, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, detail, pads, soft, material, links, glides, layers, layer_lifts, sculpt_entries, cages })
+    Ok(Layout { spine, sockets, trunk, bones, primitives, meshes, contacts, limbs, anatomy, parts: part_entries, fits, joins, join_bones, join_owners, continuous, shells, independent, objects, skeleton, membranes, volumes, regions, prim_region, mesh_region, sculpt, shapes, loose, detail, pads, soft, material, cover, links, glides, layers, layer_lifts, sculpt_entries, cages })
 }
 
 /// The separate objects a recipe asks for, by side.

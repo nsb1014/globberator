@@ -33,6 +33,9 @@ impl<T: Copy> TextureMap<T> {
         Ok(Self { w, h, data: rgba.chunks_exact(4).map(convert).collect() })
     }
     fn from_image(bytes: &[u8], mime: Option<&str>, convert: impl Fn(&[u8]) -> T) -> anyhow::Result<Self> {
+        Self::from_image_limited(bytes,mime,MAX_TEXTURE_PIXELS,convert)
+    }
+    fn from_image_limited(bytes: &[u8], mime: Option<&str>, limit:usize, convert: impl Fn(&[u8]) -> T) -> anyhow::Result<Self> {
         use anyhow::{Context, ensure};
         let jpeg = bytes.starts_with(&[0xff, 0xd8]);
         let png = bytes.starts_with(b"\x89PNG\r\n\x1a\n");
@@ -42,7 +45,7 @@ impl<T: Copy> TextureMap<T> {
             Some(other) => anyhow::bail!("unsupported embedded image MIME {other}; use PNG or JPEG"),
             None => ensure!(jpeg || png, "unknown embedded image signature; use PNG or JPEG"),
         }
-        if !jpeg { return Self::from_png(bytes, convert).context("PNG decode"); }
+        if !jpeg { return Self::from_png_limited(bytes,limit,convert).context("PNG decode"); }
         let mut decoder = jpeg_decoder::Decoder::new(std::io::Cursor::new(bytes));
         // read_info stops before the first scan. The decoder's output-size
         // limit alone does not bound progressive coefficient allocations.
@@ -52,6 +55,7 @@ impl<T: Copy> TextureMap<T> {
         ensure!(w > 0 && h > 0 && w <= 8192 && h <= 8192,
             "JPEG dimensions {w}x{h} exceed the 8192-per-axis review limit");
         let pixels = w * h;
+        ensure!(pixels<=limit,"JPEG exceeds {limit} pixel review limit");
         if info.coding_process == jpeg_decoder::CodingProcess::DctProgressive {
             // Progressive scans retain i16 coefficients for every component.
             // Use a smaller pixel limit; this is not a total-memory guarantee.
@@ -80,7 +84,7 @@ impl<T: Copy> TextureMap<T> {
     }
 }
 
-pub struct Textures { base: TextureMap<[f32; 3]>, normal: Option<TextureMap<[f32; 3]>>, occlusion: Option<TextureMap<f32>>, modulate_vertices: bool, wrap: [[u32;2];3] }
+pub struct Textures { base: TextureMap<[f32; 3]>, alpha: Option<TextureMap<u8>>, emissive: Option<TextureMap<[f32;3]>>, emissive_wrap: [u32;2], normal: Option<TextureMap<[f32; 3]>>, occlusion: Option<TextureMap<f32>>, modulate_vertices: bool, wrap: [[u32;2];3] }
 
 impl Textures {
     pub fn from_png(base: &[u8], normal: Option<&[u8]>, orm: Option<&[u8]>) -> anyhow::Result<Self> {
@@ -88,14 +92,33 @@ impl Textures {
         let base = TextureMap::from_png(base, |p| [srgb_to_lin(p[0]), srgb_to_lin(p[1]), srgb_to_lin(p[2])]).context("base color PNG")?;
         let normal = normal.map(|n| TextureMap::from_png(n, |p| [p[0] as f32 / 127.5 - 1.0, p[1] as f32 / 127.5 - 1.0, p[2] as f32 / 127.5 - 1.0])).transpose().context("normal PNG")?;
         let occlusion = orm.map(|o| TextureMap::from_png(o, |p| p[0] as f32 / 255.0)).transpose().context("occlusion PNG")?;
-        Ok(Textures { base, normal, occlusion, modulate_vertices: false, wrap: [[33071;2];3] })
+        Ok(Textures { base, alpha:None, emissive:None, emissive_wrap:[10497;2], normal, occlusion, modulate_vertices: false, wrap: [[33071;2];3] })
     }
     pub(crate) fn from_images(base: (&[u8], Option<&str>), normal: Option<(&[u8], Option<&str>)>, orm: Option<(&[u8], Option<&str>)>) -> anyhow::Result<Self> {
         use anyhow::Context;
         let base = TextureMap::from_image(base.0, base.1, |p| [srgb_to_lin(p[0]), srgb_to_lin(p[1]), srgb_to_lin(p[2])]).context("base color image")?;
         let normal = normal.map(|(n,m)| TextureMap::from_image(n,m, |p| [p[0] as f32 / 127.5 - 1.0, p[1] as f32 / 127.5 - 1.0, p[2] as f32 / 127.5 - 1.0])).transpose().context("normal image")?;
         let occlusion = orm.map(|(o,m)| TextureMap::from_image(o,m, |p| p[0] as f32 / 255.0)).transpose().context("occlusion image")?;
-        Ok(Textures { base, normal, occlusion, modulate_vertices: false, wrap: [[33071;2];3] })
+        Ok(Textures { base, alpha:None, emissive:None, emissive_wrap:[10497;2], normal, occlusion, modulate_vertices: false, wrap: [[33071;2];3] })
+    }
+    // Additional maps exist only on imported materials that actually use them.
+    pub(crate) fn without_base() -> Self {
+        Self { base:TextureMap { w:1,h:1,data:vec![[1.;3]] }, alpha:None, emissive:None, emissive_wrap:[10497;2], normal:None, occlusion:None, modulate_vertices:true, wrap:[[10497;2];3] }
+    }
+    // Retained imported-only appearance maps are charged separately in the
+    // scene's texture cache; no extra per-sample or per-band buffers.
+    pub(crate) fn appearance_bytes(&self)->usize {
+        self.alpha.as_ref().map_or(0,|m|m.data.len())+
+            self.emissive.as_ref().map_or(0,|m|m.data.len()*size_of::<[f32;3]>())
+    }
+    pub(crate) fn with_alpha_image(mut self, bytes: &[u8], mime: Option<&str>) -> anyhow::Result<Self> {
+        self.alpha=Some(TextureMap::from_image(bytes,mime,|p|p.get(3).copied().unwrap_or(255))?);
+        Ok(self)
+    }
+    pub(crate) fn with_emissive_image(mut self, bytes: &[u8], mime: Option<&str>, wrap:[u32;2]) -> anyhow::Result<Self> {
+        self.emissive=Some(TextureMap::from_image_limited(bytes,mime,MAX_TEXTURE_PIXELS.min(gb_gltf::MAX_DECODED_BYTES/size_of::<[f32;3]>()),|p|[srgb_to_lin(p[0]),srgb_to_lin(p[1]),srgb_to_lin(p[2])])?);
+        self.emissive_wrap=wrap;
+        Ok(self)
     }
     pub(crate) fn with_wrap(mut self, wrap: [[u32;2];3]) -> Self { self.wrap = wrap; self }
     /// External glTF base color is texture × linear vertex/material RGB.
@@ -111,6 +134,9 @@ impl Textures {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub enum AlphaMode { #[default] Opaque, Mask(f32), Blend }
+
 #[derive(Clone, Default)]
 pub struct RenderMesh {
     pub positions: Vec<f32>,
@@ -123,6 +149,36 @@ pub struct RenderMesh {
     pub textures: Option<Arc<Textures>>,
     /// 0..1 per vertex: replaces colour with a heat ramp.
     pub heat: Option<Vec<f32>>,
+    pub alpha_mode: AlphaMode,
+    pub alpha_factor: f32,
+    pub vertex_alpha: Option<Vec<f32>>,
+    pub emissive_factor: [f32;3],
+    pub double_sided: bool,
+}
+
+impl RenderMesh {
+    // The rasterizer is bounded: Blend uses ordered coverage, not a sorted
+    // list of fragments. Every sample keeps at most its existing nearest hit.
+    fn covered(&self, layer:u32, t:&[u32], w:[f64;3], x:usize, y:usize) -> bool {
+        if matches!(self.alpha_mode, AlphaMode::Opaque) { return true; }
+        let at=|a:&[f32], stride:usize, k:usize| { let q=|i:usize|a[stride*t[i] as usize+k] as f64; q(2)+w[0]*(q(0)-q(2))+w[1]*(q(1)-q(2)) };
+        let mut alpha=self.alpha_factor as f64;
+        if let Some(a)=&self.vertex_alpha { alpha*=at(a,1,0); }
+        if let (Some(uv),Some(tex))=(&self.uvs,&self.textures) {
+            if let Some(a)=&tex.alpha { alpha*=a.wrapped(at(uv,2,0),at(uv,2,1),tex.wrap[0]) as f64/255.; }
+        }
+        match self.alpha_mode {
+            AlphaMode::Opaque=>true,
+            AlphaMode::Mask(c)=>alpha>=c as f64,
+            AlphaMode::Blend=>{
+                const B:[[u8;4];4]=[[0,8,2,10],[12,4,14,6],[3,11,1,9],[15,7,13,5]];
+                // Each triangle shifts the thresholds, so layers hide each
+                // other's gaps instead of all leaving the same samples open.
+                let shift=layer.wrapping_mul(0x9E37_79B1)>>28;
+                alpha>(((B[y%4][x%4] as u32+shift)%16) as f64+0.5)/16.
+            }
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -176,7 +232,7 @@ impl ShadowMap {
         for (mi, m) in meshes.iter().enumerate() {
             for (ti, t) in m.indices.chunks_exact(3).enumerate() {
                 let (a, b, c) = (proj[mi][t[0] as usize], proj[mi][t[1] as usize], proj[mi][t[2] as usize]);
-                if signed_area(a, b, c) >= 0.0 { continue; }
+                if !m.double_sided && signed_area(a, b, c) >= 0.0 { continue; }
                 let (lo, hi) = (a[1].min(b[1]).min(c[1]) - fy, a[1].max(b[1]).max(c[1]) - fy);
                 if hi < 0.0 || lo > rh as f64 { continue; }
                 let b0 = (lo.max(0.0) as usize / band).min(nb - 1);
@@ -198,7 +254,7 @@ impl ShadowMap {
                     raster_tri(a, b, c, rw, rh, r0, r1, |x, y, w| {
                         let z = (w[0] * a[2] + w[1] * b[2] + w[2] * c[2]) as f32;
                         let i = (y - r0) * rw + x;
-                        if z < rows[i] { rows[i] = z; }
+                        if z < rows[i] && meshes[mi as usize].covered(ti ^ ((mi as u32)<<20),t,w,x+x0 as usize,y+y0 as usize) { rows[i] = z; }
                     });
                 }
             });
@@ -485,7 +541,7 @@ fn render_projection_impl<const DIAGNOSTIC:bool>(meshes: &[RenderMesh], cam: &Ca
         for (ti, t) in m.indices.chunks_exact(3).enumerate() {
             let (a, b, c) = (sc[t[0] as usize], sc[t[1] as usize], sc[t[2] as usize]);
             if a[2] < cam.near || b[2] < cam.near || c[2] < cam.near { continue; }
-            if !DIAGNOSTIC && signed_area(a, b, c) >= 0.0 { continue; }
+            if !DIAGNOSTIC && !m.double_sided && signed_area(a, b, c) >= 0.0 { continue; }
             let (lo, hi) = (a[1].min(b[1]).min(c[1]), a[1].max(b[1]).max(c[1]));
             if hi < 0.0 || lo > h as f64 { continue; }
             if a[0].max(b[0]).max(c[0]) < 0.0 || a[0].min(b[0]).min(c[0]) > w as f64 { continue; }
@@ -529,7 +585,9 @@ fn render_projection_impl<const DIAGNOSTIC:bool>(meshes: &[RenderMesh], cam: &Ca
         if let Some(hv) = &m.heat { albedo = heat_ramp((bw[0] * hv[t[0] as usize] as f64 + bw[1] * hv[t[1] as usize] as f64 + bw[2] * hv[t[2] as usize] as f64) as f32).map(|c| c as f64); }
         // Face the camera (closed meshes; guards interpolated normals at silhouettes).
         let view = if ortho.is_some() { scale(fwd, -1.) } else { norm(sub(cam.eye, pos)) };
-        if dot(n, view) < 0.0 { n = norm(add(n, scale(view, -1.2 * dot(n, view)))); }
+        if dot(n, view) < 0.0 {
+            n = if m.double_sided { scale(n,-1.) } else { norm(add(n, scale(view, -1.2 * dot(n, view)))) };
+        }
         let hemi = lerp3(GROUND_LIGHT, SKY, 0.5 * n[1] + 0.5);
         let lit = shadow.as_ref().map_or(1.0, |s| s.lit(add(pos, scale(n, bias)), bias));
         let ndl = dot(n, light).max(0.0);
@@ -537,6 +595,16 @@ fn render_projection_impl<const DIAGNOSTIC:bool>(meshes: &[RenderMesh], cam: &Ca
         let spec = 0.04 * { let x = dot(n, hv).max(0.0); let x3 = x * x * x; let x6 = x3 * x3; x6 * x6 } * ndl * lit * 2.2;
         let k = std::f64::consts::FRAC_1_PI;
         let mut out = [0, 1, 2].map(|c| (albedo[c] * (hemi[c] * 1.6 * occ + 2.2 * ndl * lit) * k + spec) as f32);
+        if m.emissive_factor != [0.;3] {
+            let mut emission=m.emissive_factor;
+            if let (Some(uv),Some(tex))=(&m.uvs,&m.textures) {
+                if let Some(map)=&tex.emissive {
+                    let rgb=map.wrapped(at(uv,2,0),at(uv,2,1),tex.emissive_wrap);
+                    for k in 0..3 { emission[k]*=rgb[k]; }
+                }
+            }
+            for k in 0..3 { out[k]+=emission[k]; }
+        }
         if opts.wire && p.bary().iter().cloned().fold(1.0f32, f32::min) < 0.04 { out = out.map(|v| v * 0.35); }
         out
     };
@@ -576,7 +644,7 @@ fn render_projection_impl<const DIAGNOSTIC:bool>(meshes: &[RenderMesh], cam: &Ca
                     (1.0 / sum, [p0 / sum, p1 / sum])
                 };
                 let px = &mut g[(y - y0) * w + x];
-                if (z as f32) < px.depth {
+                if (z as f32) < px.depth && (DIAGNOSTIC || m.covered(ti ^ ((mi as u32)<<20),t,[weights[0],weights[1],1.-weights[0]-weights[1]],x,y)) {
                     *px = GPix { depth: z as f32, mesh: mi as u16, tri: ti, b: weights.map(|v| v as f32) };
                 }
             });
@@ -833,5 +901,55 @@ mod face_color_tests {
         let pixel=img.get(50,50);
         assert!((0..3).all(|k| u8::abs_diff(pixel[k], col[k])<=1),"{pixel:?}");
         assert!(render_face_colors(&[mesh],&cam,&opts,&[vec![]]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod imported_alpha_tests {
+    use super::*;
+
+    #[test]
+    fn stacked_half_transparent_cards_cover_more_samples() {
+        let card=RenderMesh{positions:vec![-1.,-1.,0.,1.,-1.,0.,0.,1.,0.],
+            normals:[0.,0.,1.].repeat(3), colors:[0.05,0.05,0.05].repeat(3),
+            indices:vec![0,1,2], alpha_mode:AlphaMode::Blend, alpha_factor:0.5,
+            ..Default::default()};
+        let cam=Camera{eye:[0.,0.,4.],target:[0.,0.,0.],fov_deg:35.,near:0.01,far:10.};
+        let opts=Options{width:64,height:64,supersample:1,ground:false,shadows:false,..Default::default()};
+        let background=render_orthographic(&[],&cam,&opts,3.);
+        let coverage=|count:usize| {
+            let meshes:Vec<_>=(0..count).map(|i|{
+                let mut m=card.clone();
+                for p in m.positions.chunks_exact_mut(3) { p[2]=-(i as f32)*0.1; }
+                m
+            }).collect();
+            let picture=render_orthographic(&meshes,&cam,&opts,3.);
+            picture.px.iter().zip(&background.px).filter(|(a,b)|a!=b).count()
+        };
+        let (one,two,four)=(coverage(1),coverage(2),coverage(4));
+        assert!(one>0&&one<two&&two<four,"covered samples: {one}, {two}, {four}");
+    }
+
+    #[test]
+    fn hidden_cutouts_do_not_write_camera_or_shadow_depth() {
+        let card=RenderMesh {positions:vec![-1.,-1.,0.,1.,-1.,0.,0.,1.,0.],
+            normals:[0.,0.,1.].repeat(3),indices:vec![0,1,2], alpha_mode:AlphaMode::Mask(0.5),
+            alpha_factor:0.,double_sided:true,..Default::default()};
+        let cam=Camera{eye:[0.,0.,4.],target:[0.,0.,0.],fov_deg:35.,near:0.01,far:10.};
+        let opts=Options{width:64,height:64,supersample:1,ground:false,shadows:false,..Default::default()};
+        let hidden=render(std::slice::from_ref(&card),&cam,&opts);
+        assert!(hidden.px.iter().all(|p|*p==hidden.px[0]));
+        let light=norm([2.5,4.,3.]);
+        let shadow=ShadowMap::build(std::slice::from_ref(&card),light,64);
+        assert!(shadow.depth.iter().all(|z|z.is_infinite()));
+        drop(shadow);
+        let mut visible=card.clone();visible.alpha_factor=1.;
+        let lit=render(std::slice::from_ref(&visible),&cam,&opts);
+        assert_ne!(lit.px,hidden.px);
+        let shadow=ShadowMap::build(std::slice::from_ref(&visible),light,64);
+        assert!(shadow.depth.iter().any(|z|z.is_finite()));
+        drop(shadow);
+        visible.indices.swap(1,2);
+        assert_ne!(render(&[visible],&cam,&opts).px,hidden.px,"transparent double-sided back face");
     }
 }

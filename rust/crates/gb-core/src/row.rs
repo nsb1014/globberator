@@ -115,6 +115,22 @@ fn preflight(recipe: &Recipe, instance_limit: usize, triangle_limit: usize, text
             }
         }
     }
+    // Charge maximum surface placements before copying any encoded prototype.
+    for (name, cover) in recipe.get("cover").as_object().into_iter().flatten() {
+        let path=format!("/cover/{}",crate::diagnostic::pointer(name));
+        let n=cover["count"].as_u64().and_then(|n|usize::try_from(n).ok()).filter(|&n|(1..=instance_limit).contains(&n))
+            .ok_or_else(||anyhow::anyhow!("{path}/count: expected positive count within {instance_limit}"))?;
+        instances=instances.checked_add(n).ok_or_else(||resource_limit(&path,usize::MAX,instance_limit,"expanded instances"))?;
+        if instances>instance_limit { return Err(resource_limit(&path,instances,instance_limit,"expanded instances")); }
+        for shape in json::arr(&cover["params"],"shapes").iter().filter(|s|s["type"]=="mesh") {
+            let t=shape["mesh"]["triangles"].as_str().map_or(0,str::len);
+            let v=shape["mesh"]["vertices"].as_str().map_or(0,str::len);
+            triangles=t.div_ceil(16).checked_mul(n).and_then(|x|x.checked_add(triangles)).ok_or_else(||resource_limit(&path,usize::MAX,triangle_limit,"authored mesh triangles"))?;
+            if triangles>triangle_limit { return Err(resource_limit(&path,triangles,triangle_limit,"authored mesh triangles")); }
+            mesh_text=t.checked_add(v).and_then(|x|x.checked_mul(n)).and_then(|x|x.checked_add(mesh_text)).ok_or_else(||resource_limit(&path,usize::MAX,text_limit,"expanded mesh payload bytes"))?;
+            if mesh_text>text_limit { return Err(resource_limit(&path,mesh_text,text_limit,"expanded mesh payload bytes")); }
+        }
+    }
     Ok((instances, triangles))
 }
 
@@ -233,6 +249,15 @@ fn authored_numbers(base: &Value, edit: &Value, id: &str, path: &str, varying: b
 
 /// The pieces of the row `part`, at `parts/index` of its recipe.
 fn pieces(part: &Value, index: usize) -> Result<Vec<Value>> {
+    pieces_limit(part, index, MAX_PIECES)
+}
+
+/// Numeric row variation applied to cover prototypes after roots are chosen.
+pub fn cover_variants(part: &Value, index: usize) -> Result<Vec<Value>> {
+    pieces_limit(part, index, MAX_EXPANDED_INSTANCES)
+}
+
+fn pieces_limit(part: &Value, index: usize, limit: usize) -> Result<Vec<Value>> {
     let uid = json::s(part, "uid").unwrap_or("");
     let fail = |path: String, message: String, fix: &str| -> anyhow::Error {
         Diagnostic::error("recipe.invalidRow", uid, format!("/parts/{index}/row{path}"), format!("part {uid}: {message}"), fix).into()
@@ -244,8 +269,8 @@ fn pieces(part: &Value, index: usize) -> Result<Vec<Value>> {
     let path = format!("/parts/{index}/row");
     crate::numeric::numbers(&part["row"], uid, &path, &["count", "seed"])?;
     crate::numeric::numbers(&part["row"]["clump"], uid, &format!("{path}/clump"), &["size", "by"])?;
-    let n = count(part).filter(|n| (1..=MAX_PIECES).contains(n))
-        .ok_or_else(|| fail("/count".into(), format!("count must be a whole number from 1 to {MAX_PIECES}"), "Use several rows for more"))?;
+    let n = count(part).filter(|n| (1..=limit).contains(n))
+        .ok_or_else(|| fail("/count".into(), format!("count must be a whole number from 1 to {limit}"), "Use several rows for more"))?;
     if part["part"] != "prims" || part["params"].get("joints").is_some() {
         return Err(fail(String::new(), "only a prims part without joints can be a row".into(), "Build the piece from prims shapes"));
     }

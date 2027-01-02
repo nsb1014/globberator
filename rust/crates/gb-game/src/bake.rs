@@ -8,6 +8,10 @@ use rayon::prelude::*;
 use serde_json::{json, Value};
 
 pub struct DenseRef<'a> { pub positions: &'a [f32], pub normals: &'a [f32], pub colors: &'a [f32], pub indices: &'a [u32],
+    /// Flat index count of the original host before cover geometry.
+    pub host: usize,
+    /// Vertex count of that same host, even if all cover pieces were omitted.
+    pub host_vertices: usize,
     /// Which surface each vertex is on (see `surfaces`).
     pub surface: &'a [u32] }
 
@@ -21,8 +25,9 @@ pub fn surfaces(asset: &gb_rig::Asset) -> Vec<u32> {
         for k in 1..3 { let (a, b) = (top(&mut up, t[0]), top(&mut up, t[k])); up[a.max(b) as usize] = a.min(b); }
     }
     // A kept model may split its vertices at hard edges, and is one surface all the same.
+    let host_end = asset.cover.first().map_or(n, |p| p.vertices.start);
     for (i, &a) in asset.mesh_start.iter().enumerate() {
-        for v in a..asset.mesh_start.get(i + 1).copied().unwrap_or(n) { up[v] = a as u32; }
+        for v in a..asset.mesh_start.get(i + 1).copied().unwrap_or(host_end).min(host_end) { up[v] = a as u32; }
     }
     (0..n as u32).map(|v| top(&mut up, v)).collect()
 }
@@ -55,18 +60,64 @@ pub fn validate_ao_work(vertices: usize, rays: usize) -> anyhow::Result<()> {
     Ok(())
 }
 
+impl DenseRef<'_> {
+    pub fn has_cover(&self) -> bool { self.host_vertices < self.positions.len()/3 }
+    /// Validate the structural partition before slicing or constructing a BVH.
+    pub fn validate(&self) -> anyhow::Result<()> {
+        let n=self.positions.len()/3;
+        anyhow::ensure!(self.positions.len()%3==0 && self.normals.len()==self.positions.len()
+            && self.colors.len()==self.positions.len() && self.surface.len()==n,
+            "bake dense attributes have inconsistent lengths");
+        anyhow::ensure!(self.host_vertices>0 && self.host_vertices<=n && self.host>0
+            && self.host<=self.indices.len() && self.host%3==0 && self.indices.len()%3==0,
+            "bake host partition has invalid counts");
+        anyhow::ensure!(self.indices[..self.host].iter().all(|&v|(v as usize)<self.host_vertices)
+            && self.indices[self.host..].iter().all(|&v|(v as usize)>=self.host_vertices && (v as usize)<n),
+            "bake indices cross the host/cover partition or are out of bounds");
+        Ok(())
+    }
+    fn body_diagonal(&self) -> f64 { diagonal(&self.positions[..3*self.host_vertices]) }
+    // No-cover inputs keep the original bounds, including unreferenced host
+    // vertices. A discarded piece must not change the ray horizon either.
+    fn shown_diagonal(&self) -> f64 {
+        if !self.has_cover() { return diagonal(self.positions) }
+        let (mut lo,mut hi)=gb_rig::asset::bounds_of(&self.positions[..3*self.host_vertices]);
+        for &i in &self.indices[self.host..] {
+            for k in 0..3 {
+                let p=self.positions[3*i as usize+k] as f64;
+                lo[k]=lo[k].min(p);
+                hi[k]=hi[k].max(p);
+            }
+        }
+        len(sub(hi,lo))
+    }
+    fn body_bvh(&self) -> Option<Bvh> {
+        // With no retained cover faces, the existing BVH already contains
+        // only host faces. No additional allocation on the no-cover path.
+        (self.host<self.indices.len()).then(||Bvh::new(&self.positions[..3*self.host_vertices],&self.indices[..self.host]))
+    }
+}
+
 /// Hemisphere AO per dense vertex (1 = open), cosine-weighted Fibonacci rays.
 pub fn vertex_ao(d: &DenseRef, bvh: &Bvh, rays: usize) -> anyhow::Result<Vec<f32>> {
     validate_ao_work(d.positions.len() / 3, rays)?;
-    let dist = diagonal(d.positions) * 0.08;
-    let eps = dist * 1e-3;
+    d.validate()?;
+    let body=d.body_bvh();
+    Ok(vertex_ao_partitioned(d,bvh,body.as_ref(),rays))
+}
+
+fn vertex_ao_partitioned(d:&DenseRef,bvh:&Bvh,body:Option<&Bvh>,rays:usize)->Vec<f32> {
+    let dist=d.shown_diagonal()*0.08;
+    let body_dist=if d.has_cover(){d.body_diagonal()*0.08}else{dist};
     let golden = std::f64::consts::PI * (3.0 - 5f64.sqrt());
     let dirs: Vec<V3> = (0..rays).map(|i| {
         let r = ((i as f64 + 0.5) / rays as f64).sqrt();
         let phi = i as f64 * golden;
         [r * phi.cos(), r * phi.sin(), (1.0 - r * r).sqrt()]
     }).collect();
-    Ok((0..d.positions.len() / 3).into_par_iter().map(|v| {
+    (0..d.positions.len() / 3).into_par_iter().map(|v| {
+        let (bvh,dist)=if v<d.host_vertices {(body.unwrap_or(bvh),body_dist)}else{(bvh,dist)};
+        let eps=dist*1e-3;
         let n = norm([d.normals[3 * v] as f64, d.normals[3 * v + 1] as f64, d.normals[3 * v + 2] as f64]);
         let base = if n[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
         let t1 = norm(cross(base, n));
@@ -81,7 +132,7 @@ pub fn vertex_ao(d: &DenseRef, bvh: &Bvh, rays: usize) -> anyhow::Result<Vec<f32
             open += match bvh.raycast(o, dir, eps, dist) { Some(h) => h.t / dist, None => 1.0 };
         }
         (open / rays as f64) as f32
-    }).collect())
+    }).collect()
 }
 
 fn bary3(p: V3, pos: &[f32], f: [u32; 3]) -> V3 {
@@ -104,11 +155,14 @@ const WIDE: usize = 8;
 pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, roughness: f64, mut coat: Option<&mut crate::material::Coat>) -> anyhow::Result<Maps> {
     crate::lod::validate_texture_size(size)?;
     validate_ao_work(dense.positions.len() / 3, ao_rays)?;
+    dense.validate()?;
     let begin = std::time::Instant::now();
-    let cage = diagonal(dense.positions) * 0.03;
+    let cage=dense.shown_diagonal()*0.03;
+    let body_cage=if dense.has_cover(){dense.body_diagonal()*0.03}else{cage};
     let bvh = Bvh::new(dense.positions, dense.indices);
+    let body=dense.body_bvh();
     let bvh_done = std::time::Instant::now();
-    let ao = vertex_ao(dense, &bvh, ao_rays)?;
+    let ao = vertex_ao_partitioned(dense,&bvh,body.as_ref(),ao_rays);
     let ao_done = std::time::Instant::now();
     let texels = size * size;
     // Rasterize: owner triangle per texel (first triangle wins, as the reference does).
@@ -210,7 +264,9 @@ pub fn bake_maps(dense: &DenseRef, low: &Lod, size: usize, ao_rays: usize, rough
                 let t = norm(sub(t0, scale(n, dot(t0, n))));
                 let bt = scale(cross(n, t), lt[4 * a + 3] as f64);
                 // Only the surface this triangle was made from: another may lie on it.
-                let own = dense.surface[low.source[a] as usize];
+                let source=low.source[a] as usize;
+                let (bvh,cage)=if source<dense.host_vertices {(body.as_ref().unwrap_or(&bvh),body_cage)}else{(&bvh,cage)};
+                let own = dense.surface[source];
                 let keep = |face: usize| dense.surface[bvh.face(face)[0] as usize] == own;
                 let out = bvh.raycast_on(p, n, 0.0, cage, keep);
                 let inn = bvh.raycast_on(p, scale(n, -1.0), 0.0, cage, keep);

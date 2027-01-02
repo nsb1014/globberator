@@ -10,6 +10,8 @@ use gb_rig::{AssembleOptions, Asset};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
 
+pub(crate) const DEFAULT_LOD_TARGETS: [usize;3] = [20000,8000,3000];
+
 #[derive(Clone, Debug)]
 pub struct BuildOptions {
     pub voxel: Option<f64>,
@@ -18,6 +20,9 @@ pub struct BuildOptions {
     pub clips: Option<Vec<String>>,
     pub dense: bool,
     pub triangles: Vec<usize>,
+    /// Explicit CLI/MCP --lods, including if equal to the default numbers.
+    /// Nondefault triangle vectors from direct Rust callers are hard limits too.
+    pub lods_explicit: bool,
     pub texture: usize,
     pub texture_padding: Option<u32>,
     pub ao_rays: usize,
@@ -30,7 +35,7 @@ pub struct BuildOptions {
 }
 impl Default for BuildOptions {
     fn default() -> Self {
-        BuildOptions { voxel: None, smoothing: None, anim: true, clips: None, dense: false, triangles: vec![20000, 8000, 3000], texture: 1024, texture_padding: None, ao_rays: 32, scale: None, sculpt: gb_rig::SculptMode::Bounded, uncached: false }
+        BuildOptions { voxel: None, smoothing: None, anim: true, clips: None, dense: false, triangles: DEFAULT_LOD_TARGETS.to_vec(), lods_explicit: false, texture: 1024, texture_padding: None, ao_rays: 32, scale: None, sculpt: gb_rig::SculptMode::Bounded, uncached: false }
     }
 }
 
@@ -221,7 +226,9 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool)
             joints: asset.skin_index.clone(), weights: asset.skin_weight.clone(), indices: asset.indices.clone(),
             regions: regions_of(&asset, None), targets: targets_of(&asset, None), ..Default::default() };
         (vec![m], gl::Material::Clay { name: "Globberator Clay".into(), roughness: 0.85 },
-         json!([{"name": name, "triangles": asset.indices.len() / 3, "vertices": asset.vertex_count()}]))
+         { let mut row=json!({"name": name, "triangles": asset.indices.len() / 3, "vertices": asset.vertex_count()});
+           if !asset.cover.is_empty() {row["cover"]=lod::cover_stats(&asset.cover,&asset.indices,None);}
+           json!([row]) })
     } else {
         let tl = std::time::Instant::now();
         let (mut lods, atlas) = geometry_lods(&asset, recipe, &clips, opts, &mut lod_cache)?;
@@ -234,7 +241,11 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool)
             }
         }
         let t_lod = tl.elapsed().as_millis() as u64;
-        let summary: Vec<Value> = lods.iter().enumerate().map(|(i, l)| json!({"name": format!("{name}_LOD{i}"), "triangles": l.indices.len() / 3, "vertices": l.positions.len() / 3})).collect();
+        let summary: Vec<Value> = lods.iter().enumerate().map(|(i, l)| {
+            let mut row=json!({"name": format!("{name}_LOD{i}"), "triangles": l.indices.len() / 3, "vertices": l.positions.len() / 3});
+            if !asset.cover.is_empty() {row["cover"]=lod::cover_stats(&asset.cover,&l.indices,Some(&l.source));}
+            row
+        }).collect();
         let material = if review_geometry {
             // Keep the atlas/seams and all three LODs above: they affect the actual
             // exported vertices and indices. Only the appearance is replaced.
@@ -242,8 +253,26 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool)
         } else {
             let tb = std::time::Instant::now();
             let surface = bake::surfaces(&asset);
+            let (host,host_vertices)=asset.cover.first().map_or((asset.indices.len(),asset.vertex_count()),|p|(p.indices.start,p.vertices.start));
+            // Lower LODs share this atlas. Bake only retained cover pieces,
+            // while the host receives its own shading independently.
+            let shown;
+            let indices=if asset.cover.is_empty() {
+                asset.indices.as_slice()
+            } else {
+                let mut here=vec![false;asset.vertex_count()];
+                for &v in &lods[0].source { here[v as usize]=true; }
+                shown={
+                    let mut indices=asset.indices[..host].to_vec();
+                    for p in &asset.cover {
+                        if p.vertices.clone().any(|v|here[v]) {indices.extend_from_slice(&asset.indices[p.indices.clone()]);}
+                    }
+                    indices
+                };
+                shown.as_slice()
+            };
             let mut coat = gb_game::material::Coat::new(&asset, &surface, skinned_bones, s, ground_units)?;
-            let maps = crate::build_cache::maps(&bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], opts.texture, opts.ao_rays, 0.85, coat.as_mut(), opts.uncached, &mut bake_cache)?;
+            let maps = crate::build_cache::maps(&bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices, host, host_vertices, surface: &surface }, &lods[0], opts.texture, opts.ao_rays, 0.85, coat.as_mut(), opts.uncached, &mut bake_cache)?;
             let t_bake = tb.elapsed().as_millis() as u64;
             let tex = |kind: &str| format!("{name}_{kind}");
             let (bc, nm, orm) = (bake::encode_png(maps.size, &maps.color), bake::encode_png(maps.size, &maps.normal), bake::encode_png(maps.size, &maps.orm));
@@ -609,7 +638,12 @@ fn geometry_lods(asset: &Asset, recipe: &Recipe, clips: &[Clip], opts: &BuildOpt
     let mixed = mixes(asset, clips);
     let dense = lod::Dense { positions: &asset.positions, normals: &asset.normals, indices: &asset.indices, skin_index: &asset.skin_index, skin_weight: &asset.skin_weight,
         locked: locked.as_deref(), shapes: asset.shapes.iter().map(|s| s.moves.as_slice()).chain(mixed.iter().map(Vec::as_slice)).collect(), rings: &asset.rings };
-    crate::build_cache::lods(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding, opts.uncached, cache)
+    if asset.cover.is_empty() {
+        crate::build_cache::lods(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding, opts.uncached, cache)
+    } else {
+        let hard_limit=opts.lods_explicit || opts.triangles.as_slice()!=&DEFAULT_LOD_TARGETS[..];
+        crate::build_cache::cover_lods(&dense, &opts.triangles, opts.texture as u32, opts.texture_padding, opts.uncached, cache, &asset.cover, hard_limit)
+    }
 }
 
 /// The exact built source views, for explicit measurements and regression tests.

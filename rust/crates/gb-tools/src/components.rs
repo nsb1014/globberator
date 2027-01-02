@@ -297,6 +297,9 @@ pub fn apply(recipe: &Recipe, preset: &Value, uid: Option<&str>, given: &Value) 
 /// actual build availability, measured geometry and authored observations; no continuous fit or
 /// quality range is inferred from these points.
 pub fn sample(recipe: &Recipe, preset: &Value, uid: Option<&str>, triangles: &[usize]) -> Result<(Value, Vec<Value>)> {
+    sample_with_budget(recipe,preset,uid,triangles,true)
+}
+pub(crate) fn sample_with_budget(recipe:&Recipe,preset:&Value,uid:Option<&str>,triangles:&[usize],lods_explicit:bool)->Result<(Value,Vec<Value>)> {
     let mut out = preset.clone();
     let mut rows = vec![];
     let inputs: Map<String, Value> = preset["inputs"].as_object().cloned().unwrap_or_default();
@@ -312,7 +315,7 @@ pub fn sample(recipe: &Recipe, preset: &Value, uid: Option<&str>, triangles: &[u
                 Err(e) => json!({"input":k,"value":v,"built":false,"error":format!("{e:#}")}),
                 Ok((next, _)) => {
                     let r=Recipe::from_value(next)?;
-                    let opts=crate::pipeline::BuildOptions{anim:false,triangles:triangles.to_vec(),..Default::default()};
+                    let opts=crate::pipeline::BuildOptions{anim:false,triangles:triangles.to_vec(),lods_explicit,..Default::default()};
                     match crate::pipeline::build_asset(&r,&opts) {
                         Err(e)=>json!({"input":k,"value":v,"built":false,"error":format!("{e:#}")}),
                         Ok(res)=>match crate::validate::ensure_valid(&res.report["validation"]) {

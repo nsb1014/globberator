@@ -69,6 +69,8 @@ fn animated_render_returns_one_decodable_sheet_for_recipe_and_export() {
             assert_eq!(files.len(),4*n);
             assert_eq!(strips.len(),n);
             assert_eq!(report["previewOmittedStrips"],json!([]));
+            assert_eq!(report["previewCoverage"]["views"].as_array().unwrap().len(),n);
+            if n==1 { assert_eq!(report["contactSheet"],strips[0]); }
             let mut changed=false;
             for (v,rows) in files.chunks(4).enumerate() {
                 assert_eq!(rows[3],strips[v]);
@@ -88,12 +90,83 @@ fn animated_render_returns_one_decodable_sheet_for_recipe_and_export() {
             assert!(changed,"actual poses must differ in the image, not just their captions: {kind} {views}");
         }
     }
-    // A row that exceeds the composite width cap keeps the first original
-    // per-view strip inline and identifies every omitted strip by path.
+    // Default five-view layout, using default full frame size: eight
+    // 300x200 frames per view, all views in one bounded picture.
+    let (report,reply)=server.call("render",json!({"recipe":"model.json","out":"default","clip":"bend"}));
+    let sheet=check_attachment(root,&report,&reply);
+    assert_eq!((sheet.w,sheet.h),(2400,1028));
+    assert_eq!(report["previewCoverage"]["views"],json!(["side","front","three_quarter","top","head"]));
+    assert_eq!(report["previewCoverage"]["framesPerView"],8);
+    assert_eq!(report["previewOmittedStrips"],json!([]));
+    let files=report["files"].as_array().unwrap();
+    for (v,rows) in files.chunks(9).enumerate() {
+        for f in [0,7] {
+            let frame=image(&fs::read(root.join(rows[f].as_str().unwrap())).unwrap()).downsample(2).downsample(2);
+            assert_eq!((frame.w,frame.h),(300,200));
+            for y in 22..200 { for x in 0..300 {
+                assert_eq!(sheet.px[(28+v*200+y)*sheet.w+f*300+x],frame.px[y*300+x]);
+            }}
+        }
+    }
+
+    // Long clips wrap inside each view, never reorder or omit actual frames.
+    let (report,reply)=server.call("render",json!({"recipe":"model.json","out":"wrapped","clip":"bend",
+        "frames":24,"views":"side,front","size":"240x160"}));
+    let sheet=check_attachment(root,&report,&reply);
+    assert_eq!((sheet.w,sheet.h),(960,508));
+    assert_eq!(report["previewCoverage"]["columns"],8);
+    assert_eq!(report["previewCoverage"]["rowsPerView"],3);
+    assert_eq!(report["previewOmittedStrips"],json!([]));
+    let files=report["files"].as_array().unwrap();
+    assert_eq!(files.len(),50);
+    let mut changed=false;
+    for (v,rows) in files.chunks(25).enumerate() {
+        for f in 0..24 {
+            let frame=image(&fs::read(root.join(rows[f].as_str().unwrap())).unwrap()).downsample(2);
+            for y in 22..80 { for x in 0..120 {
+                let got=sheet.px[(28+(v*3+f/8)*80+y)*sheet.w+(f%8)*120+x];
+                assert_eq!(got,frame.px[y*120+x],"wrapped {v} {f} {x} {y}");
+                if f==23 { changed |= got!=sheet.px[(28+v*3*80+y)*sheet.w+x]; }
+            }}
+        }
+    }
+    assert!(changed,"wrapped endpoints must be actual different poses");
+
+    // A wide custom aspect is fitted within 2400 pixels without dropping
+    // either view. The full strips stay at their original resolution.
     let (report,reply)=server.call("render",json!({"recipe":"model.json","out":"wide","clip":"bend",
         "frames":6,"views":"side,front","size":"2800x80"}));
-    let _=check_attachment(root,&report,&reply);
-    assert_eq!(report["strips"][0],report["contactSheet"]);
+    let sheet=check_attachment(root,&report,&reply);
+    assert_eq!((sheet.w,sheet.h),(1800,116));
+    assert_eq!(report["previewOmittedStrips"],json!([]));
+    assert_eq!(report["previewCoverage"]["views"],json!(["side","front"]));
+    let full=image(&fs::read(root.join(report["strips"][0].as_str().unwrap())).unwrap());
+    assert_eq!((full.w,full.h),(5600,108));
+    let (report,reply)=server.call("render",json!({"recipe":"model.json","out":"wide-one","clip":"bend",
+        "frames":6,"views":"side","size":"2800x80"}));
+    let sheet=check_attachment(root,&report,&reply);
+    assert!(sheet.w<=2400 && sheet.w*sheet.h<=4_000_000);
+    assert_ne!(report["contactSheet"],report["strips"][0]);
+    assert_eq!(report["previewOmittedStrips"],json!([]));
+    assert_eq!(report["previewCoverage"]["framesPerView"],6);
+
+    // 24 square 300-pixel thumbnails per view cannot all fit for two
+    // views inside 4M pixels. Every frame from the included view is present,
+    // and the other full strip's location is explicit.
+    let (report,reply)=server.call("render",json!({"recipe":"model.json","out":"omitted","clip":"bend",
+        "frames":24,"views":"side,front","size":"600x600"}));
+    let sheet=check_attachment(root,&report,&reply);
+    assert_eq!((sheet.w,sheet.h),(2400,928));
+    assert_eq!(report["previewCoverage"]["views"],json!(["side"]));
+    assert_eq!(report["previewCoverage"]["framesPerView"],24);
     assert_eq!(report["previewOmittedStrips"],json!([report["strips"][1].clone()]));
     assert!(root.join(report["strips"][1].as_str().unwrap()).is_file());
+    let rows=report["files"].as_array().unwrap();
+    assert_eq!(rows.len(),50);
+    for f in [0,23] {
+        let frame=image(&fs::read(root.join(rows[f].as_str().unwrap())).unwrap()).downsample(2);
+        for y in 22..300 {for x in 0..300 {
+            assert_eq!(sheet.px[(28+(f/8)*300+y)*sheet.w+(f%8)*300+x],frame.px[y*300+x]);
+        }}
+    }
 }

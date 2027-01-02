@@ -47,9 +47,10 @@ fn picture_paths<'a>(name: &str, v: &'a Value) -> Vec<&'a str> {
     let sheet = v["contactSheet"].as_str().or(v["files"]["sheet"].as_str().filter(|_| v["sheet"].is_null()));
     let compared = ["comparisonSheet", "standard"].map(|k| v["files"][k].as_str());
     let rig_sheets = ["sheet", "claySheet", "weightSheet", "articulationSheet"].map(|key| v[key].as_str());
-    // A render clip already has one composite picture; its per-view strips
-    // remain files, not duplicate inline pictures. Keep other diagnostic caps.
-    let strip_limit = if name == "render" && sheet.is_some() { 0 } else { 4 };
+    // Animated render has a bounded inline picture plan. Its full strips
+    // remain files, including those explicitly omitted when no view fits.
+    // Do not silently replace a bounded plan with oversized strip payloads.
+    let strip_limit = if name == "render" && (sheet.is_some() || v.get("previewCoverage").is_some()) { 0 } else { 4 };
     [sheet].into_iter().chain(compared).chain(rig_sheets).flatten()
         .chain(v["strips"].as_array().into_iter().flatten().take(strip_limit).filter_map(Value::as_str))
         .chain(v["ops"].as_array().into_iter().flatten().take(4).filter_map(|op| op["sheet"].as_str()))
@@ -339,6 +340,9 @@ mod tests {
             "previewOmittedStrips":["e.png"]});
         assert_eq!(picture_paths("render",&result),vec!["sheet.png"]);
         assert_eq!(picture_paths("rom",&result),vec!["sheet.png","a.png","b.png","c.png","d.png"]);
+        let no_sheet=json!({"contactSheet":null,"strips":["large.png"],"previewOmittedStrips":["large.png"],
+            "previewCoverage":{"views":[],"framesPerView":24}});
+        assert!(picture_paths("render",&no_sheet).is_empty());
     }
 
     #[test]

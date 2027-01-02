@@ -423,20 +423,85 @@ pub(crate) fn strip_time(duration: f64, i: usize, n: usize, ends: bool) -> f64 {
     else { duration * i as f64 / (if ends { n - 1 } else { n }) as f64 }
 }
 
-/// A composite clip sheet is bounded well below the full picture limit:
-/// 4M RGB pixels require about 16MB before PNG compression and base64.
-/// Keep the existing half-resolution tiles rather than shrinking every
-/// view to fit. Full per-view strips are always saved.
+/// Inline clip pictures stay below the response byte and edge budgets.
 const MAX_CLIP_PREVIEW_PIXELS: usize = 4_000_000;
-fn clip_preview_rows(a: &RenderArgs) -> usize {
-    let mut rows = 0;
-    for n in 1..=a.views.len() {
-        let Some(count) = n.checked_mul(a.frames) else { break };
-        let Ok((w,h)) = gb_render::picture_size::sheet(a.width/2,a.height/2,count,a.frames,true) else { break };
-        if w > 8192 || h > 8192 || w.checked_mul(h).is_none_or(|px| px > MAX_CLIP_PREVIEW_PIXELS) { break; }
-        rows = n;
+const MAX_CLIP_PREVIEW_WIDTH: usize = 2400;
+const MAX_CLIP_PREVIEW_EDGE: usize = 8192;
+
+#[derive(Debug,Clone,Copy)]
+struct ClipPreview {
+    width:usize, height:usize, columns:usize, rows_per_view:usize, views:usize,
+    /// A single view's existing strip needs no duplicate composite.
+    original_strip:bool,
+}
+
+impl ClipPreview {
+    fn cell_height(&self)->usize { self.height.max(44) }
+    fn fits(&self,views:usize)->bool {
+        let Some(count)=self.rows_per_view.checked_mul(self.columns).and_then(|n|n.checked_mul(views)) else {return false};
+        let Ok((w,h))=gb_render::picture_size::sheet(self.width,self.cell_height(),count,self.columns,true) else {return false};
+        w<=MAX_CLIP_PREVIEW_WIDTH && h<=MAX_CLIP_PREVIEW_EDGE && w.checked_mul(h).is_some_and(|p|p<=MAX_CLIP_PREVIEW_PIXELS)
     }
-    rows
+}
+
+/// Preview frames preserve aspect, use at most 300 pixels on their longest
+/// side for several views, and never enlarge the original half-res strip.
+/// Wrapped rows stay grouped by view. Only complete views are omitted when
+/// the bounded picture cannot contain every requested view at this size.
+fn clip_preview(a:&RenderArgs)->ClipPreview {
+    let w=a.width/2; let h=a.height/2;
+    let one=a.views.len()==1;
+    let columns=a.frames.min(if one{4}else{8});
+    let mut plan=ClipPreview{width:w,height:h,columns,rows_per_view:a.frames.div_ceil(columns),views:0,original_strip:false};
+    if one && h>=44 && plan.fits(1) {plan.views=1;plan.original_strip=true;return plan;}
+    let longest=w.max(h);
+    let max_side=if one {longest} else {longest.min(300)};
+    let base=plan;
+    let with_side=|side:usize|ClipPreview{
+        width:((w as u128*side as u128/longest as u128) as usize).max(1),
+        height:((h as u128*side as u128/longest as u128) as usize).max(1),..base
+    };
+    plan=with_side(max_side);
+    // A custom-size single strip or a very long clip may not fit even one
+    // view; reduce the tile dimensions without dropping any sampled frame.
+    if !plan.fits(1) {
+        let mut lo=1;let mut hi=max_side;
+        while lo<hi {let mid=lo+(hi-lo+1)/2;if with_side(mid).fits(1){lo=mid;}else{hi=mid-1;}}
+        plan=with_side(lo);
+    }
+    let mut views=0;
+    for n in 1..=a.views.len(){if !plan.fits(n){break;}views=n;}
+    plan.views=views;
+    plan
+}
+
+/// Box-filter the already rendered half-size frame; exact integer factors
+/// use the original renderer's downsampler. No new geometry or pose sample.
+fn preview_tile(img:Image,plan:ClipPreview)->Image {
+    let (w,h)=(plan.width,plan.height);
+    let mut tile=if (img.w,img.h)==(w,h) {img}
+        else if img.w%w==0 && img.h%h==0 && img.w/w==img.h/h {img.downsample(img.w/w)}
+        else {
+            let mut out=Image::new(w,h,[0;3]);
+            for y in 0..h {for x in 0..w {
+                let (x0,x1)=(x*img.w/w,(x+1)*img.w/w);
+                let (y0,y1)=(y*img.h/h,(y+1)*img.h/h);
+                let mut sum=[0f32;3];
+                for yy in y0..y1 {for xx in x0..x1 {
+                    let p=img.get(xx,yy);
+                    for k in 0..3 {sum[k]+=gb_render::image::srgb_to_lin(p[k]);}
+                }}
+                out.set(x,y,sum.map(|v|gb_render::image::lin_to_srgb(v/((x1-x0)*(y1-y0)) as f32)));
+            }}
+            out
+        };
+    // Very short custom-aspect frames must not disappear below their label.
+    if plan.cell_height()>h {
+        let mut cell=Image::new(w,plan.cell_height(),[245,244,240]);
+        cell.blit(&tile,0,plan.cell_height()-h);
+        tile=cell;
+    }
+    tile
 }
 
 /// Render views (rest, or `frames` evenly spaced frames of a clip) to `out`; also a contact sheet.
@@ -447,10 +512,11 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
     let mut tiles = vec![];
     let mut strips = vec![];
     let mut preview_tiles = vec![];
-    let preview_rows = if a.clip.is_some() { clip_preview_rows(a) } else { 0 };
+    let preview = a.clip.as_ref().map(|_|clip_preview(a));
+    let composite = preview.is_some_and(|p|p.views>0 && !p.original_strip);
     let mut stems = vec![];
     // Reserve the contact sheet first in case a view has the same name.
-    if a.clip.is_none() || preview_rows > 0 { stems.push(format!("{prefix}contact_sheet")); }
+    if a.clip.is_none() || composite { stems.push(format!("{prefix}contact_sheet")); }
     for view in &a.views {
         if let Some(c) = &a.clip {
             stems.extend((0..a.frames).map(|i| format!("{prefix}{view}_{c}_{i:02}")));
@@ -460,7 +526,7 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
         }
     }
     let mut leaves = crate::portable_name::names(&stems, ".png", 255).into_iter();
-    let sheet_leaf = if a.clip.is_none() || preview_rows > 0 { leaves.next() } else { None };
+    let sheet_leaf = if a.clip.is_none() || composite { leaves.next() } else { None };
     // Once per ordinary clip, independent of view count. Explicit part/joint
     // close-ups retain their existing focus; scene strips keep their own path.
     let moving = if let Some(c) = a.clip.as_deref().filter(|c| !src.has_scene(Some(c))
@@ -517,8 +583,15 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
                 let view_index = strips.len();
                 strips.push(f.display().to_string());
                 files.push(f.display().to_string());
-                if view_index < preview_rows {
-                    preview_tiles.extend(strip.into_iter().enumerate().map(|(i,(_,img))| (format!("{view} {:.2}s", strip_time(d,i,a.frames,ends)), img)));
+                if let Some(p)=preview.filter(|p|!p.original_strip && view_index<p.views) {
+                    preview_tiles.extend(strip.into_iter().enumerate().map(|(i,(_,img))|
+                        (format!("{view} {:.2}s", strip_time(d,i,a.frames,ends)),preview_tile(img,p))));
+                    // Start each view on a new row, even when its final row is
+                    // short. Empty cells carry no time label or artificial pose.
+                    let padding=p.rows_per_view*p.columns-a.frames;
+                    if view_index+1<p.views {
+                        preview_tiles.extend((0..padding).map(|_|(String::new(),Image::new(p.width,p.cell_height(),[245,244,240]))));
+                    }
                 }
             }
         }
@@ -532,18 +605,18 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
     }
     if !preview_tiles.is_empty() {
         let title = if a.preview_colors { "Coarse color (no fine tiles or relief)" } else { a.clip.as_deref().unwrap() };
-        let sheet = contact_sheet(&preview_tiles, a.frames, Some(title))?;
+        let sheet = contact_sheet(&preview_tiles, preview.unwrap().columns, Some(title))?;
         let f = out.join(sheet_leaf.as_ref().unwrap());
         sheet.save(&f)?;
         sheet_file = json!(f.display().to_string());
-    } else if let Some(first) = strips.first() {
-        // A very wide one-row request exceeds the readable composite size.
-        // The original first view strip remains available as the preview.
-        sheet_file = json!(first);
+    } else if preview.is_some_and(|p|p.original_strip) {
+        sheet_file = json!(strips[0]);
     }
     let mut result = json!({"files": files, "contactSheet": sheet_file});
-    if a.clip.is_some() {
-        result["previewOmittedStrips"] = json!(&strips[preview_rows.max(1).min(strips.len())..]);
+    if let Some(p)=preview {
+        result["previewOmittedStrips"] = json!(&strips[p.views..]);
+        result["previewCoverage"]=json!({"views":&a.views[..p.views],"framesPerView":a.frames,
+            "columns":p.columns,"rowsPerView":p.rows_per_view,"frameSize":[p.width,p.height]});
         result["strips"] = json!(strips);
     }
     if a.preview_colors { result["previewColor"] = json!(PREVIEW_COLOR_CAPTION); }
@@ -875,15 +948,36 @@ mod tests {
     }
 
     #[test]
-    fn clip_preview_rows_preserve_tile_size_and_bound_composite() {
+    fn clip_preview_wraps_full_views_and_bounds_custom_sizes() {
         let mut a=RenderArgs {clip:Some("walk".into()),..Default::default()};
-        assert_eq!(clip_preview_rows(&a),2);
-        a.width=240; a.height=160;
-        assert_eq!(clip_preview_rows(&a),5);
+        let p=clip_preview(&a);
+        assert_eq!((p.width,p.height,p.columns,p.rows_per_view,p.views),(300,200,8,1,5));
+        assert!(p.fits(5)&&!p.original_strip);
+        a.frames=24;
+        let p=clip_preview(&a);
+        assert_eq!((p.width,p.height,p.columns,p.rows_per_view,p.views),(300,200,8,3,2));
+        assert!(p.fits(2)&&!p.fits(3));
+        a.frames=9;
+        let p=clip_preview(&a);
+        assert_eq!((p.columns,p.rows_per_view,p.views),(8,2,4));
+        a.frames=8;
         a.views.truncate(1);
-        assert_eq!(clip_preview_rows(&a),1);
-        a.width=8000; a.height=6000;
-        assert_eq!(clip_preview_rows(&a),0);
+        let p=clip_preview(&a);
+        assert!(p.original_strip);
+        assert_eq!((p.width,p.height,p.columns,p.rows_per_view),(600,400,4,2));
+        a.frames=24;
+        let p=clip_preview(&a);
+        assert!(!p.original_strip&&p.views==1&&p.fits(1));
+        assert_eq!(p.rows_per_view,6);
+        a.frames=1;a.width=8000;a.height=6000;
+        let p=clip_preview(&a);
+        assert!(!p.original_strip&&p.views==1&&p.fits(1));
+        assert!(p.width<=2400);
+        a.frames=6;a.width=2800;a.height=80;a.views=vec!["side".into(),"front".into()];
+        let p=clip_preview(&a);
+        assert_eq!((p.views,p.width,p.height),(2,300,8));
+        assert_eq!(p.cell_height(),44);
+        assert!(p.fits(2));
     }
 
     #[test]
@@ -935,9 +1029,8 @@ mod tests {
         assert_eq!(gb_core::file_access::read(files[3].as_str().unwrap()).unwrap(),want.png());
         assert_eq!(report["strips"][0], files[3]);
         assert_eq!(report["previewOmittedStrips"],json!([]));
-        let preview=tiles.into_iter().enumerate().map(|(i,(_,img))|(format!("side {:.2}s",times[i]),img)).collect::<Vec<_>>();
-        let want=contact_sheet(&preview,3,Some("swing")).unwrap();
-        assert_eq!(gb_core::file_access::read(report["contactSheet"].as_str().unwrap()).unwrap(),want.png());
+        assert_eq!(report["contactSheet"],report["strips"][0]);
+        assert_eq!(report["previewCoverage"]["views"],json!(["side"]));
         gb_core::file_access::remove_dir_all(out).unwrap();
     }
 

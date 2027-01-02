@@ -435,7 +435,7 @@ mod tests {
             "base":{"color":[0.18,0.36,0.74]},
             "guard":{"on":"body","color":[0.9,0.2,0.1],"strength":0.8,
                 "mask":{"sphere":[0,0,0]},"radius":1.0,"falloff":0.04,
-                "protect":[{"mask":{"sphere":[0,0,0]},"radius":0.35,"falloff":0.04}]},
+                "protect":[{"mask":{"sphere":[0,0,0]},"radius":0.35,"band":0.04}]},
             "mark":{"on":"body","color":[0.15,0.85,0.2],"strength":0.7,
                 "patches":{"size":0.15,"share":0.4,"edge":0.1,"seed":11}}
         }));

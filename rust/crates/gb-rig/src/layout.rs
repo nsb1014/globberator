@@ -1071,7 +1071,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     let ((sculpt, sculpt_entries), shapes, (loose, loose_bones), (material, detail, cover), cages, (pads, soft)) = {
         let none = |_: &str, _: &str| -> Option<Vec<Prim>> { None };
         let ctx = crate::anchor::Ctx { bones: &bones, skeleton: &skeleton, spine: spine.as_deref(), trunk: &trunk, sockets: &sockets, surface: &none };
-        let scene = crate::sculpt::Scene { ctx: &ctx, primitives: &primitives, prim_region: &prim_region, regions: &regions, membranes: &membranes,
+        let scene = crate::sculpt::Scene { ctx: &ctx, anatomy: &anatomy, primitives: &primitives, prim_region: &prim_region, regions: &regions, membranes: &membranes,
             voxel: json::f(recipe.get("clay"), "voxel", 0.008) };
         (crate::sculpt::resolve(&recipe.0, &scene)?, crate::sculpt::shapes(&recipe.0, &scene)?, crate::loose::areas(&recipe.0, &scene, &bones)?, (crate::material::covers(&recipe.0, &scene)?, crate::detail::resolve(&recipe.0, &scene)?, crate::cover::resolve(&recipe.0, &scene)?), crate::cage::resolve(&recipe.0, &scene)?, (crate::pads::resolve(&recipe.0, &scene)?, crate::soft::resolve(&recipe.0, &scene)?))
     };

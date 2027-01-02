@@ -462,6 +462,7 @@ impl Frame {
 /// What resolving needs beyond the anchor context.
 pub struct Scene<'a> {
     pub ctx: &'a Ctx<'a>,
+    pub anatomy: &'a crate::graph::ResolvedAnatomy,
     pub primitives: &'a [Prim],
     pub prim_region: &'a [u32],
     pub regions: &'a [String],
@@ -470,20 +471,25 @@ pub struct Scene<'a> {
 }
 
 /// A paired feature needs its own side context, not a frame fixed to one side.
-pub(crate) fn paired_frame(v: Option<&Value>, path: &str, id: &str, suffix: &str) -> Result<()> {
-    if suffix.is_empty() { return Ok(()); }
-    let Some(v) = v else { return Ok(()); };
-    for key in ["side", "joint", "socket"] {
-        let Some(name) = json::s(v, key) else { continue; };
-        let fixed = if key == "side" { matches!(name, "L" | "R" | "center") }
-            else { name.ends_with("_L") || name.ends_with("_R") };
-        if fixed {
-            return Err(err("rig.fixedPairedFrame", id, format!("{path}/{key}"),
-                "paired frames resolve their side from each instance".into(), v.get(key).cloned(),
-                serde_json::json!({"description":if key == "side" {"omit side for a paired frame"} else {"unsuffixed joint or socket name"}})));
+pub(crate) fn paired_frame(scene: &Scene, v: Option<&Value>, path: &str, id: &str, suffix: &str) -> Result<(Frame, Option<Anchor>)> {
+    use gb_core::identity::Side;
+    let refuse = |key: &str, allowed: &str| err("rig.fixedPairedFrame", id, format!("{path}/{key}"),
+        "paired frames resolve their side from each instance".into(), v.and_then(|v| v.get(key)).cloned(),
+        serde_json::json!({"description":allowed}));
+    if !suffix.is_empty() && v.and_then(|v| json::s(v, "side")).is_some_and(|s| matches!(s, "L" | "R" | "center")) {
+        return Err(refuse("side", "omit side for a paired frame"));
+    }
+    let resolved = frame(scene, v, path, id, suffix)?;
+    if let Some(a) = resolved.1.as_ref().filter(|a| !suffix.is_empty() && matches!(a.kind, "joint" | "socket")) {
+        // The actual joint/owner identity, not its spelling, determines whether
+        // an instance is sided. A centered name can legitimately end in _L.
+        let side = scene.ctx.skeleton.joints.iter().find(|j| j.name == a.bone).map(|j| j.side)
+            .or_else(|| scene.anatomy.instances.iter().find(|i| i.features.iter().any(|f| f.bone == a.bone)).map(|i| i.id.side));
+        if side.is_some_and(|side| side != Side::Center && side.suffix() != suffix) {
+            return Err(refuse(a.kind, "joint or socket name resolving on each paired side or a centered name"));
         }
     }
-    Ok(())
+    Ok(resolved)
 }
 
 pub(crate) fn frame(scene: &Scene, v: Option<&Value>, path: &str, id: &str, suffix: &str) -> Result<(Frame, Option<Anchor>)> {
@@ -963,8 +969,7 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
             return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), "an op needs a mask".into(), None, serde_json::json!({"type":"object"})));
         }
         for suffix in if pair { vec!["_L", "_R"] } else { vec![""] } {
-            paired_frame(v.get("frame"), &format!("{path}/frame"), id, suffix)?;
-            let (f, a) = frame(scene, v.get("frame"), &format!("{path}/frame"), id, suffix)?;
+            let (f, a) = paired_frame(scene, v.get("frame"), &format!("{path}/frame"), id, suffix)?;
             // An envelope's group: each name's region on this side, or both
             // sides' for a one-sided op; its mask is the group's clay.
             let mut group = vec![];
@@ -1077,7 +1082,8 @@ mod field_fact_tests {
         let surface=|_: &str,_: &str| None;
         let ctx=Ctx{bones:&bones,skeleton:&sk,spine:None,trunk:&trunk,sockets:&[],surface:&surface};
         let regions=vec!["body".to_string(),"limb".to_string()];
-        let scene=Scene{ctx:&ctx,primitives:&[],prim_region:&[],regions:&regions,membranes:&[],voxel:0.01};
+        let anatomy=crate::graph::ResolvedAnatomy::new(&bones);
+        let scene=Scene{ctx:&ctx,anatomy:&anatomy,primitives:&[],prim_region:&[],regions:&regions,membranes:&[],voxel:0.01};
         let sphere=json!({"sphere":[0,0,0],"radius":0.1});
         let nested=json!({"intersect":[sphere.clone(),{"invert":{"sphere":[0.3,0,0],"radius":0.1}}]});
         let r=json!({"sculpt":{"protect":[{"mask":nested.clone(),"band":0.01}],

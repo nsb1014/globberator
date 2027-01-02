@@ -11,7 +11,7 @@
 //! `gb_motion::pads` turns them on where a finished clip presses the pad into
 //! the ground.
 use crate::asset::{turned, Asset, Shape};
-use crate::sculpt::{err, frame, mask, number, protect, unknown, Scene};
+use crate::sculpt::{err, paired_frame, mask, number, protect, unknown, Scene};
 use anyhow::Result;
 use gb_clay::sculpt::{weight, Mask};
 use gb_core::{json, math::*};
@@ -83,8 +83,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Pad>> {
         let firm = protect(scene, v, &root, name)?;
         let whole = json!({"region": "body"});
         for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
-            crate::sculpt::paired_frame(v.get("frame"), &format!("{root}/frame"), name, suffix)?;
-            let (f, _) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
+            let (f, _) = paired_frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
             let mask = mask(scene, v.get("mask").unwrap_or(&whole), &f, radius, falloff + 2.0 * scene.voxel, &format!("{root}/mask"), name, suffix)?;
             let down = if suffix == "_R" { [-down[0], down[1], down[2]] } else { down };
             out.push(Pad { name: format!("{name}{suffix}"), id: name.clone(), mask, falloff, firm: firm.clone(), depth, down, count: count as usize, bulge: n("bulge", 1.0, 0.0, 2.0)? });

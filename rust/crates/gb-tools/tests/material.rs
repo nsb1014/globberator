@@ -515,3 +515,30 @@ fn paired_material_uses_both_frames_and_refuses_fixed_side() {
     assert_eq!(d.path,"/material/paired/frame/joint");
     assert_eq!(d.received,Some(json!("horn_L")));
 }
+
+#[test]
+fn paired_material_distinguishes_center_names_from_sided_instances() {
+    let paint = |frame:Value| json!({"coat":{"pair":true,"color":[1,0,0],"frame":frame,
+        "mask":{"sphere":[0,0,0],"radius":2.0}}});
+    let red = |p:&[u8;4]| p[0]>240 && p[1]<20 && p[2]<20;
+    // A generated centered joint really is named with an _L suffix.
+    let mut r=recipe(paint(json!({"joint":"center_L"})));
+    r["parts"][0]["uid"]=json!("center_L");
+    r["parts"][0]["mirror"]=json!(false);
+    r["parts"][0]["mount"]["theta"]=json!(90);
+    assert!(share(&pixels(&build(&r).unwrap(),"basecolor"),red)>0.02);
+    // A centered authored socket may likewise have a literal side-like name.
+    r["skeleton"]=json!({"joints":[{"id":"anchor_R","parent":"root","at":[0,0.5,0],"socket":"centerSocket_L"}]});
+    r["material"]=paint(json!({"socket":"centerSocket_L"}));
+    assert!(share(&pixels(&build(&r).unwrap(),"basecolor"),red)>0.02);
+    // A real mirrored socket, referenced by only its left instance, is still refused.
+    r["skeleton"]=json!({"joints":[{"id":"anchor","parent":"root","at":[0.1,0.5,0],"mirror":true,"socket":"pairedSocket"}]});
+    r["material"]=paint(json!({"socket":"pairedSocket_L"}));
+    let err=build(&r).err().unwrap();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!(d.code,"rig.fixedPairedFrame");
+    assert_eq!(d.path,"/material/coat/frame/socket");
+    assert_eq!(d.received,Some(json!("pairedSocket_L")));
+    r["material"]["coat"]["pair"]=json!(false);
+    assert!(share(&pixels(&build(&r).unwrap(),"basecolor"),red)>0.02);
+}

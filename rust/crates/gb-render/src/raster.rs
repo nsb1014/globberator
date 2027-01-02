@@ -219,7 +219,15 @@ fn shade_pbr(albedo:V3,n:V3,view:V3,h:V3,hemi:V3,ndl:f64,lit:f64,occ:f64,roughne
     let vis=|x:f64| 1.0/(x*(1.0-k)+k);
     let spec=distribution*vis(nv)*vis(ndl)*0.25;
     let f=(1.0-vh).powi(5);
-    let grazing=(1.0-nv).powi(5);
+    // Brian Karis, "Physically Based Shading on Mobile" (Epic, 2014),
+    // environment BRDF analytic fit adapted from Dimitar Lazarov:
+    // https://www.unrealengine.com/blog/physically-based-shading-on-mobile
+    // Fit the roughness/view-dependent integrated specular response instead
+    // of applying pointwise Fresnel to the entire reflected hemisphere.
+    let r0=1.0-r;
+    let a004=(r0*r0).min((-9.28*nv).exp2())*r0+0.0425-0.0275*r;
+    let env_a=1.04-0.572*r-1.04*a004;
+    let env_b=-0.04+0.022*r+1.04*a004;
     let reflection=sub(scale(n,2.0*nv),view);
     let reflected=lerp3(GROUND_LIGHT, SKY,0.5*reflection[1]+0.5);
     let env=lerp3(reflected,hemi,r);
@@ -229,7 +237,7 @@ fn shade_pbr(albedo:V3,n:V3,view:V3,h:V3,hemi:V3,ndl:f64,lit:f64,occ:f64,roughne
         let diffuse=albedo[c]*(1.0-metallic);
         let direct=(diffuse*(1.0-fresnel)*std::f64::consts::FRAC_1_PI+fresnel*spec)*ndl*lit*2.2;
         let ambient=diffuse*(1.0-f0)*hemi[c]*1.6*occ*std::f64::consts::FRAC_1_PI;
-        let reflect=f0+(1.0-f0)*grazing*(1.0-r);
+        let reflect=(f0*env_a+env_b).max(0.0);
         direct+ambient+reflect*env[c]*0.45*occ
     })
 }
@@ -1084,6 +1092,23 @@ mod imported_alpha_tests {
         assert!(highlights.len()>100);
         assert!(highlights.iter().all(|p|*p!=[255;3]));
         assert!(highlights.iter().copied().collect::<std::collections::BTreeSet<_>>().len()>4);
+    }
+
+    #[test]
+    fn fully_rough_environment_response_matches_analytic_fit() {
+        let n=[0.,0.,1.];
+        // No direct illumination, unit environment, face-on. Karis's
+        // published fully rough limit gives F0 * 0.4524 - 0.0024.
+        // This distinguishes the integrated lobe from pointwise Fresnel
+        // for both a black dielectric and a colored conductor.
+        for (albedo,metallic) in [([0.;3],0.),([0.2,0.5,0.8],1.)] {
+            let actual=shade_pbr(albedo,n,n,n,[1.;3],0.,1.,1.,1.,metallic);
+            for c in 0..3 {
+                let f0=0.04*(1.0-metallic)+albedo[c]*metallic;
+                let expected=(f0*0.4524-0.0024)*0.45;
+                assert!((actual[c]-expected).abs()<1e-10);
+            }
+        }
     }
 
 }

@@ -1,0 +1,285 @@
+name: Publish CLI v0.4.0
+
+on:
+  push:
+    branches: [release/cli-v0.4.0]
+    paths: [.github/workflows/cli-release.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-release-v0.4.0
+  cancel-in-progress: false
+
+env:
+  RELEASE_SHA: 1f59a149843dfce35df7cefb67fb549876085b87
+  RELEASE_TAG: v0.4.0
+  RUSTUP_TOOLCHAIN: "1.100.1"
+  CARGO_PROFILE_RELEASE_DEBUG: "0"
+  CARGO_INCREMENTAL: "0"
+  REVIEWED_TREE: 94df5ccc8db1ff6c585ac4d35e96efdab40618dd
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 1f59a149843dfce35df7cefb67fb549876085b87
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.24.0'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13.18'
+      - name: Build and package reviewed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git rev-parse HEAD^{tree})" = "$REVIEWED_TREE"
+          # Audit the exact reviewed lock before npm, compilation, or package code.
+          bash .github/scripts/audit-lock.sh "$GITHUB_WORKSPACE/rust/Cargo.lock"
+          rustup toolchain install 1.100.1 --profile minimal --no-self-update
+          test "$(rustc --version | awk '{print $2}')" = 1.100.1
+          sudo apt-get update
+          sudo apt-get install -y musl-tools mingw-w64
+          npm ci --no-audit --no-fund --prefix rust/tools
+          npm run viewer --prefix rust/tools
+          rustup target add --toolchain 1.100.1 x86_64-unknown-linux-musl x86_64-pc-windows-gnu
+          mkdir "$RUNNER_TEMP/release-files"
+          cd rust
+          cargo build --locked --release --target x86_64-unknown-linux-musl
+          strip "${CARGO_TARGET_DIR:-target}/x86_64-unknown-linux-musl/release/globberator"
+          linux_archive=$(python3 tools/package_cli.py x86_64-unknown-linux-musl)
+          test "$(basename "$linux_archive")" = globberator-v0.4.0-linux-x64.tar.gz
+          bash tools/package_smoke.sh "$linux_archive" "$(mktemp -d)/clean smoke"
+          # Check the actual packaged binary version, not only the Cargo metadata.
+          version_dir=$(mktemp -d)
+          tar xf "$linux_archive" -C "$version_dir"
+          test "$("$version_dir/globberator-v0.4.0-linux-x64/globberator" --version)" = "globberator 0.4.0"
+          packaged="$version_dir/globberator-v0.4.0-linux-x64/globberator"
+          c_notice="$version_dir/globberator-v0.4.0-linux-x64/licenses/libmimalloc-sys-0.1.49/LICENSE-mimalloc-C"
+          printf '%s  %s\n' '82ade5d7d9b029044b5fbbc326207fc47c2d44ee4dd71e8a559c36d728217de9' "$c_notice" | sha256sum -c -
+          test -f "$version_dir/globberator-v0.4.0-linux-x64/licenses/libmimalloc-sys-0.1.49/LICENSE.txt"
+          # Packaged FBX conversion must work outside the checkout, with no external tools.
+          smoke_dir="$(mktemp -d)"
+          fixtures="$GITHUB_WORKSPACE/rust/crates/gb-tools/tests/fixtures/bodies"
+          (
+            cd "$smoke_dir"
+            env -i PATH=/usr/bin:/bin HOME="$smoke_dir" "$packaged" build "$fixtures/walker.json" --out game --lods 6000,3000 --texture 128
+            env -i PATH=/usr/bin:/bin HOME="$smoke_dir" "$packaged" glb convert game/walker.glb --out walker.fbx
+            env -i PATH=/usr/bin:/bin HOME="$smoke_dir" "$packaged" glb convert walker.fbx --out roundtrip.glb
+            env -i PATH=/usr/bin:/bin HOME="$smoke_dir" "$packaged" validate --glb roundtrip.glb --clips idle,walk,trot,run
+          )
+          # Same machine, same fixtures and five new output directories for every binary.
+          # Timings are informative only and are not acceptance thresholds.
+          cargo build --locked --release -p gb-cli --target x86_64-unknown-linux-gnu
+          regular="$(realpath "${CARGO_TARGET_DIR:-target}/x86_64-unknown-linux-gnu/release/globberator")"
+          python3 - "$packaged" "$regular" "$fixtures" <<'PYBENCH' | tee -a "$GITHUB_STEP_SUMMARY"
+          import os, pathlib, statistics, subprocess, sys, tempfile, time
+          packaged, regular, fixtures = map(pathlib.Path, sys.argv[1:])
+          with tempfile.TemporaryDirectory() as work:
+              work = pathlib.Path(work)
+              for name in ("flyer", "swimmer", "walker"):
+                  samples = {"packaged": [], "regular": []}
+                  for i in range(5):
+                      for label, exe in [("packaged", packaged), ("regular", regular)]:
+                          out = work / f"{name}-{label}-{i}"
+                          t = time.perf_counter()
+                          subprocess.run([str(exe), "try", str(fixtures / (name+".json")), "--voxel", "0.006", "--out", str(out)], cwd=work, env={"PATH":"/usr/bin:/bin","HOME":str(work)}, stdout=subprocess.DEVNULL, check=True)
+                          samples[label].append(time.perf_counter()-t)
+                  print(name, {k: round(statistics.median(v), 3) for k,v in samples.items()})
+          PYBENCH
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=x86_64-w64-mingw32-gcc \
+            cargo build --locked --release --target x86_64-pc-windows-gnu
+          windows_archive=$(python3 tools/package_cli.py x86_64-pc-windows-gnu)
+          test "$(basename "$windows_archive")" = globberator-v0.4.0-windows-x64.zip
+          cp "$linux_archive" "$windows_archive" viewer.html "$RUNNER_TEMP/release-files/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: exact-release-packages
+          path: ${{ runner.temp }}/release-files/*
+          if-no-files-found: error
+          compression-level: 0
+
+  windows-smoke:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 1f59a149843dfce35df7cefb67fb549876085b87
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13.18'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: exact-release-packages
+          path: ${{ runner.temp }}/release-files
+      - name: Smoke-test packaged executable on Windows Server
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((git rev-parse HEAD) -ne $env:RELEASE_SHA) { throw 'Wrong checkout' }
+          if ((git rev-parse 'HEAD^{tree}') -ne $env:REVIEWED_TREE) { throw 'Wrong source tree' }
+          $testPreview = Join-Path $PWD 'rust/tools/test_preview.py'
+          $fixtures = Join-Path $PWD 'rust/crates/gb-tools/tests/fixtures/bodies'
+          $archive = Join-Path $env:RUNNER_TEMP 'release-files/globberator-v0.4.0-windows-x64.zip'
+          $work = Join-Path $env:RUNNER_TEMP ("globberator clean smoke " + [Guid]::NewGuid().ToString())
+          $packageDir = Join-Path $work 'a package'
+          $projectDir = Join-Path $work 'a project'
+          $homeDir = Join-Path $work 'home'
+          New-Item -ItemType Directory -Path $packageDir,$projectDir,$homeDir | Out-Null
+          Expand-Archive -LiteralPath $archive -DestinationPath $packageDir
+          $pkg = Join-Path $packageDir 'globberator-v0.4.0-windows-x64'
+          foreach ($f in @('globberator.exe','viewer.html','AGENTS.md','LICENSE')) {
+            if (-not (Test-Path -LiteralPath (Join-Path $pkg $f) -PathType Leaf)) { throw "Missing $f" }
+          }
+          $app = Join-Path $pkg 'globberator.exe'
+          $env:HOME = $homeDir
+          $env:USERPROFILE = $homeDir
+          function Invoke-App {
+            $oldPath = $env:PATH
+            try {
+              $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+              & $app @args
+              if ($LASTEXITCODE -ne 0) { throw "CLI failed: $LASTEXITCODE ($args)" }
+            } finally {
+              $env:PATH = $oldPath
+            }
+          }
+          Set-Location -LiteralPath $projectDir
+          if ((Invoke-App --version) -ne 'globberator 0.4.0') { throw 'Wrong package version' }
+          Invoke-App help try | Out-Null
+          $field = Invoke-App describe --field limbs.surface | Out-String | ConvertFrom-Json
+          if ($field.field -ne 'limbs.surface') { throw 'Missing technical field lookup' }
+          $skills = Invoke-App skills | Out-String | ConvertFrom-Json
+          $wantSkills = @('globberator-shape','globberator-rig','globberator-animate','globberator-match-reference','globberator-review-fix')
+          if (@($skills.skills).Count -ne $wantSkills.Count) { throw 'Wrong skill count' }
+          foreach ($name in $wantSkills) {
+            $item = $skills.skills | Where-Object name -eq $name
+            if (-not $item -or -not (Test-Path -LiteralPath $item.path -PathType Leaf) -or $item.PSObject.Properties.Name -contains 'content') { throw "Missing installed skill $name" }
+          }
+          $skill = Invoke-App skills globberator-animate | Out-String | ConvertFrom-Json
+          if (-not $skill.skill.content) { throw 'Missing loaded skill content' }
+          Invoke-App new --template blank --name Control --out base.json | Out-Null
+          @'
+          [
+            {"op":"set","path":"motion","value":{"clips":{"bend":{"length":1,"loop":true,"ground":false,"tracks":{"bone:chest.rotation":[[0,0,0,0],[0.5,0,8,0],[1,0,0,0]]}}}}},
+            {"op":"set","path":"rig.constraints","value":{"chest":{"type":"hinge","axis":[0,1,0],"min":-10,"max":10}}}
+          ]
+          '@ | Set-Content -LiteralPath ops.json -Encoding utf8NoBOM
+          $empty = Invoke-App motion list base.json | Out-String | ConvertFrom-Json
+          if (@($empty.available).Count -ne 0) { throw 'Blank recipe has clips' }
+          $trial = Invoke-App try base.json ops.json --views side | Out-String | ConvertFrom-Json
+          $recipe = $trial.recipe
+          if (-not $recipe) { throw 'Missing candidate recipe' }
+          $clips = Invoke-App motion list $recipe | Out-String | ConvertFrom-Json
+          if (@($clips.available).Count -ne 1 -or $clips.available[0] -ne 'bend') { throw 'Wrong clips' }
+          Invoke-App build $recipe --out game --lods '6000,3000' | Out-Null
+          $audit = Invoke-App motion audit game/control.glb | Out-String | ConvertFrom-Json
+          foreach ($key in @('findings','counts','clean')) {
+            if ($audit.PSObject.Properties.Name -contains $key) { throw "Obsolete audit field $key" }
+          }
+          Invoke-App validate --glb game/control.glb --clips bend | Out-Null
+          Invoke-App preview game/control.glb --out review.html | Out-Null
+          python $testPreview (Join-Path $pkg 'viewer.html') game/control.glb review.html
+          if ($LASTEXITCODE -ne 0) { throw 'Preview verification failed' }
+          Invoke-App build (Join-Path $fixtures 'walker.json') --out game-fbx --lods '6000,3000' --texture 128 | Out-Null
+          Invoke-App glb convert game-fbx/walker.glb --out walker.fbx | Out-Null
+          Invoke-App glb convert walker.fbx --out roundtrip.glb | Out-Null
+          Invoke-App validate --glb roundtrip.glb --clips idle,walk,trot,run | Out-Null
+          foreach ($body in @('flyer','swimmer','walker')) {
+            $samples = @()
+            for ($i=0; $i -lt 5; $i++) {
+              $elapsed = Measure-Command { Invoke-App try (Join-Path $fixtures "$body.json") --voxel 0.006 --out "timing-$body-$i" | Out-Null }
+              $samples += $elapsed.TotalSeconds
+            }
+            $median = ($samples | Sort-Object)[2]
+            "packaged $body median seconds: $median" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }
+          $rpc = '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"motion","arguments":{"action":"list","recipe":"base.json"}}}'
+          $oldPath = $env:PATH
+          try {
+            $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+            $lines = @($rpc | & $app mcp)
+            if ($LASTEXITCODE -ne 0 -or $lines.Count -eq 0) { throw 'MCP process failed' }
+            $response = $lines[0] | ConvertFrom-Json
+            if ($null -eq $response.result -or $response.result.isError -ne $false) { throw 'MCP call failed' }
+          } finally {
+            $env:PATH = $oldPath
+          }
+
+  publish:
+    needs: [build, windows-smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: exact-release-packages
+          path: release-files
+      - name: Publish reviewed release without overwriting existing tag or release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          cd release-files
+          test -f globberator-v0.4.0-linux-x64.tar.gz
+          test -f globberator-v0.4.0-windows-x64.zip
+          test -f viewer.html
+          sha256sum globberator-v0.4.0-linux-x64.tar.gz globberator-v0.4.0-windows-x64.zip viewer.html > checksums.txt
+          cat > "$RUNNER_TEMP/release-notes.md" <<'NOTES'
+          # Globberator 0.4.0 (testing prerelease)
+
+          This release centers visual review: color previews and on-demand overlays, exact field lookup and optional agent skills, FBX interchange with textures, GLB material editing, surface covers and authored motion. It is not 1.0.
+
+          ## Updating from 0.3.x
+
+          | Before | Now |
+          |---|---|
+          | `guide TOPIC`, `describe --examples` | `help COMMAND [SECTION]`, `describe --field PATH`, optional `skills` and portable skill files. |
+          | `check --glb FILE` | `validate --glb FILE [--clips NAMES]` for file integrity and explicitly requested clips. |
+          | `check RECIPE`, `inspect RECIPE`, `build --check`, `find --kind check` | Review pictures using `try`, `render --show stretch\|overlap\|floor\|pieces`, `motion touch`, `motion audit` or `rom`. Use `find --kind measure` or `--kind look`. No overall creative pass/fail. |
+          | `keep --wait`, `kept --wait`, `kept --override`; old `check.json` kept versions | `keep` saves the exact export directly. `kept` identifies and delivers saved artifacts; older kept versions without an immutable artifact are incompatible, so keep their recipe again. Read `artifactStatus`, `artifactReady` and `finished`; finished means available and not rejected, not visually approved. |
+          | Stock tips `cap`, `hoof`, `foot`, `pad`, `claw`, `bird_foot`, `paw_digitigrade` | Author the tip using `prims` or retain the intended geometry through import. This needs geometry authoring, not just renaming the generator. `new --template blank` remains available. [Exact shapes of the old tips](https://github.com/nsb1014/globberator/issues/300#issuecomment-8287155686). |
+          | Procedural `supportSchedule`, gait `style`, `wholeBody`, `walkSpeed`, clip `overlay` or `trunkFlexibility`, `build --root-motion` | Author clips with tracks/ops or reuse, and explicit `rootMotion` for travel. Explicit root motion is exported automatically. Generated gait recipes need authored motion; existing authored clips still work. |
+          | Explicit `--lods` used as approximate body targets | Explicit counts are hard total triangle limits; adjust them for all pieces where needed. |
+          | Scripts parsing quality `checks`, `gates`, `flags`, error sentences or `diagnostic.fix` | Inspect assets instead of quality verdicts. For structured refusals use `diagnostic.code`, `path`, `received` (omitted for absent input), `allowed`; `message` is human-readable. CLI stderr and MCP error payloads share this structure. Some older plain-text errors remain. FBX texture reports give `reason`, `referenceBasenames` and `candidates` instead of `fix`. `build` drops `missingClips` and returns `validation` only when there is something to report; `try` drops `checked`; `motion audit` drops `findings`, `counts` and `clean`. |
+          | Quoted numeric values, null/wrong types, unsupported sizes | Use real JSON numbers, correctly typed arrays/objects/booleans and supported ranges. `scale` is an object; supplied `metersPerUnit` or `meters` must be positive. See `describe --field PATH`. |
+
+          ## Packages and known limits
+
+          Unsigned Linux x64 and Windows x64 prebuilt packages. Verify SHA-256 and extract the complete package, including viewer and optional skills. No macOS binary. FBX interoperability tested in Blender; Maya, Unity and Unreal FBX behavior and Windows cache performance are not verified. Video needs ffmpeg; optional Khronos validation needs Node and matching `rust/tools`.
+          NOTES
+          # Only an explicit 404 is accepted as absence; auth or service errors stop.
+          ensure_absent() {
+            local output
+            if output=$(gh api --include "$1" 2>&1); then
+              echo "Refusing to overwrite existing $1" >&2
+              exit 1
+            elif ! grep -Eq 'HTTP/[0-9.]+ 404|\(HTTP 404\)' <<<"$output"; then
+              printf '%s\n' "$output" >&2
+              exit 1
+            fi
+          }
+          ensure_absent "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG"
+          ensure_absent "repos/$GH_REPO/releases/tags/$RELEASE_TAG"
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq '.object.sha')" = "$RELEASE_SHA"
+          gh release create "$RELEASE_TAG" \
+            globberator-v0.4.0-linux-x64.tar.gz \
+            globberator-v0.4.0-windows-x64.zip viewer.html checksums.txt \
+            --repo "$GH_REPO" --target "$RELEASE_SHA" \
+            --prerelease --title "Globberator v0.4.0" \
+            --notes-file "$RUNNER_TEMP/release-notes.md"
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --jq '.object.sha')" = "$RELEASE_SHA"

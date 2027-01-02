@@ -246,8 +246,11 @@ fn two_models_improve_a_preset_in_turn_and_both_changes_last() {
         assert!(give(&ram).unwrap_err().to_string().contains("not a tracked copy"));
         give(&models[0]).unwrap();
         let first = std::fs::read(&preset).unwrap();
-        let err = give(&models[1]).unwrap_err().to_string();
-        assert!(err.contains("preset update") && std::fs::read(&preset).unwrap() == first, "{err}");
+        let err = give(&models[1]).unwrap_err();
+        let diagnostic = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((diagnostic.code,diagnostic.path.as_str(),diagnostic.id.as_str()),
+            ("preset.staleTrackedBase","/presets/0/base","horn"));
+        assert_eq!(std::fs::read(&preset).unwrap(), first, "{err}");
         let fresh = pr.dir.join("fresh.json");
         pr.run(&["preset", "update", p(&models[1]), "--out", p(&fresh)]).unwrap();
         give(&fresh).unwrap();

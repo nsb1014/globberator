@@ -809,7 +809,7 @@ fn follow(v: &Value, root: &str, rid: &str) -> Result<Option<Follow>> {
     let bad = |what: &str| err("recipe.invalidField", rid, format!("{root}/follow"), what.into(), "Write {\"bones\": [\"neck\"], \"by\": [30, 0, 0]}");
     if !f.is_object() { return Err(bad("follow is an object")); }
     unknown(f, &keys(&FOLLOW_FIELDS), &format!("{root}/follow"), rid, "a follow")?;
-    if v.get("stretch").is_some() { return Err(err("recipe.invalidField", rid, format!("{root}/follow"), "a stretch moves joints, so it can't follow one".into(), "follow and stretch are mutually exclusive on one shape")); }
+    if v.get("stretch").is_some() { return Err(err("shape.incompatibleFollowStretch", rid, format!("{root}/follow"), "a stretch moves joints, so it can't follow one".into(), "follow and stretch are mutually exclusive on one shape")); }
     let bones: Vec<String> = f["bones"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect();
     if bones.is_empty() || Some(bones.len()) != f["bones"].as_array().map(Vec::len) { return Err(bad("bones is a list of bone names")); }
     let by = vec3(f.get("by").unwrap_or(&Value::Null), &format!("{root}/follow/by"), rid)?;

@@ -128,10 +128,20 @@ fn refuses_ambiguous_multi_object_sources_and_references() {
             n["name"]=json!(format!("object-{i}"));
         }
     });
-    let e=run(&ambiguous,&out,&["--views","front"]).unwrap_err().to_string();
-    assert!(e.contains("source GLB")&&e.contains("Combine"),"{e}");
-    let e=run(&input,&out,&["--reference",ambiguous.to_str().unwrap(),"--views","front"]).unwrap_err().to_string();
-    assert!(e.contains("reference GLB")&&e.contains("Combine"),"{e}");
+    let source_bytes=std::fs::read(&input).unwrap();
+    let ambiguous_bytes=std::fs::read(&ambiguous).unwrap();
+    for (role,source,args) in [
+        ("source",&ambiguous,vec!["--views","front"]),
+        ("reference",&input,vec!["--reference",ambiguous.to_str().unwrap(),"--views","front"]),
+    ] {
+        let err=run(source,&out,&args).unwrap_err();
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{err:#}"));
+        assert_eq!((d.code,d.id.as_str(),d.path.as_str()),("lod.ambiguousHierarchy",role,ambiguous.to_str().unwrap()));
+        assert_eq!(d.message.split_whitespace().filter_map(|w|w.parse::<usize>().ok()).collect::<Vec<_>>(),[3],"{d:?}");
+        assert!(!out.exists(),"refused review wrote output");
+        assert_eq!(std::fs::read(&input).unwrap(),source_bytes);
+        assert_eq!(std::fs::read(&ambiguous).unwrap(),ambiguous_bytes);
+    }
 
     let single=tmp.join("single.glb");
     rewrite(&ambiguous,&single,|j|{
@@ -163,8 +173,11 @@ fn refuses_ambiguous_multi_object_sources_and_references() {
     assert_eq!(v["sourceLodProvenance"],"globberatorMetadata");
     let bad=tmp.join("bad-metadata.glb");
     rewrite(&tagged,&bad,|j|{j["scenes"][0]["extras"]["globberator"]["lods"][0]["name"]=json!("not-the-node");});
-    let e=run(&bad,&out,&["--views","front"]).unwrap_err().to_string();
-    assert!(e.contains("inconsistent"),"{e}");
+    let saved=std::fs::read(out.join("lod_review.json")).unwrap();
+    let err=run(&bad,&out,&["--views","front"]).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{err:#}"));
+    assert_eq!((d.code,d.id.as_str(),d.path.as_str()),("lod.inconsistentHierarchy","source",bad.to_str().unwrap()));
+    assert_eq!(std::fs::read(out.join("lod_review.json")).unwrap(),saved,"refusal overwrote the previous review");
     let v=run(&input,&out,&["--views","front"]).unwrap();
     assert_eq!(v["sourceLodProvenance"],"globberatorSequentialNames");
 }

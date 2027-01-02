@@ -190,7 +190,6 @@ fn a_mistake_in_a_follow_or_a_fold_is_named() {
         (json!({"follow": {"bones": ["nope"], "by": [30, 0, 0]}, "ops": shapes()["pouch"]["ops"]}), "no bone nope"),
         (json!({"follow": {"bones": ["chest"]}, "ops": shapes()["pouch"]["ops"]}), "/follow/by"),
         (json!({"follow": {"bones": ["chest"], "by": [0, 0, 0]}, "ops": shapes()["pouch"]["ops"]}), "1 to 180"),
-        (json!({"follow": {"bones": ["chest"], "by": [30, 0, 0]}, "stretch": {"bones": ["chest"], "by": 1.2}}), "shape of their own"),
         (json!({"ops": [{"op": "folds", "mask": {"sphere": UNDER}, "size": 0.1}]}), "side by side along a line"),
         (json!({"ops": [{"op": "folds", "mask": {"capsule": [UNDER, SIDE]}, "size": 0.1, "strength": 0.06}]}), "half as high"),
         (json!({"ops": [{"op": "inflate", "mask": {"sphere": UNDER}, "uneven": 0.3}]}), "uneven is for folds"),
@@ -198,6 +197,10 @@ fn a_mistake_in_a_follow_or_a_fold_is_named() {
         let e = format!("{:#}", build(recipe(json!({"x": shape}), json!({"length": 1}))).err().expect("it built"));
         assert!(e.contains(says), "{e}");
     }
+    let shape = json!({"follow":{"bones":["chest"],"by":[30,0,0]},"stretch":{"bones":["chest"],"by":1.2}});
+    let error = build(recipe(json!({"x":shape}),json!({"length":1}))).err().expect("incompatible shape built");
+    let diagnostic = error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((diagnostic.code,diagnostic.path.as_str()),("shape.incompatibleFollowStretch","/shapes/x/follow"));
 }
 
 /// How far on `shape` is at each key, beside how far the exported turn of `bone` says.

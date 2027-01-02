@@ -149,8 +149,15 @@ impl Environment {
             }
         }
         for (name,raw) in clips.as_object().into_iter().flatten() {
-            let uses=raw["copy"].as_str().is_some_and(|s|out.contains_key(s))||raw["blend"].as_array().is_some_and(|a|a.iter().any(|s|s.as_str().is_some_and(|s|out.contains_key(s))));
-            ensure!(!uses,"motion.clips.{name}: cannot copy, mirror, blend or retime a scene clip");
+            let source=raw["copy"].as_str().filter(|s|out.contains_key(*s)).map(|s|(String::from("copy"),s))
+                .or_else(||raw["blend"].as_array().into_iter().flatten().enumerate()
+                    .find_map(|(i,v)|v.as_str().filter(|s|out.contains_key(*s)).map(|s|(format!("blend/{i}"),s))));
+            if let Some((field,source))=source {
+                return Err(gb_core::diagnostic::Diagnostic::error(
+                    "motion.sceneSourceReuse",name,format!("/motion/clips/{}/{field}",gb_core::diagnostic::pointer(name)),
+                    format!("source clip {source:?} declares a scene; cannot copy, mirror, blend or retime a scene clip"),
+                    "Scene clips do not support source reuse").into());
+            }
         }
         Ok(out)
     }

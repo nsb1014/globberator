@@ -25,17 +25,18 @@ fn meta(g: &GlbAsset) -> &Value { &g.glb.json["scenes"][0]["extras"]["globberato
 // GlbAsset gathers generated separate objects back onto their tagged tiers,
 // but otherwise enumerates every mesh node. A foreign multi-object file is
 // not an LOD hierarchy and choosing its first node is not a complete reference.
-fn hierarchy(g: &GlbAsset, role: &str) -> Result<&'static str> {
+fn hierarchy(g: &GlbAsset, role: &str, path: &Path) -> Result<&'static str> {
     let nodes = g.mesh_nodes();
     ensure!(!nodes.is_empty(), "{role} GLB has no mesh nodes");
     if nodes.len() == 1 { return Ok("singleMesh"); }
-    let refuse = || anyhow::anyhow!("{role} GLB has {} mesh nodes without a recognized Globberator LOD hierarchy; a single mesh or recognized LOD hierarchy is required.", nodes.len());
+    let refuse = || -> anyhow::Error { gb_core::diagnostic::Diagnostic::error("lod.ambiguousHierarchy",role,path.display().to_string(),format!("{role} GLB has {} mesh nodes without a recognized Globberator LOD hierarchy; a single mesh or recognized LOD hierarchy is required",nodes.len()),"").into() };
     if let Some(lods) = meta(g).get("lods") {
         let lods = lods.as_array().ok_or_else(refuse)?;
-        ensure!(meta(g)["format"] == "globberator.asset" && lods.len() == nodes.len() &&
+        if !(meta(g)["format"] == "globberator.asset" && lods.len() == nodes.len() &&
             lods.iter().zip(&nodes).all(|(l,(_,name))| !name.is_empty() && l["name"] == *name) &&
-            nodes.iter().map(|(_,name)|name).collect::<BTreeSet<_>>().len() == nodes.len(),
-            "{role} GLB has inconsistent Globberator LOD metadata and mesh-node order; use the actual generated export or combine the intended objects into one mesh");
+            nodes.iter().map(|(_,name)|name).collect::<BTreeSet<_>>().len() == nodes.len()) {
+            return Err(gb_core::diagnostic::Diagnostic::error("lod.inconsistentHierarchy",role,path.display().to_string(),format!("{role} GLB has inconsistent Globberator LOD metadata and mesh-node order: {} metadata entries, {} mesh nodes",lods.len(),nodes.len()),"").into());
+        }
         return Ok("globberatorMetadata");
     }
     let prefix = nodes[0].1.strip_suffix("_LOD0").filter(|s| !s.is_empty()).ok_or_else(refuse)?;
@@ -207,13 +208,13 @@ pub fn review(a: Review<'_>) -> Result<Value> {
     ensure!(!a.views.is_empty() && a.views.iter().all(|v| matches!(v.as_str(),"side"|"front"|"top")), "--views must contain side, front or top");
     ensure!(a.views.iter().collect::<BTreeSet<_>>().len() == a.views.len(), "duplicate view");
     let g = load(a.glb)?;
-    let provenance = hierarchy(&g,"source")?;
+    let provenance = hierarchy(&g,"source",a.glb)?;
     let nodes = g.mesh_nodes();
     let mut levels = a.levels.unwrap_or_else(|| (0..nodes.len()).collect());
     ensure!(!levels.is_empty() && levels.iter().all(|l| *l < nodes.len()), "--levels must name actual LOD indices 0..{}", nodes.len()-1);
     ensure!(levels.iter().collect::<BTreeSet<_>>().len() == levels.len(), "duplicate LOD index");
     let r = a.reference.map(load).transpose()?;
-    let reference_provenance = r.as_ref().map(|r|hierarchy(r,"reference")).transpose()?.unwrap_or(provenance);
+    let reference_provenance = r.as_ref().zip(a.reference).map(|(r,path)|hierarchy(r,"reference",path)).transpose()?.unwrap_or(provenance);
     if r.is_none() && !levels.contains(&0) { levels.insert(0,0); }
     ensure!(levels.len() <= 8, "select at most 8 detail levels");
     if let Some(t) = &a.targets {

@@ -52,7 +52,7 @@ fn an_edit_is_drawn_alone_unless_a_comparison_is_asked_for() {
     assert!(alone["changedPixels"].is_null() && pair["changedPixels"]["side"].as_f64().unwrap() > 0.0, "{alone} {pair}");
     assert!(height(&pair) > height(&alone) + 150);
     let bare: Vec<String> = ["try", r, "--compare"].map(String::from).to_vec();
-    let e=dispatch(&bare).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("try.compareSource","--compare"));assert!(d.received.is_some());
+    let e=dispatch(&bare).unwrap_err();let diag=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((diag.code,diag.path.as_str()),("try.compareSource","--compare"));assert!(diag.received.is_some());
     std::fs::remove_dir_all(d).unwrap();
 }
 

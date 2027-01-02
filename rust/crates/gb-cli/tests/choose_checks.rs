@@ -1,7 +1,7 @@
 //! No aggregate quality checks: explicit pictures, native validity, authored
 //! scoped contracts and independent deterministic builds through the CLI.
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 struct Project(PathBuf);

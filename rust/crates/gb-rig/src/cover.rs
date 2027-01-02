@@ -364,7 +364,7 @@ mod tests {
         r.0["cover"]=j!({"test":p});
         let error=crate::layout(&r).err().unwrap();
         let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
-        assert_eq!((d.code,d.path.as_str(),d.received.as_ref()),("cover.instanceLimit","/cover/test/count",Some(&j!(8193))));
+        assert_eq!((d.code,d.path.as_str(),d.received.as_ref()),("recipe.invalidRow","/cover/test/count",Some(&j!(8193))));
         assert_eq!(d.allowed["maximum"],j!(8192));
     }
 }

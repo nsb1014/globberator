@@ -7,7 +7,7 @@ use super::m3::ZERO;
 use gb_rig::joint_limits::{JointIntent, Limit, hinge_angle, project};
 use super::rig::AnimRig;
 use super::skin::{Patch, Posed, Spot};
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use gb_core::math::*;
 use serde_json::{json, Value};
 

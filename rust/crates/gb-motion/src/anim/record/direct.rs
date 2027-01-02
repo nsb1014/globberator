@@ -158,7 +158,7 @@ impl Direct {
             let solved = super::super::hold::apply(&rig, parents, &ops, duration, self.looped, &mut quats, &mut trans, &scales, &shapes, felt,&name)
                 .with_context(|| format!("clip {name}"))?;
             rig.links.apply(&mut quats, &mut trans, &scales);
-            let holds = super::super::hold::report(&rig, parents, &ops, &solved, duration, self.looped, &quats, &trans, &scales, &shapes, felt,&name);
+            let holds = super::super::hold::report(&rig, parents, &ops, &solved, duration, self.looped, &quats, &trans, &scales, &shapes, felt);
             if !holds.is_empty() { report["holds"] = json!(holds); }
 
             let supports: Vec<_> = rig.limbs.iter().filter(|l| l.role == "leg" && l.contacts.is_some()).collect();

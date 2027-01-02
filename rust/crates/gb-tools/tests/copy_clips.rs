@@ -527,8 +527,11 @@ fn copying_a_named_scene_object_hold_still_requires_direct_authoring() {
     gb_motion::environment::Environment::all(&Recipe::from_value(r.clone()).unwrap()).unwrap();
     r["motion"]["clips"]["objectCopy"] = json!({"copy":"walk","mirror":true});
     r["motion"]["include"] = json!(["objectCopy"]);
-    let error = format!("{:#}", build(r).err().expect("named object copy was accepted"));
-    assert!(error.contains("motion.clips.objectCopy") && error.contains("scene") && error.contains("copy") && !error.contains("author the scene and holds directly"), "{error}");
+    let error = build(r).err().expect("named object copy was accepted");
+    let diagnostic = error.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed scene-source refusal");
+    assert_eq!(diagnostic.code, "motion.sceneSourceReuse");
+    assert_eq!(diagnostic.path, "/motion/clips/objectCopy/copy");
+    assert_eq!(diagnostic.id, "objectCopy");
 }
 
 #[test]

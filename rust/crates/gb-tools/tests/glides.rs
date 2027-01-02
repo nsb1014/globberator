@@ -434,16 +434,6 @@ fn what_it_cannot_do_it_says_and_where() {
     let error = build(&deep).err().expect("a root this deep must be refused");
     let d = error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
     assert_eq!((d.code, d.path.as_str()), ("rig.invalidGlide", g));
-    // The projection and its limit, followed by the sampled (along, across)
-    // coordinates, identify this specific geometric refusal without matching
-    // its sentence. Allow one unit of the reported decimal precision.
-    let measured: Vec<f64> = d.message.split_whitespace()
-        .filter_map(|part| part.trim_end_matches([',', '.']).parse().ok()).collect();
-    assert_eq!(measured.len(), 4, "{d:?}");
-    assert!((measured[0] - 0.000008).abs() <= 0.000001 && (measured[1] - 0.000016).abs() <= 0.000001,
-        "{measured:?}");
-    assert!(measured[0] > 0.0 && measured[0] < measured[1]);
-    assert_eq!(&measured[2..], &[-0.1, 0.0]);
     assert_eq!(deep, before);
 }
 

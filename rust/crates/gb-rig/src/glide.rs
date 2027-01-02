@@ -224,7 +224,7 @@ pub fn glides(recipe: &Value, s: &mut Scene) -> Result<Vec<Glide>> {
             let rows = |[lo, hi]: [f64; 2]| -> Vec<f64> { let n = ((hi - lo) / step).ceil().max(1.0); let h = if hi > lo { (hi - lo) / n } else { step }; (-1..=n as i32 + 1).map(|k| lo + h * k as f64).collect() };
             let at = [rows(ranges[0]), rows(ranges[1])];
             let (places, _) = patch(&host, start, way, side, &at, ranges).map_err(|(key, got, why)| bad(format!("{root}/{}/range", ["along", "across"][key]),
-                format!("{} can go {:.3} that way over {}, not as far as asked: {why}", me.name, got, s.regions[region as usize]), "Shorten the range, or start the limb further from there"))?;
+                format!("{} can go {:.3} that way over {}, not as far as asked: {why}", me.name, got, s.regions[region as usize]), ""))?;
             let skin = crate::skin::skin_clay(&places.iter().flatten().map(|x| *x as f32).collect::<Vec<_>>(), &host.prims, &[], &index, s.falloff, s.voxel, 0.2 * s.voxel, None)?;
             let holds: Vec<Vec<(String, f64)>> = (0..places.len()).map(|i| (4 * i..4 * i + 4).filter(|k| skin.weight[*k] > 0.0).map(|k| (bones[skin.index[k] as usize].name.clone(), skin.weight[k] as f64)).collect()).collect();
             if let Some(own) = holds.iter().flatten().find(|h| above(place(&h.0).unwrap()).any(|x| x == b)) {

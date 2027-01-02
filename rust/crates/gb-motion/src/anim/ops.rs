@@ -947,7 +947,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                     _ => None,
                 };
                 let target=j::s(r,"to").and_then(|s|s.strip_prefix("scene:")).map(|id| {
-                    ensure!(!phase,"{path}: author a direct timed scene hold");
+                    ensure!(!phase,"{path}: a scene hold accepts direct timed syntax, not phase syntax");
                     crate::environment::Target::new(scene.as_ref(),id,&r["at"],&path,rig.meters_per_unit)
                 }).transpose()?;
                 let periodic = looped && start == 0. && end >= full && weight == 1.

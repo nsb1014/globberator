@@ -1394,6 +1394,14 @@ mod tests {
     }
 
     #[test]
+    fn find_bone_length_measurement() {
+        for q in ["bone length","bone changes length"] {
+            let f=found(q);
+            assert!(f.iter().take(3).any(|n|n=="motion audit"), "{q}: {f:?}");
+        }
+    }
+
+    #[test]
     fn find_shape_keys_and_hand_pose_capability() {
         for q in ["shape keys","shape key","hand pose","open palm","close fist","curl fingers","thumb","mitten","blend shape","morph"] {
             let f=found(q);

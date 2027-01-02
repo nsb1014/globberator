@@ -695,9 +695,9 @@ pub(crate) fn edit_ops(recipe: &Value, ops: &[Value], revision_checked: bool) ->
                     let uid = uid.context("remove needs uid for a whole item or path for a field")?;
                     let (key, i) = unique_edit_item(&mut next, uid)?;
                     let deps: Vec<String> = j::arr(&next, "parts").iter().filter(|p| j::s(p, "on") == Some(uid) || j::s(p, "onLimb") == Some(uid)).filter_map(|p| j::s(p, "uid").map(String::from)).collect();
-                    if !deps.is_empty() { bail!("parts {} are mounted on {uid}; remove or move them first", deps.join(", ")); }
+                    if !deps.is_empty() { bail!("parts {} are mounted on {uid}; removal refused", deps.join(", ")); }
                     let linked: Vec<String> = connect_referrers(&next, uid);
-                    if !linked.is_empty() { bail!("{} connect to {uid}; change their connect first", linked.join(", ")); }
+                    if !linked.is_empty() { bail!("{} connect to {uid}; removal refused", linked.join(", ")); }
                     next[key].as_array_mut().unwrap().remove(i);
                     changes.push(json!({"op": "remove", "uid": uid}));
                 }
@@ -838,7 +838,7 @@ fn swap_tip(recipe: &mut Value, uid: &str, tip: &Value) -> Result<Value> {
         if !tip.is_object() || id != "prims" {
             return Err(Diagnostic::error("rig.unknownTip", uid, format!("/limbs/{index}/tip/part"),
                 format!("invalid tip {id:?}: expected an authored prims object"),
-                "author the tip with `prims`").into());
+                "The accepted tip generator is prims.").into());
         }
     }
     let before = limb["tip"].clone();
@@ -1076,14 +1076,22 @@ fn limb_tip_edits_accept_only_authored_geometry_or_removal() {
     for id in ["cap","hoof","foot","pad","claw","bird_foot","paw_digitigrade"] {
         assert!(describe_part(id).is_err());
         for tip in [json!(id), json!({"part":id})] {
+            let before = r.clone();
             let err = swap_tip(&mut r, "fore", &tip).unwrap_err();
             let diag = err.downcast_ref::<Diagnostic>().unwrap();
             assert_eq!(diag.code, "rig.unknownTip");
             assert_eq!(diag.path, "/limbs/0/tip/part");
-            assert!(format!("{err:#}").contains("author the tip with `prims`"));
+            assert_eq!(diag.id, "fore");
+            assert!(diag.message.contains(&json!(id).to_string()));
+            assert_eq!(r, before, "invalid tip changed the recipe");
         }
     }
-    assert!(swap_tip(&mut r, "fore", &json!("prims")).is_err());
+    let before = r.clone();
+    let err = swap_tip(&mut r, "fore", &json!("prims")).unwrap_err();
+    let diag = err.downcast_ref::<Diagnostic>().unwrap();
+    assert_eq!((diag.code, diag.path.as_str(), diag.id.as_str()), ("rig.unknownTip","/limbs/0/tip/part","fore"));
+    assert!(diag.message.contains(&json!("prims").to_string()));
+    assert_eq!(r, before);
     assert_eq!(swap_tip(&mut r, "fore", &authored).unwrap(), Value::Null);
     assert_eq!(r["limbs"][0]["tip"], authored);
     assert_eq!(swap_tip(&mut r, "fore", &Value::Null).unwrap(), authored);

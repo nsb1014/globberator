@@ -168,7 +168,10 @@ fn a_falloff_too_narrow_for_the_skin_is_reported_and_an_open_gap_is_not() {
     for falloff in [0.0, 0.004] {
         for by in [-0.15, 0.15] {
             let e = coarse(json!({"box": [[-0.3, 0.2, 0.105], [0.3, 0.8, 0.6]], "points": [{"by": [0, 0, by]}], "falloff": falloff})).err().unwrap_or_else(|| panic!("{falloff} {by}: built"));
-            assert!(format!("{e:#} {e:?}").contains("cage.folds"), "{e:#}");
+            let diagnostic = format!("{e:#} {e:?}");
+            assert!(diagnostic.contains("cage.folds") && diagnostic.contains("/cages/c"), "{diagnostic}");
+            assert!(diagnostic.contains("Maximum control-point displacement 0.15") && diagnostic.contains(&format!("current falloff {falloff}")), "{diagnostic}");
+            assert!(!diagnostic.contains("widen falloff"), "{diagnostic}");
         }
     }
     // Round all of a piece that floats clear of the body, nothing crosses.

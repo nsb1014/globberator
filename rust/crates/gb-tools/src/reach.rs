@@ -161,7 +161,7 @@ fn chain_of(body: &Body, s: &Value, path: &str) -> Result<Vec<usize>> {
         c
     };
     if chain.len() < 2 {
-        return Err(invalid("rig.invalidChain", "reach", format!("{path}/chain"), "a chain needs two or more joints".into(), "Add the end effector"));
+        return Err(invalid("rig.invalidChain", "reach", format!("{path}/chain"), "a chain needs two or more joints".into(), "The chain requires at least two joints"));
     }
     for (k, w) in chain.windows(2).enumerate() {
         if body.parent[w[1]] != Some(w[0]) {
@@ -396,7 +396,7 @@ pub fn reach(recipe: &Recipe, spec: &Value) -> Result<Value> {
         let path = format!("/angles/{}", gb_core::diagnostic::pointer(name));
         let i = body.index(name, &path)?;
         let Limit::Hinge { axis, min, max, reference } = body.limits[i] else {
-            return Err(invalid("rig.invalidPose", name, path, format!("{name} has no hinge limit to pose by angle"), "Pose a hinge joint"));
+            return Err(invalid("rig.invalidPose", name, path, format!("{name} has no hinge limit to pose by angle"), "Angle posing requires a hinge limit"));
         };
         let want = match v { Value::String(s) if s == "min" => min, Value::String(s) if s == "max" => max,
             x => x.as_f64().map(|d| d.to_radians() - reference).ok_or_else(|| invalid("recipe.invalidField", name, path.clone(), "an angle is degrees, min or max".into(), "Supply degrees"))? };
@@ -439,13 +439,13 @@ pub fn reach(recipe: &Recipe, spec: &Value) -> Result<Value> {
         for &i in &s.chain[..s.chain.len() - 1] {
             if let Some(other) = driven.insert(i, k) {
                 return Err(invalid("rig.contradiction", &body.names[i], format!("{}/chain", s.path),
-                    format!("{} is driven by solves {other} and {k}", body.names[i]), "Drive each joint from one solve"));
+                    format!("{} is driven by solves {other} and {k}", body.names[i]), "Each joint may be driven by at most one solve"));
             }
         }
         for a in std::iter::once(&s.target).chain(s.pole.iter()) {
             if let Aim::Bone(b) = a { if moves[k].contains(b) {
                 return Err(invalid("rig.cycle", &body.names[*b], s.path.clone(),
-                    format!("dependency loop: {} moves with the chain that aims at it", body.names[*b]), "Aim at a bone outside the chain"));
+                    format!("dependency loop: {} moves with the chain that aims at it", body.names[*b]), "An aim bone cannot be moved by its own solve chain"));
             } }
         }
     }
@@ -458,7 +458,7 @@ pub fn reach(recipe: &Recipe, spec: &Value) -> Result<Value> {
         match state[k] {
             2 => return Ok(()),
             1 => return Err(invalid("rig.cycle", "reach", solves[k].path.clone(),
-                "dependency loop between solves: each moves what another aims at".into(), "Break the loop by aiming one solve at a fixed point")),
+                "dependency loop between solves: each moves what another aims at".into(), "Solve dependencies must be acyclic")),
             _ => {}
         }
         state[k] = 1;

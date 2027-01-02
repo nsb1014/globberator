@@ -340,11 +340,11 @@ fn write_in(given: &mut Value, a: &Args, f: &Found, scope: Scope, names: &[Strin
 
 pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let began = std::time::Instant::now();
-    ensure!(path.extension().is_none_or(|e| e != "glb"), "motion mend changes a recipe, and {} is an exported file. Give it the recipe that made this", path.display());
+    ensure!(path.extension().is_none_or(|e| e != "glb"), "motion mend changes a recipe, and {} is an exported file", path.display());
     ensure!(a.bone.is_some() != a.between.is_some(), "{USAGE}\nName the joint that bends, or the two parts that press together");
     let source = Recipe::load(path)?;
     ensure!(a.between.is_none() || source.get("motion")["clips"][&a.clip].get("blend").is_none(),
-        "clip-specific correction cannot add tracks to a blend: mend its declared sources or author an independent clip");
+        "clip-specific correction cannot add tracks to a blend");
     let what = a.bone.clone().unwrap_or_else(|| a.between.clone().unwrap());
     let asked = json!({"clip": a.clip, (if a.bone.is_some() { "bone" } else { "between" }): what});
     // A shape for both sides has the name of the joint without its side.
@@ -396,9 +396,9 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             let mut given = clean.clone();
             untrack(&mut given, None, &|n| gone.iter().any(|g| g == n) && !names.iter().any(|m| m == n));
             ensure!(scope != Scope::Clip || given["motion"]["clips"][&a.clip].get("copy").is_none(),
-                "clip-specific correction cannot add tracks to a copy: mend its declared source or author an independent clip");
+                "clip-specific correction cannot add tracks to a copy");
             ensure!(scope != Scope::Clip || given["motion"]["clips"][&a.clip].get("blend").is_none(),
-                "clip-specific correction cannot add tracks to a blend: mend its declared sources or author an independent clip");
+                "clip-specific correction cannot add tracks to a blend");
             write_in(&mut given, a, &f, scope, &names, &asked, &firm);
             let now = build(&Recipe::from_value(given.clone())?, a)?;
             let new: Vec<usize> = now.asset.layout.shapes.iter().enumerate().filter(|(_, s)| names.iter().any(|n| s.name == *n || other(&s.name).is_some() && plain(&s.name) == n)).map(|x| x.0).collect();
@@ -699,7 +699,7 @@ impl Case<'_> {
         let far = (0..turns.len()).max_by(|x, y| len(turns[*x]).total_cmp(&len(turns[*y])).then(y.cmp(x))).unwrap();
         let (t, by) = (self.times[far], turns[far]);
         report["bends"] = json!({"deg": round_dp(len(by).to_degrees(), 2), "time": r(t)});
-        ensure!(len(by) >= 5f64.to_radians(), "{name} turns {:.1} degrees at most in {}, which spoils no skin. Name the joint that bends, or the time with --from and --to", len(by).to_degrees(), a.clip);
+        ensure!(len(by) >= 5f64.to_radians(), "{name} turns {:.1} degrees at most in {}; this correction requires at least 5 degrees", len(by).to_degrees(), a.clip);
         let past = ranges(self.recipe, asset)?[b].past(self.pose(t).q[b]).into_iter().fold(0.0, f64::max);
         if past > 0.5 { report["first"] = json!(format!("{name} is bent {past:.1} degrees past its limit at {t:.3}s. Put the clip right first: a shape would only hide it.")); }
         let (mut free, two) = around_joint(asset, b);
@@ -753,7 +753,7 @@ impl Case<'_> {
         ensure!(!a.form || clay.is_some(), "--form goes by the clay with {name} bent, and the clay there can't be bent in stiff pieces: one shape goes through this joint, or the skin round it is on more than one surface. Leave --form out");
         if let Some(c) = clay.as_ref().filter(|_| whole_skin < most) {
             let (off, open) = self.open(&free, &patch, c, name, b, whole, false);
-            ensure!(!a.form || off.is_some(), "none of the skin round {name} shows at its furthest bend: it all lies in the crease, or where limb and body are one. Turn the limb less, or leave --form out");
+            ensure!(!a.form || off.is_some(), "none of the skin round {name} shows at its furthest bend: --form requires visible skin");
             let off = off.unwrap_or(0.0);
             if a.form && off <= LOST * self.enough {
                 report["reason"]=json!("withinMeasuredForm");
@@ -841,7 +841,7 @@ let all = free.iter().sum::<f64>().max(1e-9);
         let shown = Shown { from: From::Clay(Box::new(asset.clone()), vec![self.clip.clone()]), built: Built { carriers: Default::default(), rows: rows(base), onto: Some(onto(&asset.layout, self.recipe).into_iter().map(|p| (asset.regions[p[0]].clone(), asset.regions[p[1]].clone())).collect()) }, bones: asset.bones.iter().map(|b| Bone { name: b.name.clone(), parent: b.parent }).collect(), unit: 1.0 };
         let l = shown.level(0)?;
         let found = pairs(&l, x.trim(), y.trim())?;
-        ensure!(found.len() == 1, "{names} is {} pairs. Mend one at a time: {}", found.len(), found.iter().map(|p| format!("{},{}", whole_name(&p[0]), whole_name(&p[1]))).collect::<Vec<_>>().join(" or "));
+        ensure!(found.len() == 1, "{names} is {} pairs; this command accepts one at a time: {}", found.len(), found.iter().map(|p| format!("{},{}", whole_name(&p[0]), whole_name(&p[1]))).collect::<Vec<_>>().join(" or "));
         let [one, two] = &found[0];
         report["between"] = json!([whole_name(one), whole_name(two)]);
         let of = |v: usize| { let lead = lead(&l.joints[v], &l.weights[v]) as u32; let has = |s: &Side| s.parts.contains(&asset.region[v]) || s.bones.contains(&lead); if has(one) { 1u8 } else if has(two) { 2 } else { 0 } };
@@ -862,7 +862,7 @@ let all = free.iter().sum::<f64>().max(1e-9);
         let area = free.clone();
         self.spare(&mut free, spared);
         if !spared.is_empty() { report["heldBack"] = json!("Some of this skin would be pushed into other skin, so the shape is held back there."); }
-        ensure!(!spared.is_empty() || free.iter().any(|f| *f > 0.5), "all of the skin where they meet is protected or carries a part, so no shape may move it. Turn the joints with motion clear");
+        ensure!(!spared.is_empty() || free.iter().any(|f| *f > 0.5), "no contact skin has deformation allowance above 0.5 after protection and carrier constraints");
         let sides = side.clone();
         let patch = Patch::new(asset, &free, move |a, b| sides[a] != 0 && sides[b] != 0 && sides[a] != sides[b]);
         let every = bad.len().div_ceil(POSES);

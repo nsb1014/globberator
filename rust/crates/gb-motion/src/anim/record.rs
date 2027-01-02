@@ -52,7 +52,7 @@ pub(crate) fn underlay<'a>(spec: &'a Value, clip: &str) -> Result<&'a str> {
         None => Ok("rest"),
         Some(v) => {
             let from = v.as_str().with_context(|| format!("motion.clips.{clip}.from: expected rest"))?;
-            ensure!(from == "rest", "motion.clips.{clip}.from: only rest is supported; author the complete motion");
+            ensure!(from == "rest", "motion.clips.{clip}.from: only rest is supported; received {from}");
             Ok(from)
         }
     }
@@ -64,7 +64,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
     for op in j::arr(spec, "ops").iter().filter(|op| matches!(j::s(op, "op"), Some("plant" | "release"))) {
         let key = j::s(op, "limb").unwrap_or("");
         ensure!(rig.limbs.iter().any(|l| l.key == key && l.role == "leg"),
-            "motion.clips.{clip}.ops: {key:?} is not a ground support; use hold for other limbs");
+            "motion.clips.{clip}.ops: {key:?} is not a ground support");
     }
     let (mut bones, mut driven) = (vec![], vec![]);
     let ways = super::bone_tracks::Ways { slides: rig.parts.iter().filter_map(|p| p.slide.map(|(a, r)| (p.bone, a, r))).collect(), glides: &rig.glides };
@@ -101,7 +101,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
                     for l in matches {
                         let unsupported = (l.role == "leg" && ch != "swivel") || (ch == "swivel" && l.joints.len() < 3);
                         if unsupported {
-                            anyhow::bail!("{path}: {} does not support {ch} in this pose; use bone:NAME.rotation or bone:NAME.translation", l.key);
+                            anyhow::bail!("{path}: {} does not support {ch} in this pose", l.key);
                         }
                         if ch == "weight" && !["tracks"].iter().any(|f| {
                             [&l.key, &l.uid].iter().any(|name| spec[*f].get(format!("{name}.hand")).is_some())
@@ -161,6 +161,8 @@ impl Ground {
 /// `motion.clips.NAME.ground`. Its times run to `length`, as the clip's tracks do.
 fn read_ground(clip: &str, spec: &Value, length: f64) -> anyhow::Result<Ground> {
     let at = format!("motion.clips.{clip}.ground");
+    let pointer=format!("/motion/clips/{}/ground",gb_core::diagnostic::pointer(clip));
+    let ground_error=|code:&'static str,path:&str,message:String|gb_core::diagnostic::Diagnostic::error(code,clip,path,message,"");
     let settle = spec["ops"].as_array().into_iter().flatten().find(|o| o["op"] == "settle");
     let plant = spec["ops"].as_array().into_iter().flatten().any(|o| o["op"] == "plant");
     Ok(match spec.get("ground") {
@@ -171,18 +173,22 @@ fn read_ground(clip: &str, spec: &Value, length: f64) -> anyhow::Result<Ground> 
         Some(Value::Bool(true)) => Ground::Always,
         Some(Value::Bool(false)) => {
             if let Some(op) = settle {
-                anyhow::bail!("{at}: the settle op {} rests the body on the ground, but this clip says it is never on the ground. Give the times it is, as [[from, to], ...], or remove the op", op["id"]);
+                anyhow::bail!("{at}: the settle op {} requires ground contact, but this clip says it is never on the ground (ground: false)", op["id"]);
             }
             Ground::Never
         }
         Some(v) => {
             let spans: Vec<[f64; 2]> = serde_json::from_value(v.clone()).with_context(|| format!("{at}: expected true, false, or the times it is on the ground as [[from, to], ...]"))?;
-            anyhow::ensure!(!spans.is_empty(), "{at}: no times given; use false for a clip that is never on the ground");
+            if spans.is_empty(){return Err(ground_error("motion.groundEmpty",&pointer,"empty ground interval list; expected true, false or nonempty [[from, to], ...]".into()).into());}
             let mut last = f64::NEG_INFINITY;
-            for [a, b] in &spans {
-                anyhow::ensure!(*a >= 0. && a < b && *b <= length + 1e-6, "{at}: [{a}, {b}] must run forward within the clip, from 0 to {length}");
-                anyhow::ensure!(*a > last, "{at}: [{a}, {b}] must start after the one before it ends");
-                last = *b;
+            for (i,[a,b]) in spans.iter().enumerate() {
+                let path=format!("{pointer}/{i}");
+                if !(*a>=0. && a<b && *b<=length+1e-6){
+                    let code=if a>=b{"motion.groundIntervalOrder"}else{"motion.groundIntervalBounds"};
+                    return Err(ground_error(code,&path,format!("[{a}, {b}] must run forward within the clip, from 0 to {length}")).into());
+                }
+                if *a<=last {return Err(ground_error("motion.groundIntervalOverlap",&path,format!("[{a}, {b}] starts at {a}; previous interval ends at {last}")).into());}
+                last=*b;
             }
             Ground::During(spans)
         }
@@ -205,7 +211,7 @@ fn root_path(clip: &str, spec: &Value) -> Result<Option<Vec<[f64; 5]>>> {
     if spec["loop"] == true {
         let lap = last[4] / 360.;
         ensure!(last[2].abs() <= 1e-9 && (lap - lap.round()).abs() <= 1e-9,
-            "{path}: a traveling loop currently needs matching start/end height and yaw; use a one-shot for a net turn or climb");
+            "{path}: a traveling loop currently needs matching start/end height and yaw; final height {} recipe units, yaw {} degrees",last[2],last[4]);
     }
     Ok(Some(rows))
 }
@@ -222,7 +228,7 @@ fn sample_root_path(path: &[[f64; 5]], duration: f64, frames: usize, looped: boo
     ensure!(travel.iter().flatten().all(|v| (*v as f32).is_finite()),
         "motion.clips.{name}.rootMotion: interpolated path must fit glTF numbers");
     ensure!(travel.windows(2).all(|w| (w[1][3] - w[0][3]).abs() < 179.0),
-        "motion.clips.{name}.rootMotion: yaw changes too far between baked samples; increase fps");
+        "motion.clips.{name}.rootMotion: maximum yaw change {:.6} degrees between baked samples, required < 179 degrees",travel.windows(2).map(|w|(w[1][3]-w[0][3]).abs()).fold(0.0,f64::max));
     Ok(travel)
 }
 
@@ -263,7 +269,7 @@ fn blend_shapes(name: &str, names: &[String], shape_names: &[String], gains: &[V
                 g[k]*(if k==1 {radial_weights.get(s).unwrap_or(*w)[i] as f64}else{w[i] as f64})).sum::<f64>());
             if long < LEAST_STRETCH || thick < LEAST_STRETCH {
                 let active: Vec<&str> = on.iter().filter(|o| o.2[i] > 0.0).map(|o| shape_names[o.0].as_str()).collect();
-                bail!("clip {name}: at {:.3} s, shapes {} together leave {} {long:.2} times as long and {thick:.2} times as thick; turn one down there, or write one shape that goes as far as you want", duration * i as f64 / frames as f64, active.join(" and "), names[b]);
+                bail!("clip {name}: at {:.3} s, shapes {} together leave {} {long:.2} times as long and {thick:.2} times as thick; minimum allowed factor {LEAST_STRETCH}", duration * i as f64 / frames as f64, active.join(" and "), names[b]);
             }
         }
     }
@@ -331,7 +337,7 @@ pub fn validate_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spe
     let bones = check_tracks(rig, parents, clip, spec)?;
     let path = root_path(clip, spec)?;
     ensure!(spec.get("tracks").is_some() || spec.get("ops").is_some() || path.is_some(),
-        "motion.clips.{clip}: give tracks (an empty object for stillness), ops or rootMotion");
+        "motion.clips.{clip}: no tracks, ops or rootMotion declaration");
     let last = last_key(&parse_tracks(&spec["tracks"]), &bones).max(ops_end(spec)).max(path.as_ref().map_or(0., |k| k.last().unwrap()[0]));
     let length = j::f(spec, "length", last.max(0.1));
     let looped = spec["loop"].as_bool() == Some(true);
@@ -368,7 +374,7 @@ pub(crate) fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usiz
     ensure!(authored_length.is_finite() && authored_length > 0., "motion.clips.{name}.length: expected positive duration");
     if let Some(path) = &path { ensure!((path.last().unwrap()[0] - authored_length).abs() < 1e-9, "motion.clips.{name}.rootMotion: last key must equal clip length {authored_length}"); }
     ensure!(authored_length * fps * rig.names.len() as f64 <= 8_000_000.,
-        "motion.clips.{name}: more than 8 million bone samples; check key times, chain delay, length and fps");
+        "motion.clips.{name}: more than 8 million bone samples: estimated {} (duration {authored_length}s, fps {fps}, {} bones)",authored_length*fps*rig.names.len() as f64,rig.names.len());
     let looped = spec["loop"] == true;
     let mut compiled_ops = super::ops::compile_checked(rig, parents, name, spec, false, authored_length, looped)?;
     let mut an = Animator::new(rig.clone());
@@ -384,7 +390,7 @@ pub(crate) fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usiz
     let sliding = looped && compiled_ops.as_ref().is_some_and(|c| c.ops.iter().any(|o| o.hold.as_ref().is_some_and(|h| h.at.as_ref().is_some_and(|w| w.slides()))));
     let frames = ((authored_length * fps).round() as usize).max(if sliding { MIN_CYCLE_KEYS } else { 2 });
     if sliding { ensure!(frames.saturating_mul(rig.names.len()) <= 8_000_000,
-        "motion.clips.{name}: more than 8 million bone samples; check key times, chain delay, length and fps"); }
+        "motion.clips.{name}: more than 8 million bone samples: {} samples ({} frames, {} bones)",frames.saturating_mul(rig.names.len()),frames,rig.names.len()); }
     let length=authored_length;
     let dt=length/frames as f64;
     let ty = if looped { "locomotion" } else { "action" };
@@ -721,7 +727,7 @@ fn check_typed_contacts(
                     .flat_map(|ph| [ph, ph + 1.]).filter(|&u| u >= *a && u < b)
                     .map(|u| (((u.rem_euclid(1.) * frames as f64).round() as usize).min(frames), false)).collect()
             };
-            ensure!(!held.is_empty(), "motion.typedContact: clip {clip}: plant {id:?} has no sampled contact keys; increase fps or widen the interval");
+            ensure!(!held.is_empty(), "motion.typedContact: clip {clip}: plant {id:?} has no sampled contact keys in {:.6}..{:.6}s ({frames} frame intervals over {duration}s)",a*duration,b*duration);
             let (start, second) = held.first().copied().unwrap_or((0, false));
             let point = |f: usize, second: bool| {
                 let p = grounds[f][k];
@@ -734,7 +740,7 @@ fn check_typed_contacts(
                 let t = f as f64 / frames as f64 * duration;
                 if !stance[f][k] {
                     let cause = format!("the authored contact is {:.3} from the ground", heights[f][k]);
-                    bail!("motion.typedContact: clip {clip}: plant {id:?} holds {key} from {:.3} to {:.3} s, but at {t:.3} s the support is not planted: {cause}. Plant and release check the baked contact; they do not hold the foot. Plant where the base clip is in stance, or change the edit that lifts it.",
+                    bail!("motion.typedContact: clip {clip}: plant {id:?} holds {key} from {:.3} to {:.3} s, but at {t:.3} s the support is not planted: {cause}. Plant and release check the baked contact; they do not hold the foot.",
                         a * duration, (b * duration).min(if looped { 2. * duration } else { duration }));
                 }
                 let p = point(f, second);

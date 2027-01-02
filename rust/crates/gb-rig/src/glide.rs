@@ -178,10 +178,10 @@ pub fn glides(recipe: &Value, s: &mut Scene) -> Result<Vec<Glide>> {
             let Some(l) = v.get(key) else { return Ok(None) };
             let path = format!("{root}/{key}");
             unknown(l, &keys(&LANE), &path, rid, key)?;
-            let way = j::v3(&l["way"]).filter(|a| len(*a) > 1e-9).map(norm).ok_or_else(|| bad(format!("{path}/way"), "way is the direction it goes, [x, y, z]".into(), "Write it in the recipe's space, such as [0, 0, 1] for forwards"))?;
+            let way = j::v3(&l["way"]).filter(|a| len(*a) > 1e-9).map(norm).ok_or_else(|| bad(format!("{path}/way"), "way is the direction it goes, [x, y, z]".into(), "way is a nonzero vector in recipe coordinates"))?;
             let r: Vec<f64> = j::nums(&l["range"]);
             if r.len() != 2 || !(r[0] <= 0.0 && r[1] >= 0.0 && r[1] - r[0] > 1e-9 && r.iter().all(|x| x.is_finite())) {
-                return Err(bad(format!("{path}/range"), "range is [least, most], with 0 in it for where the root is built".into(), "Write distances over the surface, such as [-0.1, 0.1]"));
+                return Err(bad(format!("{path}/range"), "range is [least, most], with 0 in it for where the root is built".into(), "range is measured in recipe units"));
             }
             Ok(Some((way, [r[0], r[1]])))
         };
@@ -209,12 +209,12 @@ pub fn glides(recipe: &Value, s: &mut Scene) -> Result<Vec<Glide>> {
             let start = start(&host, me.position, tip.map(|t| sub(t, me.position))).ok_or_else(|| bad(format!("{root}/on"), format!("{} is not in or on {}", me.name, s.regions[region as usize]), "Name the part it hangs from in `on`. It must be made of clay"))?;
             let normal = host.out(start);
             let way = { let w = flip(along.0); sub(w, scale(normal, dot(w, normal))) };
-            if len(way) < 0.2 { return Err(bad(format!("{root}/along/way"), "it points straight in or out of the skin there".into(), "Give a direction that runs over the surface")); }
+            if len(way) < 0.2 { return Err(bad(format!("{root}/along/way"), "it points straight in or out of the skin there".into(), "The direction must have a tangential component of at least 0.2 at this surface")); }
             let way = norm(way);
             let mut side = cross(way, normal);
             if let Some((w, _)) = across {
                 let d = dot(flip(w), side);
-                if d.abs() < 0.2 { return Err(bad(format!("{root}/across/way"), "it runs the same way as `along`, or straight out of the skin".into(), "Give a direction that crosses the path")); }
+                if d.abs() < 0.2 { return Err(bad(format!("{root}/across/way"), "it runs the same way as `along`, or straight out of the skin".into(), "The across direction must have a transverse component of at least 0.2")); }
                 side = scale(side, d.signum());
             } else if suffix == "_R" { side = scale(side, -1.0); }
             let ranges = [along.1, across.map_or([0.0; 2], |a| a.1)];
@@ -231,13 +231,13 @@ pub fn glides(recipe: &Value, s: &mut Scene) -> Result<Vec<Glide>> {
                 return Err(bad(format!("{root}/on"), format!("{} moves with {}, so it can't be what that glides over", s.regions[region as usize], own.0), "Name a part that the limb doesn't carry"));
             }
             let far = ranges.iter().map(|r| r[1].max(-r[0])).fold(0.0f64, |a, b| a.hypot(b));
-            let blend = match v.get("blend") { None => 3.0 * far, Some(b) => b.as_f64().filter(|b| b.is_finite() && *b > 0.0).ok_or_else(|| bad(format!("{root}/blend"), "blend is a distance above 0".into(), "Leave it out for one that fits the range"))? };
+            let blend = match v.get("blend") { None => 3.0 * far, Some(b) => b.as_f64().filter(|b| b.is_finite() && *b > 0.0).ok_or_else(|| bad(format!("{root}/blend"), "blend is a distance above 0".into(), &format!("blend accepts a positive finite distance; default {}", 3.0 * far)))? };
             // The skin eases over the blend. Past this it would run over itself.
-            if blend < 1.6 * far { return Err(bad(format!("{root}/blend"), format!("{blend} is too short for skin to follow {far:.3} without folding over"), &format!("Use at least {:.3}, or shorten the range", 1.6 * far))); }
+            if blend < 1.6 * far { return Err(bad(format!("{root}/blend"), format!("{blend} is too short for skin to follow {far:.3} without folding over"), &format!("Minimum blend for the declared range is {:.3}", 1.6 * far))); }
             let carrier = match me.name.strip_suffix("_L").map(|n| (n, "_L")).or_else(|| me.name.strip_suffix("_R").map(|n| (n, "_R"))) { Some((n, side)) => format!("{n}_glide{side}"), None => format!("{}_glide", me.name) };
             if place(&carrier).is_some() { return Err(bad(format!("{root}/bone"), format!("there is already a bone {carrier}"), "Rename it")); }
             let g = Glide { name: format!("{name}{suffix}"), on: s.regions[region as usize].clone(), bone: me.name.clone(), carrier, range: ranges, blend, stay, at, places, holds, shapes: vec![], near: vec![] };
-            check(&g, me.position).map_err(|m| bad(root.clone(), m, "Shorten the range, or move the root closer to the skin"))?;
+            check(&g, me.position).map_err(|m| bad(root.clone(), m, ""))?;
             out.push((g, b));
         }
     }
@@ -246,7 +246,7 @@ pub fn glides(recipe: &Value, s: &mut Scene) -> Result<Vec<Glide>> {
     let mut order: Vec<Glide> = vec![];
     while !out.is_empty() {
         let Some(i) = (0..out.len()).find(|&i| (0..out.len()).all(|k| k == i || !waits(&out[i], &out[k]))) else {
-            return Err(bad(format!("/rig/glides/{}", out[0].0.name.trim_end_matches("_L").trim_end_matches("_R")), "these glide over each other".into(), "Let one of them glide over the body"));
+            return Err(bad(format!("/rig/glides/{}", out[0].0.name.trim_end_matches("_L").trim_end_matches("_R")), "these glide over each other".into(), "Overlapping glides are not supported"));
         };
         order.push(out.remove(i).0);
     }
@@ -325,8 +325,11 @@ fn check(g: &Glide, root: V3) -> std::result::Result<(), String> {
             let next = at(x, y).ok_or_else(|| format!("the surface folds {x:.3} along"))?;
             let (skin, bone) = (sub(next.1.at, here.1.at), sub(next.0, here.0));
             let _ = r;
-            if dot(next.1.axes[1], here.1.axes[1]) < 0.7 { return Err(format!("the surface turns too sharply {u:.3} along and {v:.3} across for a root to follow")); }
-            if dot(bone, skin) < 0.1 * dot(skin, skin) { return Err(format!("the root is so far under the skin that it hardly moves, or goes backwards, {name} the path at {u:.3} and {v:.3}")); }
+            let normal_dot = dot(next.1.axes[1], here.1.axes[1]);
+            if normal_dot < 0.7 { return Err(format!("the surface turns too sharply {u:.3} along and {v:.3} across for a root to follow: adjacent normal dot {normal_dot:.6}, minimum 0.7")); }
+            let projection = dot(bone, skin);
+            let minimum = 0.1 * dot(skin, skin);
+            if projection < minimum { return Err(format!("root movement projection onto skin movement is {projection:.6}, minimum {minimum:.6}, {name} the path at {u:.3} and {v:.3}")); }
         }
     } }
     Ok(())

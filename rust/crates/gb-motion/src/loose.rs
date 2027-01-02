@@ -100,8 +100,11 @@ pub(crate) fn affordable(asset: &Asset, clip: &Clip) -> anyhow::Result<()> {
         let steps = subs * cycles * frames as f64 * l.count as f64;
         if steps <= STEPS { continue; }
         let spaced = l.step();
-        anyhow::bail!("clip {}: loose area {} would take {steps:.0} steps to work out, over the {STEPS:.0} allowed. Its wave runs at {} with patches {spaced:.4} apart. Lower speed to about {:.3}, use fewer links, or shorten the clip",
-            clip.name, a.name.rsplit_once("_1").map_or(a.name.clone(), |(n, side)| format!("{n}{side}")), round_dp(l.pull.sqrt() * spaced, 3), l.pull.sqrt() * spaced * 0.9 * STEPS / steps);
+        return Err(gb_core::diagnostic::Diagnostic::error(
+            "motion.looseBudget",&a.source_name,format!("/loose/{}",gb_core::diagnostic::pointer(&a.source_name)),
+            format!("clip {}: linked area {} estimated steps {steps:.0}; limit {STEPS:.0}; speed {}; links {}; patch spacing {spaced:.4}; duration {} seconds",
+                clip.name,a.name,round_dp(l.pull.sqrt()*spaced,3),l.count,clip.duration),
+            "The estimated work exceeds the linked-area step budget").into());
     }
     Ok(())
 }

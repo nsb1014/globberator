@@ -249,12 +249,12 @@ pub fn tell(clip: &mut Clip, all: &[Miss]) {
             if let Some((by, t, shape)) = m.shape.as_ref().filter(|s| s.0 > 0.25 * m.by) {
                 h["skinFollows"] = json!({"by": round_dp(*by, 5), "time": round_dp(*t, 4), "shape": shape});
                 h["code"] = json!("motion.holdSkinFollows");
-                h["reason"] = json!(if m.copy { format!("shape {shape} moves the skin under the grip at another moment than in the clip that this copies, because skin gives way in seconds and the copy has other times; give the hold a clip of its own, or keep nearer to the speed of the source") } else { format!("shape {shape} still moves the skin under the grip after the hold is solved twice, because the hold changes what moves it; hold a place it leaves alone") });
+                h["reason"] = json!(if m.copy { format!("shape {shape} moves the skin under the grip at a different time from the source clip; skin deformation runs in seconds and the copy has different timing") } else { format!("shape {shape} still moves the skin under the grip after two hold solves; solving the hold changes what drives the shape") });
             } else {
                 h["code"] = json!("motion.holdOutOfReach");
                 h["reason"] = if h[SKIN]["sceneTarget"].is_object() {
-                    json!("a correction or refinement after the hold moves the grip off the scene target; inspect the final pose and revise that motion")
-                } else {json!("a glide or a link that comes after the hold moves it off; hold something that they leave alone")};
+                    json!("a correction or refinement after the hold moves the grip off the scene target")
+                } else {json!("a glide or link applied after the hold moves the grip off the solved target")};
             }
         }
     }

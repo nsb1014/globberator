@@ -499,7 +499,7 @@ pub fn ensure_valid(report: &Value) -> anyhow::Result<()> {
 pub(crate) fn readable(g: &Glb) -> Result<()> {
     let doc = &g.json;
     if let Some(x) = list(doc, "extensionsRequired").iter().filter_map(Value::as_str).find(|x| !harmless(x)) {
-        bail!("the file needs {x}, which native review cannot read; export it without compression or extensions");
+        bail!("the file needs {x}, which native review cannot read");
     }
     let index = |v: &Value, of: &str| -> Result<usize> {
         v.as_u64().map(|i| i as usize).filter(|&i| i < list(doc, of).len()).with_context(|| format!("the file points to {of} entry {v}, which it does not have"))
@@ -512,10 +512,10 @@ pub(crate) fn readable(g: &Glb) -> Result<()> {
         for c in list(n,"children"){index(c,"nodes")?;}
         if let Some(mi)=n.get("mesh"){index(mi,"meshes")?;}
         let name=n["name"].as_str().unwrap_or("a mesh");
-        if n["extensions"].get("EXT_mesh_gpu_instancing").is_some(){bail!("{name} is drawn many times with EXT_mesh_gpu_instancing, which native review cannot read; export real copies");}
+        if n["extensions"].get("EXT_mesh_gpu_instancing").is_some(){bail!("{name} is drawn many times with EXT_mesh_gpu_instancing, which native review cannot read");}
         for p in list(&doc["meshes"][n["mesh"].as_u64().unwrap_or(u64::MAX) as usize],"primitives"){
-            ensure!(p["mode"].as_u64().unwrap_or(4)==4,"{name} holds points, lines or triangle strips; export plain triangles");
-            ensure!(p["attributes"].get("JOINTS_1").is_none(),"{name} has more than four bone weights per vertex; limit weights to four and export again");
+            ensure!(p["mode"].as_u64().unwrap_or(4)==4,"{name} holds points, lines or triangle strips; native review accepts triangles");
+            ensure!(p["attributes"].get("JOINTS_1").is_none(),"{name} has more than four bone weights per vertex; native review accepts at most four");
             if let Some(v)=p.get("indices"){index(v,"accessors")?;}
             if n.get("skin").is_some(){ensure!(p["attributes"].get("JOINTS_0").is_some()&&p["attributes"].get("WEIGHTS_0").is_some(),"{name} has a skeleton but no skin weights");}
         }

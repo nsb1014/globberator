@@ -48,8 +48,7 @@ pub fn list(recipe: &Recipe) -> Result<Value> {
     }
     Ok(json!({
         "available": available, "provisional": json!({}), "blocked": blocked,
-        "verification": {"state":"notBaked","scope":"Declared clips and structural planner routes, not verified joint ranges or playback. An available clip may need explicit joint intent or target adjustments."},
-        "next": "Author a named motion.clips entry using tracks, ops (including holds), explicit rootMotion or a declared copy or blend. Select declared names with motion.include or --clips. rig resolve shows joint intent; motion plan explains the route. See motion-controls."
+        "verification": {"state":"notBaked","scope":"Declared clips and structural planner routes; joint ranges and playback have not been verified."}
     }))
 }
 
@@ -65,6 +64,7 @@ mod tests {
         assert_eq!(blank["available"], json!([]));
         assert_eq!(blank["provisional"], json!({}));
         assert_eq!(blank["blocked"], json!({}));
+        assert!(blank.get("next").is_none());
         r["motion"] = json!({"include":["arbitrary"], "clips":{
             "arbitrary":{"length":1,"tracks":{}},
             "walk":{"length":1,"tracks":{}},
@@ -79,6 +79,7 @@ mod tests {
         assert!(declared["blocked"]["broken"].is_string());
         assert!(declared["blocked"]["cycleA"].is_string());
         assert!(declared["blocked"]["cycleB"].is_string());
+        assert!(declared.get("next").is_none());
         Ok(())
     }
 }

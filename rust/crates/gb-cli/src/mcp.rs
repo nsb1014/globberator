@@ -262,7 +262,7 @@ pub fn handle(msg: &Value) -> Option<Value> {
             "protocolVersion": msg["params"]["protocolVersion"].as_str().unwrap_or(PROTOCOL),
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "globberator", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": format!("Globberator modeling, rigging and animation. find discovers tools and fields; help COMMAND describes arguments and listed sections (results for report meanings); describe with field gives exact recipe facts. Optional skills: skills with an exact name reads one.\n{}", gb_tools::skills::mcp_descriptions()),
+            "instructions": format!("Globberator is a code-first 3D engine for fast edit-to-picture feedback. try, render and rom return color pictures directly in the reply: recipe, GLB, clip or joint range (attachment limits apply). find discovers tools and fields; help COMMAND gives arguments and sections (results for report meanings); describe with field gives exact recipe facts. Optional skills: skills with an exact name reads one.\n{}", gb_tools::skills::mcp_descriptions()),
         }),
         "ping" => json!({}),
         "tools/list" => json!({"tools": tools()}),
@@ -647,8 +647,15 @@ mod tests {
     fn protocol() {
         let init = handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})).unwrap();
         assert_eq!(init["result"]["serverInfo"]["name"], "globberator");
+        let instructions=init["result"]["instructions"].as_str().unwrap();
+        assert!(instructions.contains("try, render and rom return color pictures directly in the reply"),"{instructions}");
         assert!(handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
         let list = handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
+        for name in ["try","render","rom"] {
+            let description=list["result"]["tools"].as_array().unwrap().iter().find(|t|t["name"]==name).unwrap()["description"].as_str().unwrap();
+            assert!(description.contains("Returns color pictures"),"{name}: {description}");
+            if name!="rom" {assert!(description.contains("whole clip"),"{name}: {description}");}
+        }
         assert!(list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "validate"));
         assert!(!list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"]=="check" || t["name"]=="inspect"));
         for (tool,args,word) in [("check",json!({"glb":"not-opened.glb"}),"validate --glb FILE"),
@@ -868,7 +875,7 @@ mod tests {
                 assert_eq!(error, crate::error_json(&cli.unwrap_err()));
                 assert_eq!(error["diagnostic"]["code"], "rig.unknownTip");
                 assert_eq!(error["diagnostic"]["path"], "/limbs/0/tip/part");
-                assert_eq!(error["diagnostic"]["fix"], "author the tip with `prims`");
+                assert_eq!(error["diagnostic"]["fix"], "The accepted tip generator is prims.");
             }
         }
         std::fs::remove_file(tip_path).unwrap();

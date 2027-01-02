@@ -39,12 +39,12 @@ impl Blend {
             ensure!(raw.is_object() && ["blend","copy"].iter().all(|k| raw.get(k).is_none()),
                 "{at}.blend: {source:?} must be a directly authored rest clip, not another blend or copy");
             ensure!(!gb_core::json::arr(recipe.get("motion"),"corrections").iter().any(|r|r["clip"]==source.as_str()),
-                "{at}.blend: {source:?} has clip corrections; incorporate them in its authored tracks before blending");
+                "{at}.blend: {source:?} has clip corrections; source clip corrections are not supported by blend");
             // Typed plant/release marks are useful here. Solved anchors and
             // postprocess reports cannot be interpolated as pose channels.
             ensure!(raw.get("ops").is_none_or(|v|v.as_array().is_some_and(|rows|rows.iter().all(|r|matches!(r["op"].as_str(),Some("plant"|"release"))))),
-                "{at}.blend: {source:?} has procedural ops other than plant/release; blend direct authored tracks first");
-            ensure!(raw.get("drift").is_none(), "{at}.blend: {source:?} has a drift correction; author the blend's motion directly");
+                "{at}.blend: {source:?} has procedural ops other than plant/release; blend sources allow only plant/release ops");
+            ensure!(raw.get("drift").is_none(), "{at}.blend: {source:?} has a drift correction; source drift is not supported by blend");
         }
         let weight = spec["weight"].as_f64().filter(|x| (0.0..=1.).contains(x)).with_context(|| format!("{at}.weight: expected a number in [0,1]"))?;
         let speed = match spec.get("speed") {
@@ -54,7 +54,7 @@ impl Blend {
         let pairs: Vec<[f64;2]> = spec.get("phasePairs").map(|v| serde_json::from_value(v.clone())).transpose().with_context(|| format!("{at}.phasePairs: expected [[phase in first, phase in second], ...]"))?.unwrap_or_default();
         ensure!(pairs.len() <= 256 && pairs.iter().flatten().all(|x| *x>0. && *x<1.) &&
             pairs.windows(2).all(|w| w[0][0]<w[1][0] && w[0][1]<w[1][1]),
-            "{at}.phasePairs: give increasing interior phase pairs in (0,1)");
+            "{at}.phasePairs: expected increasing interior phase pairs in (0,1)");
         Ok(Self { sources, weight, speed, pairs })
     }
 
@@ -76,7 +76,7 @@ impl Blend {
         ensure!(d.iter().all(|x|*x>0. && x.is_finite()), "blend source duration unresolved");
         let specs=[0,1].map(|i|&recipe.get("motion")["clips"][&self.sources[i]]);
         let looped=specs[0]["loop"]==true;
-        ensure!(looped==(specs[1]["loop"]==true),"blend: loop and one-shot endpoints differ; author a transition clip");
+        ensure!(looped==(specs[1]["loop"]==true),"motion.clips.{name}.blend: source loop values differ ({}={}, {}={}); both sources must have matching loop values",self.sources[0],looped,self.sources[1],specs[1]["loop"]==true);
         let travel=specs[0].get("rootMotion").is_some();
         ensure!(travel==specs[1].get("rootMotion").is_some(),"blend: both sources must use explicit rootMotion or both omit it");
         let distances=[0,1].map(|i| {
@@ -88,14 +88,14 @@ impl Blend {
 
     pub fn make(&self, asset:&Asset, name:&str, clips:[&Clip;2], fps:f64)->Result<Clip> {
         let at=format!("motion.clips.{name}.blend");
-        ensure!(asset.layout.glides.is_empty() && asset.layout.layers.pieces.is_empty(), "{at}: glides/layers need an authored destination rather than interpolation of their solved poses");
+        ensure!(asset.layout.glides.is_empty() && asset.layout.layers.pieces.is_empty(), "{at}: rig has {} glides and {} layers; blend does not interpolate their solved poses",asset.layout.glides.len(),asset.layout.layers.pieces.len());
         let [a,b]=clips;
         let d=[a.duration,b.duration];
-        ensure!(a.report["loop"]==b.report["loop"], "{at}: loop and one-shot endpoints differ; author a transition clip");
+        ensure!(a.report["loop"]==b.report["loop"], "{at}: source loop values differ ({}={}, {}={}); both sources must have matching loop values",a.name,a.report["loop"],b.name,b.report["loop"]);
         for c in clips {
             ensure!(c.report["holds"].as_array().is_none_or(|x|x.is_empty()) && c.report["sourceSceneHolds"].is_null() && c.glides.is_empty() && c.settle_pressure.is_empty() &&
                 c.report["secondary"].as_array().is_none_or(|x|x.is_empty()) && c.report["missingIkRotationRequests"].is_null(),
-                "{at}: source {} uses solved holds, glides, settle pressure or secondary motion; blend direct motion before authoring those corrections",c.name);
+                "{at}: source {} has unsupported solved data: holds={}, sceneHolds={}, glides={}, settlePressure={}, secondary={}, unresolvedIK={}",c.name,c.report["holds"].as_array().map_or(0,Vec::len),!c.report["sourceSceneHolds"].is_null(),c.glides.len(),c.settle_pressure.len(),c.report["secondary"].as_array().map_or(0,Vec::len),!c.report["missingIkRotationRequests"].is_null());
         }
         ensure!(a.report["grounded"]==b.report["grounded"] && a.report["groundIntent"]==b.report["groundIntent"], "{at}: incompatible ground intent");
         let event_rows=|c:&Clip|->Result<Vec<(f64,String,String)>> {
@@ -109,8 +109,14 @@ impl Blend {
             Ok(result)
         };
         let ea=event_rows(a)?; let eb=event_rows(b)?;
-        ensure!(ea.len()==eb.len() && ea.iter().zip(&eb).all(|(a,b)|a.1==b.1 && a.2==b.2),
-            "{at}: incompatible support event order or identities; author a transition rather than interpolating different support topologies");
+        let mismatch=ea.iter().zip(&eb).position(|(a,b)|a.1!=b.1 || a.2!=b.2);
+        if ea.len()!=eb.len() || mismatch.is_some() {
+            let detail=mismatch.map_or_else(String::new,|i|format!("; event {i}: {}={} {}, {}={} {}",a.name,ea[i].1,ea[i].2,b.name,eb[i].1,eb[i].2));
+            return Err(gb_core::diagnostic::Diagnostic::error(
+                "motion.blendSupportEvents",name,format!("/motion/clips/{}/blend",gb_core::diagnostic::pointer(name)),
+                format!("{} has {} support events, {} has {}{detail}",a.name,ea.len(),b.name,eb.len()),
+                "Blend requires equal event counts and matching support identities and event order").into());
+        }
         let mut pairs=vec![[0.,0.],[1.,1.]];
         pairs.extend(self.pairs.iter().copied());
         pairs.extend(ea.iter().zip(&eb).map(|(a,b)|[a.0,b.0]));
@@ -124,7 +130,9 @@ impl Blend {
         for (a,b) in sa.iter().zip(&sb) { pairs.extend([[a[0],b[0]],[a[1],b[1]]]); }
         pairs.sort_by(|a,b|a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
         pairs.dedup_by(|a,b|(a[0]-b[0]).abs()<1e-6 && (a[1]-b[1]).abs()<1e-6);
-        ensure!(pairs.windows(2).all(|w|w[1][0]-w[0][0]>1e-6 && w[1][1]-w[0][1]>1e-6), "{at}: source events/landmarks cannot be aligned monotonically (simultaneous vs separate or reordered); author a transition");
+        if let Some(w)=pairs.windows(2).find(|w|!(w[1][0]-w[0][0]>1e-6 && w[1][1]-w[0][1]>1e-6)) {
+            anyhow::bail!("{at}: source phase pairs {:?} and {:?} do not increase by more than 1e-6 in both clips",w[0],w[1]);
+        }
         let midpoint = |p:[f64;2]|self.mix(p[0],p[1]);
         let mapped:Vec<_>=pairs.iter().map(|&p|midpoint(p)).collect();
         let interp=|x:f64, from:&[f64], values:&[f64]| {
@@ -133,7 +141,7 @@ impl Blend {
             values[i]*(1.-s)+values[i+1]*s
         };
         let phase=[0,1].map(|i|pairs.iter().map(|p|p[i]).collect::<Vec<_>>());
-        ensure!(a.report["authoredRootMotion"]==b.report["authoredRootMotion"],"{at}: both sources must use explicit rootMotion or both omit it; declare a stationary root path explicitly if needed");
+        ensure!(a.report["authoredRootMotion"]==b.report["authoredRootMotion"],"{at}: authoredRootMotion values differ ({}={}, {}={}); both sources must declare rootMotion or both omit it",a.name,a.report["authoredRootMotion"],b.name,b.report["authoredRootMotion"]);
         let roots:Vec<Vec<[f64;4]>>=clips.iter().map(|c| if c.report["authoredRootMotion"]==true {
             serde_json::from_value(c.report["travel"].clone()).context("blend requires explicit source journey samples")
         } else {Ok(vec![[0.;4];c.times.len()])}).collect::<Result<_>>()?;
@@ -143,12 +151,12 @@ impl Blend {
         }
         if a.report["loop"]==true && self.weight>0. && self.weight<1. {
             ensure!((roots[0].last().unwrap()[3]-roots[1].last().unwrap()[3]).abs()<1e-6,
-                "{at}: source root yaw has different loop winding; author a transition rather than an open seam");
+                "{at}: source root yaw loop winding differs ({}={}°, {}={}°); required difference below 1e-6°",a.name,roots[0].last().unwrap()[3],b.name,roots[1].last().unwrap()[3]);
         }
         let delta=[0,1].map(|i| [0,1,2].map(|k|roots[i].last().unwrap()[k]-roots[i][0][k]));
         let distance=delta.map(len);
         if distance.iter().all(|&x|x>1e-9) {
-            ensure!(dot(norm(delta[0]),norm(delta[1]))>0.99999,"{at}: source travel directions differ; author a transition");
+            ensure!(dot(norm(delta[0]),norm(delta[1]))>0.99999,"{at}: source travel direction dot product is {}; required greater than 0.99999",dot(norm(delta[0]),norm(delta[1])));
         }
         let duration=self.period(d,distance)?;
         let frames=(duration*fps).ceil().max(2.);

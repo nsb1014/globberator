@@ -114,10 +114,19 @@ fn mistakes_are_named() {
     let mut malformed = named(json!(false)).0;
     malformed["motion"]["clips"]["haul"]["ground"] = json!("ice");
     let e = Recipe::from_value(malformed).unwrap_err();
-    assert_eq!(e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap().path, "/motion/clips/haul/ground");
-    for (ground, says) in [(json!([]), "use false"), (json!([[1, 3]]), "within the clip, from 0 to 2"), (json!([[1, 0.5]]), "must run forward"), (json!([[0, 1], [0.5, 2]]), "after the one before it ends")] {
-        let e = format!("{:#}", judged(&named(ground.clone())).err().unwrap_or_else(|| panic!("{ground} built")));
-        assert!(e.contains("motion.clips.haul.ground") && e.contains(says), "{e}");
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("recipe.invalidField","/motion/clips/haul/ground"));
+    assert!(d.message.contains("\"ice\""),"{d:?}");
+    for (ground,code,path,values) in [
+        (json!([]),"motion.groundEmpty","/motion/clips/haul/ground",vec![]),
+        (json!([[1,3]]),"motion.groundIntervalBounds","/motion/clips/haul/ground/0",vec!["[1, 3]","2"]),
+        (json!([[1,0.5]]),"motion.groundIntervalOrder","/motion/clips/haul/ground/0",vec!["[1, 0.5]"]),
+        (json!([[0,1],[0.5,2]]),"motion.groundIntervalOverlap","/motion/clips/haul/ground/1",vec!["[0.5, 2]","1"]),
+    ]{
+        let err=judged(&named(ground.clone())).err().unwrap_or_else(||panic!("{ground} built"));
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{ground}: {err:#}"));
+        assert_eq!((d.code,d.path.as_str(),d.id.as_str()),(code,path,"haul"),"{ground}: {err:#}");
+        for value in values {assert!(d.message.contains(value),"{ground}: {d:?}");}
     }
 }
 

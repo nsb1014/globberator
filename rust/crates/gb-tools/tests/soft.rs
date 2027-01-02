@@ -377,16 +377,39 @@ fn shift(f: &File) -> f64 { 0.45 - f.glb.joint_positions(None, 0.0).unwrap().int
 
 #[test]
 fn what_makes_no_sense_is_refused_with_where_it_is() {
-    let fails = |v: Value| build(&soft(seal(), v)).err().map(|e| format!("{e:#}")).unwrap_or_default();
-    for (v, says) in [
-        (json!({"depth": 0.05}), "/soft/side/by"),
-        (json!({"by": ["fin"]}), "/soft/side/depth"),
-        (json!({"by": ["wing"], "depth": 0.05}), "Name one of: body, fin_L"),
-        (json!({"by": ["fin"], "depth": 0.4}), "Lower depth to"),
-        (json!({"by": ["fin"], "depth": 0.05, "edge": 0.03}), "Use at least"),
-        (json!({"by": ["fin"], "depth": 0.05, "mask": {"sphere": [3, 3, 3]}}), "misses the skin"),
-        (json!({"by": ["fin"], "depth": 0.05, "bounce": 1}), "bounce"),
-    ] { let e = fails(v.clone()); assert!(e.contains(says), "{v}: {e}"); }
+    use gb_core::diagnostic::Diagnostic;
+    let numbers=|s:&str|s.split_whitespace().filter_map(|x|x.trim_end_matches([';',',',':']).parse::<f64>().ok()).collect::<Vec<_>>();
+    for (v,code,path) in [
+        (json!({"depth":0.05}),"recipe.invalidField","/soft/side/by"),
+        (json!({"by":["fin"]}),"recipe.invalidField","/soft/side/depth"),
+        (json!({"by":["wing"],"depth":0.05}),"recipe.invalidField","/soft/side/by/0"),
+        (json!({"by":["fin"],"depth":0.4}),"soft.tooDeep","/soft/side/depth"),
+        (json!({"by":["fin"],"depth":0.05,"edge":0.03}),"recipe.invalidField","/soft/side/edge"),
+        (json!({"by":["fin"],"depth":0.05,"mask":{"sphere":[3,3,3]}}),"soft.missesSkin","/soft/side/mask"),
+        (json!({"by":["fin"],"depth":0.05,"bounce":1}),"recipe.unknownField","/soft/side/bounce"),
+    ] {
+        let e=build(&soft(seal(),v.clone())).err().expect("it built");
+        let d=e.downcast_ref::<Diagnostic>().unwrap_or_else(||panic!("expected typed refusal for {v}: {e:#}"));
+        assert_eq!((d.code,d.path.as_str()),(code,path),"{v}: {d}");
+        match (code,path) {
+            ("soft.tooDeep",_)=>{
+                let a=numbers(&d.message);let max=numbers(&d.fix);
+                assert_eq!((a.len(),max.len()),(2,1),"{d}");
+                assert_eq!(a[0],0.4);
+                assert!((max[0]-0.4*a[1]).abs()<0.0001 && a[0]>max[0],"{d}");
+            },
+            ("soft.missesSkin",_)=>assert_eq!(numbers(&d.fix),[0.,3.],"{d}"),
+            (_,"/soft/side/by/0")=>{
+                assert!(d.message.contains("wing"),"{d}");
+                assert!(d.fix.contains("body")&&d.fix.contains("fin_L"),"{d}");
+            },
+            (_,"/soft/side/edge")=>{
+                assert_eq!(numbers(&d.message),[0.03,0.05],"{d}");
+                assert_eq!(numbers(&d.fix),[0.0375],"{d}");
+            },
+            _=>{},
+        }
+    }
 }
 
 /// The furthest in and out over a clip, at its keys and between them, straight from the file.

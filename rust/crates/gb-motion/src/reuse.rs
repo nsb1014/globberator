@@ -56,11 +56,11 @@ impl Copy {
         let of = source(spec).with_context(|| format!("{at}.copy: expected the name of a clip"))?.to_owned();
         let keys = COPY_FIELDS.map(|f| f.key);
         if let Some(k) = spec.as_object().unwrap().keys().find(|k| !keys.contains(&k.as_str())) {
-            bail!("{at}.{k}: a copy takes only {}. To change the motion itself, edit {of}, or author a clip of its own", keys.join(", "));
+            bail!("{at}.{k}: a copy takes only {}; source clip {of:?}", keys.join(", "));
         }
         let flag = |k: &str| match spec.get(k) { None => Ok(None), Some(v) => v.as_bool().map(Some).with_context(|| format!("{at}.{k}: expected true or false")) };
         let number = |k: &str| spec[k].as_f64().filter(|x| x.is_finite()).with_context(|| format!("{at}.{k}: expected a number"));
-        ensure!(["speed", "length", "timing"].iter().filter(|k| spec.get(**k).is_some()).count() < 2, "{at}: give one of speed, length and timing");
+        ensure!(["speed", "length", "timing"].iter().filter(|k| spec.get(**k).is_some()).count() < 2, "{at}: expected at most one of speed, length and timing");
         let pace = if spec.get("speed").is_some() {
             let x = number("speed")?;
             ensure!(x.abs() >= 0.01 && x.abs() <= 100., "{at}.speed: expected 0.01 to 100 times as fast, or below 0 to play it backwards");
@@ -126,7 +126,7 @@ impl Copy {
         let frames = (duration * fps.max(1. / step) - 1e-6).ceil().max(2.);
         // Counted before anything is made, so that no timing can take long to refuse.
         let passes: f64 = c.windows(2).map(|w| (w[1].1 - w[0].1).abs() / step).sum();
-        ensure!((frames + passes) * bones <= SAMPLES, "{at}.timing: it is {duration:.4} seconds long and plays {:.1} times through {}, more than 8 million bone samples. Play less of it, or make it shorter", passes * step / lasts, self.of);
+        ensure!((frames + passes) * bones <= SAMPLES, "{at}.timing: it is {duration:.4} seconds long and plays {:.1} times through {}, more than 8 million bone samples: estimated {}", passes * step / lasts, self.of, (frames+passes)*bones);
         let marks = moments(from);
         let near = gap(duration);
         let mut out: Vec<(f64, f64)> = vec![];
@@ -196,15 +196,15 @@ impl Copy {
                 self.keys(&at, &c, from, &clock, fps, bones)?
             }
         };
-        ensure!(keys.len() as f64 * bones <= SAMPLES, "{at}: more than 8 million bone samples; make it shorter");
-        ensure!(duration * fps * bones <= SAMPLES, "{at}: {duration:.4} seconds is more than 8 million bone samples at {fps} frames a second; make it shorter");
+        ensure!(keys.len() as f64 * bones <= SAMPLES, "{at}: more than 8 million bone samples: {} samples ({} keys, {bones} bones)",keys.len() as f64*bones,keys.len());
+        ensure!(duration * fps * bones <= SAMPLES, "{at}: {duration:.4} seconds is more than 8 million bone samples at {fps} frames a second: estimated {}",duration*fps*bones);
         ensure!(keys.iter().all(|k| k.0 >= 0. && k.0 <= duration && (k.0 as f32).is_finite()), "{at}: key times must be finite and within the clip duration");
-        ensure!(keys.windows(2).all(|w| w[1].0 - w[0].0 >= 0.01 * gap(duration) && w[1].0 as f32 > w[0].0 as f32), "{at}: {duration:.3e} seconds is too short to keep the {} keys of {} apart; make it longer", keys.len(), self.of);
+        ensure!(keys.windows(2).all(|w| w[1].0 - w[0].0 >= 0.01 * gap(duration) && w[1].0 as f32 > w[0].0 as f32), "{at}: {duration:.3e} seconds is too short to keep the {} keys of {} apart; minimum time gap {:.3e}s and distinct f32 key times required", keys.len(), self.of,0.01*gap(duration));
         let (first, last) = (keys[0].1, keys[keys.len() - 1].1);
         // It ends on the pose it starts with: a whole number of loops, or there and back.
         let round = (last - first) / lasts;
         let closes = if source_loops { (round - round.round()).abs() * lasts < 1e-6 } else { (last - first).abs() < 1e-6 };
-        ensure!(self.looped != Some(true) || closes, "{at}.loop: it ends on another pose than it starts with. End timing where it begins{}", if source_loops { format!(", or a whole number of {lasts:.4} second loops from there") } else { String::new() });
+        ensure!(self.looped != Some(true) || closes, "{at}.loop: source timing endpoints do not close ({first:.6}s, {last:.6}s; source duration {lasts:.6}s, source loops: {source_loops})");
         let looped = self.looped.unwrap_or(source_loops && closes);
         // A loop's end is its start, but a moment on the end itself stays there.
         let wrap = |s: f64| if !source_loops || (-1e-6..=lasts + 1e-6).contains(&s) { s.clamp(0., lasts) } else { s.rem_euclid(lasts) };

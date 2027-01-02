@@ -32,9 +32,9 @@ fn read(limb: &Value) -> Result<Vec<Knot>, Wrong> {
     let radii = json::nums(limb.get("radii").unwrap_or(&Value::Null));
     let last = radii.len().saturating_sub(1) as f64;
     let bad = |at: String, what: String, fix: &str| Wrong { at: format!("sections{at}"), what, fix: fix.into() };
-    let example = "Write sections: [{\"at\": 0, \"front\": 0.1, \"back\": 0.14}, {\"at\": 1, \"back\": 0.06}]";
+    let example = "sections accepts a nonempty array of objects with at and optional front, back, out and in extents";
     let Some(rows) = limb["sections"].as_array().filter(|a| !a.is_empty()) else { return Err(bad(String::new(), "sections is a list of points along the limb".into(), example)) };
-    if limb.get("shapes").is_some_and(Value::is_array) { return Err(bad(String::new(), "a limb has sections or shapes, and not both".into(), "Take one of them out. Sections follow the joints, shapes are free")); }
+    if limb.get("shapes").is_some_and(Value::is_array) { return Err(bad(String::new(), "a limb has sections or shapes, and not both".into(), "Sections follow the joints; sections and shapes are mutually exclusive")); }
     let tube = |at: f64| { let at = at.clamp(0.0, last); let i = (at as usize).min(radii.len().saturating_sub(2)); lerp(radii[i], radii[(i + 1).min(radii.len() - 1)], at - i as f64) };
     let mut out: Vec<Knot> = vec![];
     for (k, row) in rows.iter().enumerate() {
@@ -42,7 +42,7 @@ fn read(limb: &Value) -> Result<Vec<Knot>, Wrong> {
         if let Some(key) = o.keys().find(|k| !KEYS.contains(&k.as_str())) { return Err(bad(format!("/{k}/{key}"), format!("a section has no field {key:?}"), &format!("Use {}", KEYS.join(", ")))); }
         let Some(at) = o.get("at").and_then(Value::as_f64).filter(|t| (-1.0..=last).contains(t)) else {
             return Err(bad(format!("/{k}/at"), format!("at is a place along the limb from -1 to {last}"), "0 is the first joint, 1 the next one, 0.5 half way between. Below 0 is above the first joint, inside the body")) };
-        if out.last().is_some_and(|p| at <= p.at + 1e-6) { return Err(bad(format!("/{k}/at"), "each section is further along than the one before".into(), "Put them in order, from the body to the tip")); }
+        if out.last().is_some_and(|p| at <= p.at + 1e-6) { return Err(bad(format!("/{k}/at"), "each section is further along than the one before".into(), "Section at values must increase by more than 0.000001")); }
         let mut reach = [tube(at); 4];
         for (r, key) in reach.iter_mut().zip(&KEYS[1..]) {
             let Some(v) = o.get(*key) else { continue };
@@ -102,7 +102,7 @@ fn frames(along: &[V3], front: Option<V3>) -> Vec<[V3; 2]> {
 /// Which way the limb says its front is, in its own frame.
 fn front(limb: &Value) -> Result<Option<V3>, Wrong> {
     let first = limb["segments"].get(0).and_then(json::v3).map(norm);
-    let wrong = |what: &str| Err(Wrong { at: "sectionsFront".into(), what: what.into(), fix: "Write the way that front faces in the limb's frame, such as \"sectionsFront\": [0, 0, 1] for forward".into() });
+    let wrong = |what: &str| Err(Wrong { at: "sectionsFront".into(), what: what.into(), fix: "sectionsFront is a finite nonzero [x,y,z] direction in the limb frame; the cross product of its normalized direction and the first segment must exceed length 0.1".into() });
     match (limb.get("sectionsFront").filter(|v| !v.is_null()), first) {
         (None, Some(u)) if u[1] > 0.985 => wrong("the first bone points straight up, so it isn't clear which side is the front"),
         (None, _) => Ok(None),

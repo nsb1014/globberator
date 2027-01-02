@@ -63,7 +63,7 @@ pub fn links(recipe: &Value, bones: &[BoneSpec], slides: impl Fn(&str) -> Option
         unknown(v, &keys(&LINK_FIELDS), &root, rid, "a link")?;
         let authored = match v.get("axis") {
             None => None,
-            Some(a) => Some(json::v3(a).filter(|a| len(*a) > 1e-9).map(norm).ok_or_else(|| bad(format!("{root}/axis"), "an axis is [x, y, z]".into(), "Give the direction the bars turn about, such as [1, 0, 0]"))?),
+            Some(a) => Some(json::v3(a).filter(|a| len(*a) > 1e-9).map(norm).ok_or_else(|| bad(format!("{root}/axis"), "an axis is [x, y, z]".into(), "axis is a nonzero [x,y,z] direction"))?),
         };
         for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
             let right = suffix == "_R";
@@ -107,7 +107,7 @@ pub fn links(recipe: &Value, bones: &[BoneSpec], slides: impl Fn(&str) -> Option
                     return Err(bad(format!("{root}/follow"), format!("{} moves neither side of any pin", f.bone), "Leave it out, or pin a bone that it carries"));
                 }
                 if let Some(o) = out.iter().find(|l| l.follow.iter().any(|g| g.bone == f.bone)) {
-                    return Err(bad(format!("{root}/follow"), format!("{} already follows in {}", f.bone, o.name), "Put both loops in one link"));
+                    return Err(bad(format!("{root}/follow"), format!("{} already follows in {}", f.bone, o.name), "A followed bone may belong to only one link"));
                 }
             }
             out.push(Link { name: format!("{name}{suffix}"), follow, pins });
@@ -118,7 +118,7 @@ pub fn links(recipe: &Value, bones: &[BoneSpec], slides: impl Fn(&str) -> Option
     let mut order: Vec<Link> = vec![];
     while !out.is_empty() {
         let Some(i) = (0..out.len()).find(|&i| (0..out.len()).all(|k| k == i || !waits(&out[i], &out[k]))) else {
-            return Err(bad(format!("/rig/links/{}", out[0].name.trim_end_matches("_L").trim_end_matches("_R")), "these links move each other's bars".into(), "Put their bars and pins in one link"));
+            return Err(bad(format!("/rig/links/{}", out[0].name.trim_end_matches("_L").trim_end_matches("_R")), "these links move each other's bars".into(), "Independent links cannot move one another's bars"));
         };
         order.push(out.remove(i));
     }

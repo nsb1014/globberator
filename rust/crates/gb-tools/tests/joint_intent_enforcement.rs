@@ -81,6 +81,22 @@ fn explicit_nonzero_pose_and_actual_declared_bounds_not_bind_pose_are_checked(){
     assert!(build(&r,"joint-intent-explicit-constant-pose",&[]).is_ok());
 }
 #[test]
+fn undeclared_translation_reports_offset_and_range_without_authoring_advice() {
+    let mut r=recipe();
+    // A constant relative offset hits the exact same refusal value at t=0,
+    // rather than the first tiny nonzero interpolated key of a moving track.
+    clip(&mut r,json!({"bone:probe.translation":[[0,0.03,0,0],[1,0.03,0,0]]}));
+    let err=failure(&r,"joint-intent-undeclared-translation-guidance");
+    assert!(err.contains("/rig/constraints/probe") && err.contains("probe")
+        && err.contains("zero-range coordinate") && err.contains("requested relative offset magnitude 0.030000")
+        && err.contains("allowed translation ranges [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]"),"{err}");
+    for advice in ["declare its translation","revise the","remove the","rotate the","use its native"] {
+        assert!(!err.contains(advice),"{err}");
+    }
+    r["rig"]["constraints"]=json!({"probe":{"translation":[[-0.04,0.04],[-0.04,0.04],[-0.04,0.04]]}});
+    assert!(build(&r,"joint-intent-intentional-translation",&[]).is_ok());
+}
+#[test]
 fn translation_uses_placed_frame_and_scale_is_independently_declared(){
     let mut r=recipe();
     r["skeleton"]["joints"][0]["rotate"]=json!([0,0,90]);
@@ -89,7 +105,10 @@ fn translation_uses_placed_frame_and_scale_is_independently_declared(){
     clip(&mut r,json!({"bone:probe.translation":[[0,0,0,0],[1,0.03,0,0]]}));
     assert!(build(&r,"joint-intent-local-translation",&[]).is_ok());
     clip(&mut r,json!({"bone:probe.translation":[[0,0,0,0],[1,0,0.03,0]]}));
-    assert!(failure(&r,"joint-intent-wrong-translation-axis").contains("zero-range coordinate"));
+    let err=failure(&r,"joint-intent-wrong-translation-axis");
+    assert!(err.contains("zero-range coordinate") && err.contains("probe") && err.contains("requested relative offset magnitude")
+        && err.contains("allowed translation ranges [[0.0, 0.0], [-0.04, 0.04], [0.0, 0.0]]")
+        && !err.contains("declare its translation ranges") && !err.contains("revise the declared translation ranges"),"{err}");
     let rr=Recipe::from_value(r.clone()).unwrap();let a=gb_rig::assemble(&rr,&Default::default()).unwrap();
     let b=a.bone_index["tip"];
     let clip=Clip{name:"scale_probe".into(),duration:1.,times:vec![0.,1.],tracks:vec![Track{bone:b,channel:Channel::Scale(vec![[1.,1.,1.],[1.,1.1,1.]])}],
@@ -308,7 +327,7 @@ fn grouped_ranges_reject_ambiguous_or_invalid_members() {
     assert!(build(&r,"group-translation-allowed",&[]).is_ok());
     clip(&mut r,json!({"bone:tip.translation":[[0,0,0,0],[1,0,0.005,0]]}));
     let err=failure(&r,"group-translation-zero-coordinate");
-    assert!(err.contains("/rig/constraintGroups/0/constraint")&&err.contains("tip")&&err.contains("zero-range coordinate")&&err.contains("revise the declared translation ranges")&&!err.contains("/rig/constraints/tip"),"{err}");
+    assert!(err.contains("/rig/constraintGroups/0/constraint")&&err.contains("tip")&&err.contains("zero-range coordinate")&&err.contains("allowed translation ranges [[-0.01, 0.01], [0.0, 0.0], [0.0, 0.0]]")&&err.contains("requested relative offset magnitude")&&!err.contains("/rig/constraints/tip"),"{err}");
 }
 
 #[test]

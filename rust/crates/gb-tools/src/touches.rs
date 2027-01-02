@@ -348,7 +348,7 @@ fn held(recipe: &Recipe, clips: &[String]) -> (Vec<Meant>, Vec<Value>) {
                 else if o["limb"].is_null() || o.get("point").is_some() { Some("it holds one place and not a limb") }
                 else if j::f(o, "weight", 1.0) < 1.0 || span.0 >= span.1 { Some("it is never firm") } else { None };
             match why {
-                Some(why) => rest.push(json!({"clip": clip, "between": [by, on], "path": path, "why": format!("{why}. `check` measures the grip. To judge the touch here too, add a row to motion.touches")})),
+                Some(why) => rest.push(json!({"clip": clip, "between": [by, on], "path": path, "why": why})),
                 None => firm.push(Meant { path, between: [by.into(), on.into()], kind: Kind::Rest, gap: 0.0, depth: 0.0, clips: vec![clip.clone()], span }),
             }
         }

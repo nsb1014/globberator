@@ -1,8 +1,20 @@
 # Globberator
 
-Globberator is a fast 3D generation suite for rigged, animated creatures. The Rust engine in [`rust/`](rust/README.md) builds a creature from a recipe, supports optional diagnostics and exports a game GLB. An optional [Blender handoff](docs/local-handoff.md) supports further editing. Globberator is not tied to a particular game engine.
+**Globberator lets an agent that works in code see what it makes.** It keeps the time between an edit and a picture of the result as short as possible, so the agent can look, change and look again.
 
-**Command and field lookup:** see [Documentation](#documentation). Native GLB/OBJ import brings existing shapes into a recipe. **Engine development:** see [AGENTS.md](AGENTS.md).
+An agent writes or edits a 3D asset as a recipe. Globberator previews its actual geometry and motion, and returns pictures directly in the MCP reply. Ordinary recipe previews took 0.2–0.6 seconds on three reviewer-tested bodies; joint ranges and full builds take longer.
+
+| To see | Use |
+| --- | --- |
+| An edit, next to the version before it | `try RECIPE EDIT.json --compare` |
+| A whole clip, from selected angles | `try RECIPE --clip NAME --frames N --views side,front` |
+| Each selected joint at its declared limits | `rom RECIPE --out DIR` |
+| Where skin stretches or squeezes, parts overlap, or skin sinks below the floor | `try RECIPE --clip NAME --frames N --show stretch` (or `overlap`, `floor`) |
+| A finished GLB, including one made elsewhere | `render --glb FILE --out DIR` |
+
+The command line saves pictures as PNG files. The agent decides what to look at, when and how to change the asset. Diagnostics are on demand, not automatic quality gates. Globberator builds, rigs and animates assets, exports GLB or FBX, and is not tied to a particular game engine.
+
+Some of these capabilities are newer than the pinned release. `globberator help` lists what the installed version supports. See [Documentation](#documentation), the [Rust engine](rust/README.md), [AGENTS.md](AGENTS.md) for engine development, and the optional [Blender handoff](docs/local-handoff.md).
 
 ## Install
 

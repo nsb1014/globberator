@@ -166,12 +166,12 @@ fn flatten(asset: &Asset, pad: &Pad) -> Result<(Vec<Vec<[f32; 3]>>, Value)> {
     let clay = asset.mesh_start.first().copied().unwrap_or(n);
     let on: Vec<f64> = (0..clay).into_par_iter().map(|v| pad.share(asset, v)).collect();
     let core: Vec<usize> = (0..clay).filter(|&v| on[v] > BEARS).collect();
-    if core.len() < 3 { return Err(err("pads.missesSkin", &pad.name, path, "the mask misses the skin".into(), "Move the mask onto the surface, or raise its radius")); }
+    if core.len() < 3 { return Err(err("pads.missesSkin", &pad.name, path, "the mask misses the skin".into(), &format!("Mask has {} qualifying skin vertices; at least 3 required", core.len()))); }
     let up = scale(pad.down, -1.0);
     let tall = |v: usize| dot(at(v), up);
     let (lo, hi) = core.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &v| (a.min(tall(v)), b.max(tall(v))));
     if pad.depth > MOST * (hi - lo) {
-        return Err(err("pads.tooDeep", &pad.name, format!("{path}/depth"), format!("a depth of {} is most of the skin's own thickness, {:.4}", pad.depth, hi - lo), &format!("Lower depth to {:.4} or less", MOST * (hi - lo))));
+        return Err(err("pads.tooDeep", &pad.name, format!("{path}/depth"), format!("a depth of {} is most of the skin's own thickness, {:.4}", pad.depth, hi - lo), &format!("Maximum depth for this local thickness is {:.4}", MOST * (hi - lo))));
     }
     let long = longest(&core.iter().map(|&v| at(v)).collect::<Vec<_>>(), up);
     let across = cross(up, long);

@@ -72,6 +72,7 @@ fn an_open_model_is_kept_and_refused_as_clay() {
     std::fs::write(&file, &text[..at + 1]).unwrap();
     let (mut shape, report) = import(&file, &options()).unwrap();
     assert_eq!(report["mode"], "keep");
+    assert!(report.get("next").is_none());
     build(shape.clone());
     shape["params"]["shapes"][0].as_object_mut().unwrap().remove("keep");
     let e = build_asset(&recipe(shape), &BuildOptions { anim: false, dense: true, ..Default::default() }).err().unwrap().to_string();

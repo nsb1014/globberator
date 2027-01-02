@@ -85,12 +85,50 @@ fn fits(word: &str, e: &Entry, alike: &HashMap<String, BTreeSet<usize>>) -> f64 
     e.words.iter().filter(|(w, _)| alike.get(*w).is_some_and(|g| !g.is_disjoint(groups))).map(|(_, v)| 0.6 * v).fold(own, f64::max)
 }
 
+// Unqualified requests for a picture say which medium is wanted, not which
+// modeling operation to perform. Resolve equal lexical matches in favor of
+// tools that directly return that medium. More specific field/repair
+// queries keep their ordinary word scores and ordering.
+#[derive(Clone,Copy)]
+enum PictureIntent { Still, Clip, Range }
+
+fn picture_intent(asked:&[String])->Option<PictureIntent> {
+    let visual=stems("picture image see look view show draw render preview");
+    let still=stems("model asset recipe glb mesh creature body");
+    let clips=stems("clip animation motion frames walk walking run running idle jump swim fly");
+    let ranges=stems("joint bone rotation range limits rom motion");
+    let all_in=|terms:&[String]|asked.iter().all(|w|visual.contains(w)||terms.contains(w));
+    let wants_picture=asked.iter().any(|w|visual.contains(w));
+    let wants_range=asked.iter().any(|w|w==&stem("range")||w==&stem("limits")||w=="rom");
+    if wants_range && all_in(&ranges) {return Some(PictureIntent::Range);}
+    if wants_picture && asked.iter().any(|w|clips.contains(w)) && all_in(&clips) {return Some(PictureIntent::Clip);}
+    if wants_picture && all_in(&still) {return Some(PictureIntent::Still);}
+    None
+}
+
+fn picture_match(row:&Row,intent:Option<PictureIntent>)->bool {
+    let Row::Use(a,w)=row else{return false;};
+    match intent {
+        Some(PictureIntent::Range)=>a.name=="rom"&&!w.run.contains("--show"),
+        Some(PictureIntent::Clip)=>matches!(a.name,"try"|"render")&&w.run.contains("--clip")
+            && !w.run.contains("--paths")&&!w.run.contains("--against")&&!w.run.contains("--show"),
+        Some(PictureIntent::Still)=>matches!(a.name,"try"|"render")&&!w.run.contains("--clip")
+            && !w.run.contains("--show")&&!w.run.contains("--bone")&&!w.run.contains("--wire")
+            && !w.run.contains("--watch")&&!w.run.contains("ops.json"),
+        None=>false,
+    }
+}
+
 pub(super) fn rows(query: &str, most: usize, kind: Option<&str>, reads: Option<&str>) -> Vec<Value> {
     let (all, alike) = entries();
     let empty: BTreeSet<String> = stems(EMPTY).into_iter().collect();
     let mut asked: Vec<String> = stems(query);
     let whole = asked.join(" ");
     if asked.iter().any(|w| !empty.contains(w)) { asked.retain(|w| !empty.contains(w)); }
+    // Both spellings denote the same morph/shape-key term. Preserve word
+    // order so "shape blend order" remains the separate geometry lookup.
+    if asked.len()==2 && asked[0]==stem("blend") && asked[1]==stem("shape") {asked=vec![stem("blendshape")];}
+    let picture=picture_intent(&asked);
     asked.sort();
     asked.dedup();
     if asked.is_empty() { return vec![]; }
@@ -108,7 +146,9 @@ pub(super) fn rows(query: &str, most: usize, kind: Option<&str>, reads: Option<&
         // One that meets the whole question is better than one that meets a word of it well.
         (sum * (0.4 + 0.6 * met) + if named { 1000.0 } else { 0.0 }, i)
     }).collect();
-    ranked.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    ranked.sort_by(|a, b| b.0.total_cmp(&a.0)
+        .then_with(||picture_match(&all[b.1].row,picture).cmp(&picture_match(&all[a.1].row,picture)))
+        .then(a.1.cmp(&b.1)));
     let best = ranked.first().map_or(0.0, |r| r.0);
     if best < 2.0 { return vec![]; }
     let mut out: Vec<Value> = vec![];

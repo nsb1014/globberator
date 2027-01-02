@@ -119,17 +119,23 @@ fn skin_stays_with_the_shape_it_came_from() {
 #[test]
 fn mistakes_are_named() {
     let two = |s: Value| recipe(lone(json!([ball(0.15, 0.2), s])), 0.02);
-    for (want, r) in [
-        ("nothing is left", two(cut(ball(-0.6, 0.2)))),
-        ("nothing is left", two(cut(json!({"type": "ellipsoid", "center": [-0.05, 0.52, 0.2], "radii": [0.1, 0.1, 0.1]})))),
-        ("put it after them", recipe(lone(json!([cut(ball(0.15, 0.2))])), 0.02)),
-        ("without subtract", two({ let mut s = cut(ball(0.1, 0.2)); s["subtract"] = json!(true); s })),
-        ("intersect is true or false", two(with(ball(0.1, 0.2), "intersect", json!("true")))),
-        ("which an intersect shape cannot cut", recipe(lone(json!([ball(0.15, 0.2), {"type": "plate", "length": 0.1, "width": 0.1}, cut(ball(0.1, 0.2))])), 0.02)),
-        ("needs a solid shape before it", recipe(lone(json!([with(ball(0.15, 0.2), "subtract", json!(true)), cut(ball(0.1, 0.2))])), 0.02)),
-        ("a plate keeps its own surface", two(cut(json!({"type": "plate", "length": 0.1, "width": 0.1}))))] {
-        let e = built(r).err().unwrap_or_else(|| panic!("{want}: built"));
-        assert!(format!("{e:#}").contains(want), "{want}: {e:#}");
+    for (code,index,r,value) in [
+        ("prims.emptyIntersection",1,two(cut(ball(-0.6,0.2))),None),
+        ("prims.emptyIntersection",1,two(cut(json!({"type":"ellipsoid","center":[-0.05,0.52,0.2],"radii":[0.1,0.1,0.1]}))),None),
+        ("prims.intersectPredecessor",0,recipe(lone(json!([cut(ball(0.15,0.2))])),0.02),None),
+        ("prims.intersectFields",1,two({let mut s=cut(ball(0.1,0.2));s["subtract"]=json!(true);s}),Some("subtract")),
+        ("prims.booleanField",1,two(with(ball(0.1,0.2),"intersect",json!("true"))),Some("\"true\"")),
+        ("prims.intersectSurface",2,recipe(lone(json!([ball(0.15,0.2),{"type":"plate","length":0.1,"width":0.1},cut(ball(0.1,0.2))])),0.02),None),
+        ("prims.intersectPredecessor",1,recipe(lone(json!([with(ball(0.15,0.2),"subtract",json!(true)),cut(ball(0.1,0.2))])),0.02),None),
+        ("prims.plateField",1,two(cut(json!({"type":"plate","length":0.1,"width":0.1}))),Some("intersect")),
+    ]{
+        let err=built(r).err().unwrap_or_else(||panic!("{code}: built"));
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{code}: {err:#}"));
+        assert_eq!((d.code,d.id.as_str(),d.path.as_str()),(code,"leaf",format!("/params/shapes/{index}/intersect").as_str()),"{err:#}");
+        if let Some(value)=value{assert!(d.message.contains(value),"{d:?}");}
+        // Layout tests primitive intersections at 0.75 times the authored
+        // clay voxel (0.02), before the final surface is built.
+        if code=="prims.emptyIntersection" {assert!(d.message.split_whitespace().filter_map(|w|w.parse::<f64>().ok()).any(|v|(v-0.015).abs()<1e-8),"{d:?}");}
     }
 }
 

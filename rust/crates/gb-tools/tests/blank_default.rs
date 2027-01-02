@@ -160,8 +160,8 @@ fn unknown_fields_and_other_formats_are_refused_and_write_nothing() {
         let out = tmp.join(format!("{name}-build"));
         let d = fails_atomically(&path, &out, &["build", path.to_str().unwrap(), "--out", out.to_str().unwrap()]);
         assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some(code), Some(format!("/{key}").as_str())), "{name}");
-        // The old format says how to move a recipe over.
-        if name == "old" { for says in ["\"format\": \"globberator.recipe\"", "\"version\": 1", "\"frame\": \"world\"", "roll", "look at the shape"] { assert!(d["fix"].as_str().unwrap().contains(says), "{d}"); } }
+        // The old format reports the accepted header and changed semantics.
+        if name == "old" { for says in ["\"format\": \"globberator.recipe\"", "\"version\": 1", "mount.frame=\"world\"", "roll", "trunk-local axes"] { assert!(d["fix"].as_str().unwrap().contains(says), "{d}"); } }
     }
 }
 

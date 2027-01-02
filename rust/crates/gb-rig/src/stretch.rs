@@ -53,7 +53,7 @@ fn axes(bones: &[Bone], s: &Stretch) -> Result<Vec<Axis>> {
             // Children that suit equally well, such as a pair, share the direction.
             (Some(&(_, inside, line)), _) => {
                 let way = all.iter().filter(|c| c.1 == inside && c.2 > line - 0.02).fold([0.0; 3], |s, c| add(s, norm(away(b, c.0))));
-                if len(way) < 0.5 { anyhow::bail!("{} has no one direction to stretch in: its joints lead opposite ways; stretch the bone after it too, on the side it should run", bones[b].name); }
+                if len(way) < 0.5 { anyhow::bail!("{} has no one direction to stretch in: its joints lead opposite ways; resultant direction length {:.4}; minimum 0.5", bones[b].name, len(way)); }
                 way
             }
             (None, Some(p)) => away(p, b),

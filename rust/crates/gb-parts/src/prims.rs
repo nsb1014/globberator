@@ -110,7 +110,7 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
     if let Some(v) = o.get("offset") { vec3(v, "offset")?; }
     if let Some(v) = o.get("joint") {
         if !v.is_boolean() { anyhow::bail!("part {uid}: joint must be true or false"); }
-        if v == true && !json::rows(o.get("chain").unwrap_or(&Value::Null)).is_empty() { anyhow::bail!("part {uid}: a chain already gives the part joints; remove joint"); }
+        if v == true && !json::rows(o.get("chain").unwrap_or(&Value::Null)).is_empty() { anyhow::bail!("part {uid}: a chain already gives the part joints; joint=true and a nonempty chain are incompatible"); }
     }
     if let Some(s) = o.get("slide") {
         let fields = s.as_object().ok_or_else(|| anyhow::anyhow!("part {uid}: slide must be {{axis, range}}"))?;
@@ -147,11 +147,13 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
         for (k, v) in so {
             if !plate && crate::plate::PLATE_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: only a plate has {k}"); }
             if json::s(sh, "type") != Some("sweep") && crate::sweep::SWEEP_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: only a sweep has {k}"); }
-            if plate && ["subtract", "intersect", "blend", "keep", "size"].contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: a plate keeps its own surface, so {k} does nothing; remove it"); }
+            if plate && ["subtract", "intersect", "blend", "keep", "size"].contains(&k.as_str()) {return Err(shape_diagnostic("prims.plateField",uid,si,k,format!("a plate keeps its own surface; field {k} is unsupported")));}
             if !SHAPE_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: unknown key \"{k}\" (valid: {})", SHAPE_KEYS.join(", ")); }
-            if ["subtract", "intersect"].contains(&k.as_str()) && !v.is_boolean() { anyhow::bail!("part {uid} shape {si}: {k} is true or false"); }
-            if k == "intersect" && v == true && (si == 0 || ["subtract", "keep", "bone", "hinge", "tone"].iter().any(|k| so.contains_key(*k))) {
-                anyhow::bail!("part {uid} shape {si}: an intersect shape only cuts down the shapes before it, so put it after them, without subtract, keep, bone, hinge or tone");
+            if ["subtract", "intersect"].contains(&k.as_str()) && !v.is_boolean() {return Err(shape_diagnostic("prims.booleanField",uid,si,k,format!("{k} is true or false; received {v}")));}
+            if k == "intersect" && v == true {
+                if si==0 {return Err(shape_diagnostic("prims.intersectPredecessor",uid,si,k,"an intersect shape needs a solid shape before it; no preceding shape".into()));}
+                let excluded:Vec<_>=["subtract","keep","bone","hinge","tone"].into_iter().filter(|field|so.contains_key(*field)).collect();
+                if !excluded.is_empty(){return Err(shape_diagnostic("prims.intersectFields",uid,si,k,format!("an intersect shape excludes these present fields: {}",excluded.join(", "))));}
             }
             if ["center", "radii", "a", "b", "across"].contains(&k.as_str()) { vec3(v, &format!("shape {si} {k}"))?; }
         }
@@ -159,6 +161,11 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
     Ok(())
 }
 
+fn shape_diagnostic(code:&'static str,uid:&str,si:usize,key:&str,message:String)->anyhow::Error{
+    // The part compiler receives one part's params and its uid, not the
+    // containing recipe array index. The path is relative to that part.
+    gb_core::diagnostic::Diagnostic::error(code,uid,format!("/params/shapes/{si}/{}",gb_core::diagnostic::pointer(key)),message,"").into()
+}
 pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, params: &Value, cell: f64) -> Result<PartOut, anyhow::Error> {
     validate(uid, params)?;
     let o = json::v3k(params, "offset").unwrap_or([0.0; 3]);
@@ -255,7 +262,7 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                     let tangent = sub(cs[hi], cs[lo]);
                     let valid = |v: V3| { let l = len(v); l.is_finite() && l > 0.0 };
                     if !valid(local) || !valid(tangent) {
-                        anyhow::bail!("part {uid} shape {si} ring {i}: loft has no tangent direction; move or remove this ring (or its neighbour)");
+                        anyhow::bail!("part {uid} shape {si} ring {i}: loft has no tangent direction; authored length {}, placed length {}; both must be finite and positive",len(local),len(tangent));
                     }
                     let n = norm(tangent);
                     let ln = norm(local);
@@ -263,7 +270,7 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                     let projected = sub(a0, scale(n, dot(a0, n)));
                     let has_width = |v: V3| { let l = len(v); l.is_finite() && l > 1e-9 };
                     if !has_width(local_projected) || !has_width(projected) {
-                        anyhow::bail!("part {uid} shape {si} ring {i}: loft tangent is parallel to across, or across has no direction; move or remove this ring, or choose another across");
+                        anyhow::bail!("part {uid} shape {si} ring {i}: loft tangent is parallel to across, or across has no direction; authored projected length {}, placed projected length {}; both must be finite and greater than 1e-9",len(local_projected),len(projected));
                     }
                     let a = norm(projected);
                     rings.push(Ring { c: cs[i], n, a, ra: rows[i][3].max(1e-4), b: cross(n, a), rb: rows[i][4].max(1e-4) });
@@ -300,7 +307,7 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                 let r2 = rot_xyz(json::f_or(s, "pitch", 0.0) * D2R, json::f_or(s, "yaw", 0.0) * D2R, json::f_or(s, "roll", 0.0) * D2R);
                 let verts: Vec<V3> = m.verts.iter().map(|v| world(add(c, r2(scale(*v, size))))).collect();
                 if json::b(s, "keep") == Some(true) {
-                    if json::b(s, "subtract") == Some(true) { anyhow::bail!("part {uid} shape {si}: a kept mesh cannot subtract; remove keep"); }
+                    if json::b(s, "subtract") == Some(true) { anyhow::bail!("part {uid} shape {si}: a kept mesh cannot subtract (keep=true and subtract=true are incompatible)"); }
                     let weight = |p: V3| -> Result<Vec<(String, f64)>, anyhow::Error> { Ok(match (s.get("bone").and_then(Value::as_u64), &chain_weights) {
                         _ if s.get("hinge").is_some() => vec![(format!("{uid}_{}{suffix}", json::s(s, "hinge").unwrap()), 1.0)],
                         (Some(k), _) => vec![(names.get(k as usize).ok_or_else(|| anyhow::anyhow!("part {uid} shape {si}: bone {k} is outside the chain"))?.clone(), 1.0)],
@@ -315,17 +322,17 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                     continue;
                 }
                 let open = m.open_edges();
-                if open > 0 { anyhow::bail!("part {uid} shape {si}: the mesh is not closed ({open} open edges), so it has no inside to fill with clay. Set \"keep\": true to use its surface as it is, or close it first"); }
+                if open > 0 { anyhow::bail!("part {uid} shape {si}: the mesh is not closed ({open} open edges), so it has no inside to fill with clay. Clay mesh conversion requires a closed surface; keep=true retains the original surface without conversion"); }
                 gb_clay::mesh_sdf::mesh_union(&verts, &m.bodies(), cell, json::f(s, "blend", blend))
                     .ok_or_else(|| anyhow::anyhow!("part {uid} shape {si}: the mesh is too large for this voxel size; reduce size or raise clay.voxel"))?
             }
             other => anyhow::bail!("part {uid} shape {si}: unknown type \"{other}\" (ellipsoid, cone, loft, sweep, mesh, plate)"),
         };
         if json::b(s, "intersect") == Some(true) {
-            if !out.meshes.is_empty() { anyhow::bail!("part {uid} shape {si}: a plate or kept mesh has its own surface, which an intersect shape cannot cut; put it after this shape, or in a part of its own"); }
-            if !out.primitives.iter().any(|p| !p.subtract) { anyhow::bail!("part {uid} shape {si}: an intersect shape needs a solid shape before it"); }
+            if !out.meshes.is_empty() {return Err(shape_diagnostic("prims.intersectSurface",uid,si,"intersect","a plate or kept mesh has its own surface, which an intersect shape cannot cut".into()));}
+            if !out.primitives.iter().any(|p| !p.subtract) {return Err(shape_diagnostic("prims.intersectPredecessor",uid,si,"intersect","an intersect shape needs a solid shape before it; no preceding non-subtractive solid".into()));}
             out.primitives = Prim::within(std::mem::take(&mut out.primitives), &prim, json::f(s, "blend", 0.0));
-            if out.primitives.last().unwrap().is_empty(cell) { anyhow::bail!("part {uid} shape {si}: none of the shapes before it is inside it, so nothing is left; move them so that they overlap"); }
+            if out.primitives.last().unwrap().is_empty(cell) {return Err(shape_diagnostic("prims.emptyIntersection",uid,si,"intersect",format!("none of the shapes before it is inside it, so nothing is left at cell size {cell}")));}
             continue;
         }
         prim = prim.blend(json::f(s, "blend", blend)).tone(json::fo(s, "tone").or(tone)).tag(&tag);

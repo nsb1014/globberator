@@ -150,7 +150,10 @@ fn anatomical_host_proxy_measures_two_real_foot_shapes_without_replacing_markers
                 let found=gb_game::contacts::measure(&asset,std::slice::from_ref(&lod),&b.clips);
                 let missing=found.iter().find(|v|v["limb"]==key).unwrap();
                 assert_eq!(missing["reason"],"insufficientDenseSupport");
-                assert!(!missing["fix"].as_str().unwrap().contains("triangle budget"));
+                assert_eq!(missing["code"],"game.missingSupport");
+                assert_eq!(missing["state"],"unavailable");
+                assert!(missing["denseVertices"].as_u64().unwrap()<3 && missing["vertices"].as_u64().unwrap()<3);
+                assert!(missing.get("fix").is_none());
                 let air=b.clips.iter().find(|c|c.name=="air").unwrap();
                 for clips in [&[][..],std::slice::from_ref(air)] {
                     let found=gb_game::contacts::measure(&asset,std::slice::from_ref(&lod),clips);
@@ -168,5 +171,9 @@ fn tip_mesh_never_falls_back_to_its_host() {
     r["limbs"][0]["tip"]["params"]["shapes"]=json!([{"type":"ellipsoid","center":[0,0.10,0],"radii":[0.0005,0.0005,0.0005]}]);
     let r=Recipe::from_value(r).unwrap();
     let err=gb_rig::assemble(&r,&Default::default()).err().expect("tiny buried tipMesh must fail");
-    assert!(err.to_string().contains("tip.contactMode tipMesh needs at least 3 vertices dominated by the tip subtree"),"{err:#}");
+    let diag=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!(diag.code,"rig.insufficientTipMeshContactVertices");
+    assert_eq!(diag.path,"/limbs");
+    assert!(matches!(diag.id.as_str(),"fore_L"|"fore_R"),"{diag:?}");
+    assert!(diag.message.split_whitespace().next_back().unwrap().parse::<usize>().unwrap()<3,"{diag:?}");
 }

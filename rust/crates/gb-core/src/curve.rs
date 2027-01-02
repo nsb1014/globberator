@@ -100,27 +100,21 @@ impl Curve {
         let ids: Vec<String> = stations.iter().map(|s| s.id.clone()).collect();
         let p: Vec<V3> = stations.iter().map(Station::p).collect();
         for i in 0..p.len().saturating_sub(1) {
-            if len(sub(p[i + 1], p[i])) < 1e-6 {
+            let separation=len(sub(p[i + 1],p[i]));
+            if separation < 1e-6 {
                 return Err(Diagnostic::error("spine.coincident", ids[i + 1].clone(), format!("/spine/{}", i + 1),
-                    format!("stations {} and {} are at the same point", ids[i], ids[i + 1]),
-                    "Move one station or remove it").into());
+                    format!("stations {} and {} are separated by {separation:.9} recipe units", ids[i], ids[i + 1]),
+                    "Consecutive stations require separation of at least 0.000001 recipe units").into());
             }
         }
         for i in 0..p.len().saturating_sub(2) {
             let (a, b) = (norm(sub(p[i + 1], p[i])), norm(sub(p[i + 2], p[i + 1])));
             let turn = dot(a, b).clamp(-1.0, 1.0).acos().to_degrees();
             if turn > REVERSAL_DEGREES {
-                // Suggest a point that rounds the corner: beside the middle
-                // station, half a chord out, perpendicular to the incoming chord.
-                let chord = len(sub(p[i + 1], p[i])).min(len(sub(p[i + 2], p[i + 1])));
-                let mut out = cross(a, initial_lateral(a));
-                if len(out) < 1e-9 { out = [0.0, 1.0, 0.0]; }
-                let q = add(scale(add(p[i], p[i + 1]), 0.5), scale(norm(out), 0.5 * chord));
                 return Err(Diagnostic::error("spine.reversal", ids[i + 1].clone(), format!("/spine/{}", i + 1),
                     format!("the trunk turns {turn:.0} degrees at station {} between {} and {}, so it has no unique frame",
                         ids[i + 1], ids[i], ids[i + 2]),
-                    format!("Insert a station between {} and {} near [{:.3}, {:.3}, {:.3}], or reduce the turn below {REVERSAL_DEGREES} degrees",
-                        ids[i], ids[i + 1], q[0], q[1], q[2])).into());
+                    format!("Consecutive chords must turn no more than {REVERSAL_DEGREES} degrees")).into());
             }
         }
         let rows: Vec<Vec<f64>> = stations.iter().map(row).collect();
@@ -237,7 +231,7 @@ impl Curve {
         let (a, b) = self.span_ids(s);
         let message = format!("the section folds over between stations {a} and {b}: bend radius {:.4} is smaller than \
             the section's reach {:.4} toward the bend (fold ratio {ratio:.2}; rejected from {FOLD_ERROR})", 1.0 / kappa, reach);
-        let fix = format!("Spread stations {a} and {b} further apart, soften the bend, or narrow the section there");
+        let fix = format!("Fold ratio is section reach divided by bend radius; reported from {FOLD_WARN}, rejected from {FOLD_ERROR}");
         Some(if ratio >= FOLD_ERROR { Diagnostic::error("spine.foldover", b, "/spine", message, fix) }
             else { Diagnostic::warning("spine.foldover", b, "/spine", message, fix) })
     }
@@ -473,11 +467,11 @@ mod tests {
     }
 
     #[test]
-    fn a_reversal_names_the_station_and_suggests_a_point() {
+    fn a_reversal_names_the_station_and_allowed_turn() {
         let err = Spine::new(vec![st("a", 0.0, 0.5, -0.5), st("b", 0.0, 0.5, 0.0), st("c", 0.0, 0.52, -0.4)]).unwrap_err();
         let d = err.downcast_ref::<Diagnostic>().unwrap();
         assert_eq!((d.code, d.id.as_str(), d.path.as_str()), ("spine.reversal", "b", "/spine/1"));
-        assert!(d.message.contains("between a and c") && d.fix.contains("Insert a station between a and b near ["), "{d:?}");
+        assert!(d.message.contains("between a and c") && d.fix.contains("no more than 150 degrees"), "{d:?}");
         let err = Spine::new(vec![st("a", 0.0, 0.5, 0.0), st("b", 0.0, 0.5, 0.0)]).unwrap_err();
         assert_eq!(err.downcast_ref::<Diagnostic>().unwrap().code, "spine.coincident");
     }

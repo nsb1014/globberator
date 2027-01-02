@@ -1483,7 +1483,8 @@ fn grounded_fit_reports_impossible_anchors_without_weakening_plant_checks() {
     assert_eq!(v["contactConstraints"]["existingTypedContactsVerified"],false);
     assert_eq!(v["contactConstraints"]["anchorsMet"],false);
     assert!(v["contactConstraints"]["candidateTypedContactError"].is_string());
-    assert!(v["next"].as_str().unwrap().contains("contactConstraints.candidateTypedContactError"));
+    assert!(v.get("next").is_none());
+    assert!(v["candidateWriteReason"].as_str().unwrap().contains("contactConstraints.candidateTypedContactError"));
     assert!(v["contactConstraints"]["after"]["plants"][0]["markers"][0]["maxLateralAnchorErrorM"].as_f64().unwrap()>0.03);
     // Wrong floor, unknown or missing anchor ids and non-support socket
     // identity all refuse rather than silently skip a plant.

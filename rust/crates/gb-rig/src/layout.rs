@@ -345,7 +345,7 @@ fn attachment_order(recipe:&Recipe)->Result<Vec<&Value>> {
     while !todo.is_empty() {
         let i=todo.iter().position(|p|json::s(p,"on").is_none_or(|h|done.contains(h)))
             .ok_or_else(|| Diagnostic::error("rig.cycle",json::s(todo[0],"uid").unwrap(),
-                path(todo[0],"on"), "cyclic part host dependencies", "Move one part to the body or a different host"))?;
+                path(todo[0],"on"), "cyclic part host dependencies", "Part host dependencies must be acyclic"))?;
         let next=todo.remove(i);
         done.insert(json::s(next,"uid").unwrap());
         order.push(next);
@@ -520,7 +520,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             } else {
                 let s=crate::core_body::socket(&sockets,&limb["mount"],side).map_err(|error| {
                     Diagnostic::error("socket.incompatible", uid, format!("/limbs/{limb_index}/mount/socket"),
-                        error.to_string(), "Choose a core socket that has the required mirrored counterpart")
+                        error.to_string(), "The mirrored core socket must exist")
                 })?;
                 (s.point,Some(s.owner.clone()),Some(s.name.clone()))
             };
@@ -1065,7 +1065,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     bones.extend(loose_bones);
     let glides = crate::glide::glides(&recipe.0, &mut crate::glide::Scene { bones: &mut bones, prims: &primitives, prim_region: &prim_region, regions: &regions,
         voxel: json::f(recipe.get("clay"), "voxel", 0.008), falloff: json::f(recipe.get("clay"), "weightFalloff", 0.012) })?;
-    if !glides.is_empty() && !cages.is_empty() { return Err(crate::sculpt::err("rig.invalidGlide", recipe.name(), "/rig/glides".into(), "a glide can't be worked out on a body that cages reshape".into(), "Take the cages out, or make their change in the shapes themselves")); }
+    if !glides.is_empty() && !cages.is_empty() { return Err(crate::sculpt::err("rig.invalidGlide", recipe.name(), "/rig/glides".into(), "a glide can't be worked out on a body that cages reshape".into(), "Glides and cages are not supported together")); }
     crate::skeleton::ensure_skin_joint_count("/rig",bones.len())?;
     let links = crate::links::links(&recipe.0, &bones, |bone| {
         let anim = part_entries.iter().find(|p| p.bone == bone)?.anim.as_ref()?;

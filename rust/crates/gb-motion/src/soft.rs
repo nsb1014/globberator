@@ -543,7 +543,7 @@ impl<'a> Softs<'a> {
 
     /// Why a part that touches the skin at these keys and places makes no dent in any of them, on
     /// the finished skin, and the key at which it touches the most.
-    fn mute(&self, a: &Area, clip: &Clip, round: usize, at: &[(u32, u32)]) -> Option<(usize, &'static str, &'static str)> {
+    fn mute(&self, a: &Area, clip: &Clip, round: usize, at: &[(u32, u32)]) -> Option<(usize, &'static str, String)> {
         let own = self.asset.shapes.len();
         let mut on = vec![vec![]; round];
         for (i, v) in at { on[*i as usize].push(*v as usize); }
@@ -553,11 +553,11 @@ impl<'a> Softs<'a> {
             places.iter().any(|v| -out[*v] > self.enough)
         });
         if gives { return None; }
-        let firm = 2 * at.iter().filter(|(_, v)| a.most[*v as usize][0] < self.enough).count() > at.len();
-        let limited = 2 * at.iter().filter(|(_, v)| a.soft.skin[*v as usize].limited && a.most[*v as usize][0] < self.enough).count() > at.len();
-        let (why, reason) = if limited { ("pressureLimit", "the prescribed material pressure and strain allow little or no compression here; change the motion rather than exceeding the material limit") }
-            else if firm { ("firm", "the skin that it touches doesn't give: it is outside the area or where it fades out, or it is protected") }
-            else { ("small", "what it touches is too little or too shallow to press in, or right beside its own joint. motion touch says how deep it goes elsewhere") };
+        let firm = at.iter().filter(|(_, v)| a.most[*v as usize][0] < self.enough).count();
+        let limited = at.iter().filter(|(_, v)| a.soft.skin[*v as usize].limited && a.most[*v as usize][0] < self.enough).count();
+        let (why, reason) = if 2 * limited > at.len() { ("pressureLimit", format!("{limited} of {} contact samples are pressure/strain constrained with an inward deformation cap below {} recipe units", at.len(), self.enough)) }
+            else if 2 * firm > at.len() { ("firm", format!("{firm} of {} contact samples have an inward deformation cap below {} recipe units", at.len(), self.enough)) }
+            else { ("small", format!("no sampled contact dent exceeds {} recipe units ({} contact samples)", self.enough, at.len())) };
         Some(((0..round).max_by(|x, y| on[*x].len().cmp(&on[*y].len()).then(y.cmp(x)))?, why, reason))
     }
 

@@ -24,8 +24,11 @@ const MOST_ROWS: usize = 16;
 fn affordable(faces: usize, verts: usize, intervals: usize) -> Result<()> {
     let faces = faces.saturating_mul(intervals);
     let verts = verts.saturating_mul(intervals.saturating_mul(2).saturating_add(1));
-    ensure!(intervals <= MAX_INTERVALS && faces <= MAX_WORK && verts <= MAX_WORK,
-        "fluid load analysis would sample {faces} panels and {verts} skin points over {intervals} intervals. Use --from and --to for a shorter part of the clip, or --voxel for coarser clay");
+    if intervals > MAX_INTERVALS || faces > MAX_WORK || verts > MAX_WORK {
+        return Err(gb_core::diagnostic::Diagnostic::error("fluid.workLimit", "fluid", "motion fluid",
+            format!("fluid load analysis would sample {faces} panels and {verts} skin points over {intervals} intervals"),
+            format!("limits are {MAX_WORK} panel samples, {MAX_WORK} skin point samples, {MAX_INTERVALS} intervals")).into());
+    }
     Ok(())
 }
 
@@ -34,7 +37,7 @@ fn affordable(faces: usize, verts: usize, intervals: usize) -> Result<()> {
 pub(super) struct Travel<'a> { times: &'a [f32], recorded: Option<Vec<(Quat, V3)>>, velocity: V3, mode: &'static str }
 impl<'a> Travel<'a> {
     pub(super) fn read(c: &'a Clip, a: &Args, s: f64) -> Result<Self> {
-        ensure!(a.velocity.is_none() || a.in_place, "--velocity is supplied world travel for an in-place clip; use --in-place too");
+        ensure!(a.velocity.is_none() || a.in_place, "--velocity requires --in-place (supplied world travel)");
         let has = c.report["travel"].as_array().is_some_and(|r| r.len() >= 2);
         if a.in_place {
             Ok(Self { times: &c.times, recorded: None, velocity: a.velocity.unwrap_or([0.0;3]), mode: "supplied in-place travel" })
@@ -45,7 +48,7 @@ impl<'a> Travel<'a> {
             Ok(Self {times:&c.times, recorded:Some(rows), velocity:[0.0;3], mode:"recorded clip journey"})
         } else {
             ensure!(c.report["speed"].as_f64().unwrap_or(0.0).abs() <= 1e-9,
-                "{} has only a nominal speed, not a recorded world path. Say --in-place for no external travel, or --in-place --velocity X,Y,Z in metres per second", c.name);
+                "{} has only a nominal speed, not a recorded world path; --in-place specifies substituted travel and --velocity is its optional m/s vector", c.name);
             Ok(Self {times:&c.times, recorded:None, velocity:[0.0;3], mode:"no recorded journey; local pose only"})
         }
     }
@@ -71,7 +74,7 @@ pub(super) fn times(c: &Clip, from: Option<f64>, to: Option<f64>) -> Result<Vec<
     if c.report["grounded"] != json!(false) {
         let spans = j::rows(&c.report["groundTimes"]);
         let meets = spans.is_empty() || spans.iter().any(|s| s.len()==2 && s[0] <= b+1e-9 && s[1] >= a-1e-9);
-        ensure!(!meets, "{} is grounded in the selected interval. This first fluid estimate only supports fully immersed/free motion without ground support; choose an explicitly free interval",c.name);
+        ensure!(!meets, "{} is grounded in the selected interval [{a}, {b}] s; fluid analysis supports fully immersed/free motion without ground support",c.name);
     }
     let mut t = vec![a];
     t.extend(c.times.iter().map(|x| *x as f64).filter(|x| *x > a+1e-6 && *x < b-1e-6));
@@ -246,7 +249,7 @@ pub(super) fn analyze(path:&Path,asset:&Asset,clip:&Clip,weights:&Masses,s:f64,a
     let mut why=vec![];
     if kg<=0.0||volume<=0.0 {why.push("no closed positive rest volume/mass was measured".to_string());}
     if !weights.open.is_empty() {why.push(format!("open skin: {}",weights.open.iter().map(|o|o.0.as_str()).collect::<Vec<_>>().join(", ")));}
-    if !weights.doubts.is_empty() {why.push("some closed skins have uncertain crossings or skin pairing; rig mass gives the details".into());}
+    if !weights.doubts.is_empty() {why.push("some closed skins have uncertain crossings or skin pairing".into());}
     if weights.bones.iter().enumerate().any(|(i,_)|weights.known(&asset,i).is_err()) {why.push("some bone masses are not known".into());}
     if clip.tracks.iter().any(|tr|matches!(&tr.channel,Channel::Scale(v) if v.iter().flatten().any(|v|(*v-1.0).abs()>1e-5))) {
         why.push("animated bone scales change volume; only rigid rest-volume buoyancy is supported".into());
@@ -254,12 +257,12 @@ pub(super) fn analyze(path:&Path,asset:&Asset,clip:&Clip,weights:&Masses,s:f64,a
     let reliable=why.is_empty();
     if let Some(g)=grouping {
         let spread=if volume>0.0 {weights.volume.iter().map(|(v,e)|v*e).sum::<f64>()/volume}else{1.0};
-        ensure!(spread.is_finite() && spread<=0.05,"fluid swing volume columns disagree by {:.1}%; use more --columns and recheck rig mass before baking",100.0*spread);
-        ensure!(reliable, "fluid swing needs reliable rest mass and displacement: {}. See rig mass/motion fluid; fix the skin or remove --medium", why.join("; "));
+        ensure!(spread.is_finite() && spread<=0.05,"fluid swing volume columns disagree by {:.1}%; limit is 5%",100.0*spread);
+        ensure!(reliable, "fluid swing needs reliable rest mass and displacement: {}", why.join("; "));
         for (i,(bone,_)) in g.links.iter().enumerate() {
             let (v,e)=g.owner.iter().zip(&weights.volume).filter(|(o,_)|**o==Some(i)).fold((0.0,0.0),|(v,e),(_,w)|(v+w.0,e+w.0*w.1));
             ensure!(v>0.0 && (e/v).is_finite() && e/v<=0.05,
-                "fluid swing needs a reliable closed volume for {}. Use more --columns, inspect rig mass, or measure with motion fluid only",asset.bones[*bone].name);
+                "fluid swing needs a reliable closed volume for {}; volume {:.6}m³, relative column disagreement {:.3}% (requires positive volume and <= 5%)",asset.bones[*bone].name,v,100.0*e/v);
         }
     }
     let weighed=reliable.then_some(weights);
@@ -304,7 +307,7 @@ pub(super) fn analyze(path:&Path,asset:&Asset,clip:&Clip,weights:&Masses,s:f64,a
                 by[i]=f;buoy=buoy.plus(f);
             }
         }
-        ensure!(push.finite()&&buoy.finite()&&on.iter().chain(&where_).chain(&by).all(|f|f.finite()),"nonfinite fluid load at {at} s; inspect the scale and pose");
+        ensure!(push.finite()&&buoy.finite()&&on.iter().chain(&where_).chain(&by).all(|f|f.finite()),"nonfinite fluid load at {at} s");
         total.add(push,buoy,at,dt);
         if let Some(g)=grouping {
             let (q,p)=travel.at(at);
@@ -325,7 +328,7 @@ pub(super) fn analyze(path:&Path,asset:&Asset,clip:&Clip,weights:&Masses,s:f64,a
             let torque_error=len(sub(add(own.turn,other.turn),add(push.turn,buoy.turn)));
             ensure!(force_error<=1e-8*(len(own.force)+len(other.force)+len(push.force)+len(buoy.force)).max(1.0) &&
                 torque_error<=1e-8*(len(own.turn)+len(other.turn)+len(push.turn)+len(buoy.turn)).max(1.0),
-                "fluid swing cannot account for all loads at {at} s");
+                "fluid swing cannot account for all loads at {at} s: force residual {force_error}N, torque residual {torque_error}Nm");
             partition_error=partition_error.max(force_error);
             moment_error=moment_error.max(torque_error);
             selected.add(own,at,dt);
@@ -392,8 +395,16 @@ mod tests {
     #[test]
     fn work_is_bounded_before_sampling() {
         assert!(affordable(100_000,50_000,50).is_ok());
-        assert!(affordable(2_000_000,500_000,100).unwrap_err().to_string().contains("--from"));
-        assert!(affordable(usize::MAX,usize::MAX,usize::MAX).is_err());
+        let err = affordable(2_000_000,500_000,100).unwrap_err();
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("fluid.workLimit","motion fluid"));
+        let nums=|s:&str|s.split_whitespace().filter_map(|word|word.trim_matches(|c:char|!c.is_ascii_digit()).parse::<usize>().ok()).collect::<Vec<_>>();
+        assert_eq!(nums(&d.message),[200_000_000,100_500_000,100]);
+        assert_eq!(nums(&d.fix),[MAX_WORK,MAX_WORK,MAX_INTERVALS]);
+        let err=affordable(usize::MAX,usize::MAX,usize::MAX).unwrap_err();
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!(d.code,"fluid.workLimit");
+        assert_eq!(nums(&d.message),[usize::MAX,usize::MAX,usize::MAX]);
     }
 }
 

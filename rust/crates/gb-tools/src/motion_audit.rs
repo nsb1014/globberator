@@ -280,18 +280,149 @@ fn interval(a: f64, b: f64) -> Value {
     json!([round_dp(a, 4), round_dp(b, 4)])
 }
 
+// Measure exported skin-joint links by node identity, not names (foreign
+// files may contain duplicate names). A non-joint intermediary is not a
+// bone: use the nearest ancestor that is itself a skin joint.
+#[derive(Clone, Copy)]
+struct ParentLink { bone: usize, parent: usize, parent_is_root:bool, rest: f64, precision: f64 }
+
+fn distance_precision(a: V3, b: V3, d: f64) -> f64 {
+    // Exported local channels are f32; world composition is f64. Allow only
+    // representation roundoff, not a physical distance or design tolerance.
+    let magnitude=a.into_iter().chain(b).map(f64::abs).fold(0.0,f64::max);
+    8.0*f32::EPSILON as f64*d + 64.0*f64::EPSILON*magnitude
+}
+
+/// Cached nearest skin joint above a node; None means no skin-joint ancestor.
+fn nearest_skin_joint(mut search:Option<usize>,parents:&[Option<usize>],nearest:&mut[Option<Option<usize>>])->Option<usize>{
+    let mut visited=vec![];
+    let ancestor=loop {
+        let Some(i)=search else {break None};
+        if let Some(hit)=nearest[i] {break hit}
+        visited.push(i);
+        search=parents[i];
+    };
+    for i in visited {nearest[i]=Some(ancestor);}
+    ancestor
+}
+fn parent_links(glb:&GlbAsset, rest:&[(String,V3)]) -> Vec<ParentLink> {
+    let parents=glb.node_parents();
+    let mut joints=vec![false;parents.len()];
+    for skin in glb.glb.json["skins"].as_array().into_iter().flatten() {
+        for node in skin["joints"].as_array().into_iter().flatten() {
+            if let Some(i)=node.as_u64().and_then(|i|usize::try_from(i).ok()).filter(|&i|i<joints.len()) {
+                joints[i]=true;
+            }
+        }
+    }
+    // Cache the nearest joint at intermediary nodes, so many children of
+    // the same non-joint carrier do not repeatedly walk the same hierarchy.
+    let mut nearest:Vec<Option<Option<usize>>>=joints.iter().enumerate()
+        .map(|(i,&joint)|joint.then_some(Some(i))).collect();
+    parents.iter().enumerate().filter_map(|(bone,&parent)| {
+        if !joints[bone] {return None}
+        let parent=nearest_skin_joint(parent,parents,&mut nearest)?;
+        let parent_is_root=nearest_skin_joint(parents[parent],parents,&mut nearest).is_none();
+        let (a,b)=(rest[bone].1,rest[parent].1);
+        let d=len(sub(a,b));
+        d.is_finite().then(||ParentLink{bone,parent,parent_is_root,rest:d,precision:distance_precision(a,b,d)})
+    }).collect()
+}
+
+#[derive(Clone, Copy)]
+struct ParentRange { shortest:f64, longest:f64, shortest_at:f64, longest_at:f64, precision:f64 }
+impl ParentRange {
+    fn new(link:&ParentLink)->Self {
+        Self{shortest:f64::INFINITY,longest:f64::NEG_INFINITY,shortest_at:0.0,longest_at:0.0,precision:link.precision}
+    }
+    fn sample(&mut self, link:&ParentLink, pose:&[(String,V3)], time:f64) {
+        let (a,b)=(pose[link.bone].1,pose[link.parent].1);
+        let d=len(sub(a,b));
+        if !d.is_finite() {return}
+        if d<self.shortest {self.shortest=d;self.shortest_at=time;}
+        if d>self.longest {self.longest=d;self.longest_at=time;}
+        self.precision=self.precision.max(distance_precision(a,b,d));
+    }
+    fn changed(&self,link:&ParentLink)->bool {
+        self.shortest.is_finite() && self.longest.is_finite()
+            && ((self.shortest-link.rest).abs()>self.precision
+                || (self.longest-link.rest).abs()>self.precision
+                || self.longest-self.shortest>self.precision)
+    }
+}
+
+// This cutoff only controls compact evidence volume, not validity or design.
+const COMPACT_REST_FRACTION:f64=0.0001;
+#[derive(Clone,Copy)]
+struct LargestDistance { range:ParentRange,clip:usize,samples:usize,change:f64,at:f64 }
+
+fn collect_largest(links:&[ParentLink],ranges:&[ParentRange],best:&mut[Option<LargestDistance>],clip:usize,samples:usize){
+    for ((link,range),best) in links.iter().zip(ranges).zip(best){
+        if link.parent_is_root||!range.changed(link){continue;}
+        let shorter=(range.shortest-link.rest).abs();
+        let longer=(range.longest-link.rest).abs();
+        let (change,at)=if shorter>longer||(shorter==longer&&range.shortest_at<=range.longest_at){
+            (shorter,range.shortest_at)
+        }else{(longer,range.longest_at)};
+        if change<link.rest*COMPACT_REST_FRACTION{continue;}
+        if best.is_none_or(|b|change>b.change){
+            *best=Some(LargestDistance{range:*range,clip,samples,change,at});
+        }
+    }
+}
+fn compact_distance_rows(links:&[ParentLink],best:&[Option<LargestDistance>],names:&[String],clips:&[String])->Vec<Value>{
+    links.iter().zip(best).filter_map(|(link,b)|b.as_ref().map(|b|{
+        let r=b.range;
+        let percent=(link.rest>0.).then(||b.change/link.rest*100.).filter(|v|v.is_finite());
+        json!({"bone":names[link.bone],"parent":names[link.parent],"node":link.bone,"parentNode":link.parent,
+            "clip":clips[b.clip],"samples":b.samples,"rest":link.rest,"shortest":r.shortest,"shortestAt":r.shortest_at,
+            "longest":r.longest,"longestAt":r.longest_at,"largestChange":b.change,"largestAt":b.at,"changePercent":percent})
+    })).collect()
+}
+fn parent_distance_rows(links:&[ParentLink],ranges:&[ParentRange],names:&[String])->Vec<Value> {
+    links.iter().zip(ranges).filter(|(link,range)|range.changed(link)).map(|(link,range)|json!({
+        "bone":names[link.bone],"parent":names[link.parent],"node":link.bone,"parentNode":link.parent,
+        "rest":link.rest,"shortest":range.shortest,"shortestAt":range.shortest_at,
+        "longest":range.longest,"longestAt":range.longest_at
+    })).collect()
+}
+
 /// Audit the clips of a GLB. `recipe` adds chain names, joint axes and limits,
 /// and the recipe-level conflict check.
 pub fn audit(glb: &GlbAsset, recipe: Option<&Recipe>, clips: Option<Vec<String>>, tol: &Tolerance) -> Result<Value> {
+    audit_detail(glb,recipe,clips,tol,false)
+}
+
+/// Explicit file output additionally retains the original per-clip rows.
+pub(crate) fn audit_detail(glb:&GlbAsset,recipe:Option<&Recipe>,clips:Option<Vec<String>>,tol:&Tolerance,full:bool)->Result<Value>{
     let resolved = recipe.map(|r|audit_asset(glb,r)).transpose()?;
-    let mut report=audit_using(glb,recipe,resolved.as_ref().map(|(a,_)|a),clips,tol)?;
+    let mut report=audit_using(glb,recipe,resolved.as_ref().map(|(a,_)|a),clips,tol,full)?;
     if let Some(reason)=resolved.as_ref().and_then(|(_,reason)|*reason) {
         report["recipeRig"] = json!({"source":"dense recipe fallback","reason":reason});
     }
     Ok(report)
 }
 
-fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::Asset>, clips: Option<Vec<String>>, tol: &Tolerance) -> Result<Value> {
+/// After saving a full file, return the same concise reply as a default audit.
+pub(crate) fn compact_reply(report:&mut Value){
+    if let Some(clips)=report["clips"].as_array_mut(){
+        for clip in clips {if let Some(clip)=clip.as_object_mut(){clip.remove("boneDistances");}}
+    }
+}
+
+pub(crate) fn validate_output(input:&std::path::Path,recipe:Option<&std::path::Path>,out:&std::path::Path)->Result<()>{
+    let canonical=gb_core::file_access::canonicalize(out).ok();
+    for source in std::iter::once(input).chain(recipe){
+        let alias=canonical.as_ref().zip(gb_core::file_access::canonicalize(source).ok()).is_some_and(|(a,b)|a==&b);
+        if out==source||alias {
+            return Err(gb_core::diagnostic::Diagnostic::error("motion.auditOutputAlias",source.display().to_string(),"--out",
+                format!("{} resolves to the audit input {}",out.display(),source.display()),"").into());
+        }
+    }
+    Ok(())
+}
+
+fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::Asset>, clips: Option<Vec<String>>, tol: &Tolerance,full:bool) -> Result<Value> {
     let mpu = meters_per_unit(glb);
     let rest = glb.scene(0, None, 0., false)?;
     let (lo, hi) = rest.bounds();
@@ -301,14 +432,18 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
     let mut unmeasured_support_clips = Vec::new();
     let chain_of = |bone: &str| chains.of.get(bone).cloned().unwrap_or_else(|| bone.to_owned());
     let names = clips.unwrap_or_else(|| glb.animation_names());
-    let joint_names: Vec<String> = glb.joint_positions(None, 0.)?.into_iter().map(|(n, _)| n).collect();
+    let rest_nodes=glb.joint_positions(None,0.)?;
+    let joint_names:Vec<String>=rest_nodes.iter().map(|(n,_)|n.clone()).collect();
+    let links=parent_links(glb,&rest_nodes);
+    let mut largest=vec![None;links.len()];
+    let mut detail_bytes=0usize;
     let (skin_names, skin_joints, skin_weights) = lod_skin(glb, 0)?;
     let mut floor_owners = None;
-    let rest_joints: HashMap<String, V3> = glb.joint_positions(None, 0.)?.into_iter().collect();
+    let rest_joints: HashMap<String,V3>=rest_nodes.into_iter().collect();
     let mut out = vec![];
     let mut findings = vec![];
     let mut ground_clips = vec![];
-    for name in &names {
+    for (clip_index,name) in names.iter().enumerate() {
         let m = meta(glb, name);
         let d = glb.animation_duration(name).with_context(|| format!("no animation {name:?}"))?;
         let looping = m["loop"].as_bool() != Some(false);
@@ -324,10 +459,26 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
         times.extend(events.iter().filter_map(|e| e["time"].as_f64()));
         times.sort_by(f64::total_cmp);
         times.dedup_by(|a, b| (*a - *b).abs() < 1e-7);
-        let poses: Vec<HashMap<String, V3>> = times
-            .iter()
-            .map(|&t| glb.joint_positions(Some(name), t).map(|v| v.into_iter().collect()))
-            .collect::<Result<_>>()?;
+        let mut parent_ranges:Vec<ParentRange>=links.iter().map(ParentRange::new).collect();
+        let poses: Vec<HashMap<String,V3>>=times.iter().map(|&t| {
+            let nodes=glb.joint_positions(Some(name),t)?;
+            // This is the same pose already required by the audit. No
+            // extra clip evaluation, skin sampling or quality finding.
+            for (link,range) in links.iter().zip(&mut parent_ranges) {
+                if full||!link.parent_is_root{range.sample(link,&nodes,t);}
+            }
+            Ok(nodes.into_iter().collect())
+        }).collect::<Result<_>>()?;
+        collect_largest(&links,&parent_ranges,&mut largest,clip_index,times.len());
+        let bone_distances=if full{
+            let rows=parent_distance_rows(&links,&parent_ranges,&joint_names);
+            // The output writer has a byte budget. Bound optional detail as
+            // it accumulates rather than retaining an arbitrarily large list.
+            detail_bytes=detail_bytes.checked_add(serde_json::to_vec(&rows)?.len()).context("bone distance detail size overflow")?;
+            anyhow::ensure!(detail_bytes as u64<=gb_core::asset_io::DATA_BYTES,
+                "bone distance detail exceeds the audit file byte limit of {}",gb_core::asset_io::DATA_BYTES);
+            rows
+        }else{vec![]};
         let root = |i: usize| poses[i].get("root").copied().unwrap_or([0.; 3]);
         let root_travel = sub(root(times.len() - 1), root(0));
         let root_distance = (root_travel[0].powi(2) + root_travel[2].powi(2)).sqrt();
@@ -659,6 +810,11 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
                 "unmeasuredSupports":resolved.unmeasured(),
                 "note":if resolved.feet.is_empty() { Some("no identified support markers; support motion unmeasured") }
                     else if resolved.feet.iter().any(|f| !f.measured()) { Some("some support markers are missing; those supports are unmeasured") } else { None }}});
+        if !bone_distances.is_empty() {
+            entry["boneDistances"]=json!({"units":"m","timeUnits":"s","samples":times.len(),
+                "scope":"Full per-clip detail: exported skin joints and their nearest skin-joint ancestor, including root-parent and small changes omitted from the concise reply. Samples are keys, adjacent-key midpoints and contact events; world-space joint-origin separations. Unchanged within representation roundoff omitted.",
+                "rows":bone_distances});
+        }
         entry["groundContact"] = json!(if grounded {"declared"} else {"not declared"});
         if let Some(surface)=floor_surface { entry["floorSurface"]=surface; }
         if !grounded {
@@ -712,6 +868,12 @@ fn audit_using(glb: &GlbAsset, recipe: Option<&Recipe>, asset: Option<&gb_rig::A
     let mut report=json!({"metersPerUnit":mpu,"height":height,"tolerance":{"slip":tol.slip*height,"crossing":tol.crossing*height,"limitDeg":tol.limit_deg,"units":"m"},
         "clips":out,
         "note":"Sampled GLB keys, midpoints and contact events; floor witnesses use LOD0 in grounded intervals. Raw floorSurface includes minimum signed vertex height per dominant chain even when above the plane. Selection thresholds for slip/crossing are metres (default 2%/1% of rest height), limitDeg is degrees (default 8). Raw supportMeasurements additionally samples 60 Hz, keys and declared ground boundaries; no continuous guarantee between samples."});
+    let rows=compact_distance_rows(&links,&largest,&joint_names,&names);
+    if !rows.is_empty(){
+        report["boneDistances"]=json!({"units":"m","timeUnits":"s","minimumRelativeChangePercent":0.01,
+            "scope":"Largest sampled absolute change from rest per exported joint across selected clips. Parent-root links and changes under 0.01% of rest length are omitted here; --out includes full per-clip detail beyond representation roundoff. Measurements are sampled distances, not continuous coverage.",
+            "rows":rows});
+    }
     if !findings.is_empty() { report["findings"] = json!(findings); }
     if !meanings.is_empty() { report["findingMeaning"] = json!(meanings); }
     if !missing_chains.is_empty() {
@@ -869,13 +1031,7 @@ pub fn deformation(glb: &GlbAsset, clips: Option<Vec<String>>, bones: Option<&[S
         }
         lods_out.push(entry);
     }
-    let mut report = json!({"lods":lods_out,"clips":names,"bones":bones,"units":"Triangle area scale sqrt(A / A_rest) at every GLB key (1 unchanged, >1 stretch, <1 compression). p99/p01 and extremes per owning bone; clip/time identifies the p99 sample.",
-        "corrections":{
-            "weights":{"supported":true,"paths":["game GLB, every LOD (LODs keep the dense vertices' weights)","handoff dense GLB and Blender scene"],
-                "how":"skin.paint (set, add, scale, transfer, limit, exclude, smooth) and skin.diffusion regions; rig optimize searches diffusion"},
-            "twist":{"supported":true,"how":"ops twist distributes an angle along a chain (even, root or tip)"},
-            "auxiliaryBones":{"supported":false,"reason":"No helper or twist bones are inserted; use ops twist on the existing chain."},
-            "correctiveShapes":{"supported":true,"how":"motion mend works one out for a joint or for two parts that press. See globberator help motion mend."}}});
+    let mut report = json!({"lods":lods_out,"clips":names,"bones":bones,"units":"Triangle area scale sqrt(A / A_rest) at every GLB key (1 unchanged, >1 stretch, <1 compression). p99/p01 and extremes per owning bone; clip/time identifies the p99 sample."});
     if before.is_some() { report["weightChangeNote"] = json!("Vertices matched by rest position rounded to 0.00001 m, not LOD index. changedVertices counts summed absolute weight changes >0.001; bones sums each absolute per-vertex change >0.001."); }
     Ok(report)
 }
@@ -889,10 +1045,130 @@ mod tests {
         // The pre-change audit obtained its chain and compile information
         // from a dense assembly. Keep that path in this test only.
         let dense=gb_rig::assemble(recipe,&Default::default()).unwrap();
-        let old=audit_using(glb,Some(recipe),Some(&dense),None,&Tolerance::default()).unwrap();
+        let old=audit_using(glb,Some(recipe),Some(&dense),None,&Tolerance::default(),false).unwrap();
         let new=audit(glb,Some(recipe),None,&Tolerance::default()).unwrap();
         assert_eq!(old,new,"same exported keys, findings and authored conflicts");
         new
+    }
+
+    #[test]
+    fn parent_distances_compact_actual_largest_change_and_keep_full_file_detail() {
+        use gb_gltf::{Animation,Channel,Document,Joint,Material,MeshData,Track};
+        let q=quat_axis_angle([0.,0.,1.],std::f64::consts::FRAC_PI_2).map(|x|x as f32);
+        let times=vec![0.,0.375,1.];
+        let translation=|name:&str,joint:usize,middle:f32|Animation{name:name.into(),tracks:vec![Track{
+            joint,times:times.clone(),channel:Channel::Translation(vec![[1.,0.,0.],[middle,0.,0.],[1.,0.,0.]])
+        }],extras:None,weights:None};
+        let mesh=MeshData{name:"arm_skin".into(),
+            positions:vec![0.,0.,0.,1.,0.1,0.,2.,0.,0.],
+            normals:[0.,0.,1.].repeat(3),
+            joints:vec![0,0,0,0,1,0,0,0,2,0,0,0],weights:[1.,0.,0.,0.].repeat(3),indices:vec![0,1,2],
+            ..Default::default()};
+        let bytes=Document {scene_name:"arm".into(),
+            joints:vec![
+                Joint{name:"root".into(),parent:None,rest:[0.;3]},
+                Joint{name:"upperArm".into(),parent:Some(0),rest:[1.,0.,0.]},
+                Joint{name:"forearm".into(),parent:Some(1),rest:[2.,0.,0.]}
+            ],meshes:vec![mesh],material:Material::Clay{name:"clay".into(),roughness:0.85},
+            animations:vec![
+                Animation{name:"rotate".into(),tracks:vec![Track{joint:1,times:times.clone(),
+                    channel:Channel::Rotation(vec![[0.,0.,0.,1.],q,[0.,0.,0.,1.]])}],extras:None,weights:None},
+                translation("stretch",2,1.5),
+                translation("shorten",2,0.25),
+                translation("tiny",2,1.00005),
+                translation("root_bob",1,1.75)
+            ],scene_extras:None}.to_glb().unwrap();
+        let glb=GlbAsset::load(&bytes).unwrap();
+        let report=audit(&glb,None,None,&Tolerance::default()).unwrap();
+        assert!(report["clips"].as_array().unwrap().iter().all(|c|c.get("boneDistances").is_none()));
+        let distances=&report["boneDistances"];
+        assert_eq!(distances["units"],"m");
+        assert_eq!(distances["minimumRelativeChangePercent"],0.01);
+        let rows=distances["rows"].as_array().unwrap();
+        assert_eq!(rows.len(),1,"{rows:?}");
+        let row=&rows[0];
+        assert_eq!(row["bone"],"forearm");
+        assert_eq!(row["parent"],"upperArm");
+        assert_eq!(row["clip"],"shorten");
+        assert_eq!(row["samples"],5);
+        assert_eq!(row["rest"],1.0);
+        assert_eq!(row["shortest"],0.25);
+        assert_eq!(row["longest"],1.0);
+        assert_eq!(row["shortestAt"],0.375);
+        assert_eq!(row["longestAt"],0.0);
+        assert_eq!(row["largestChange"],0.75);
+        assert_eq!(row["largestAt"],0.375);
+        assert_eq!(row["changePercent"],75.0);
+        assert!(report.get("findings").is_none(),"distance is not a finding: {report}");
+        let suppressed=audit(&glb,None,Some(["rotate","tiny","root_bob"].map(str::to_owned).to_vec()),&Tolerance::default()).unwrap();
+        assert!(suppressed.get("boneDistances").is_none());
+
+        // The explicit output file retains per-clip evidence (including the
+        // filtered root/tiny rows) while the inline result is still compact.
+        let dir=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let input=dir.path().join("source.glb");
+        let out=dir.path().join("audit.json");
+        std::fs::write(&input,&bytes).unwrap();
+        let run=|dest:&std::path::Path|crate::cmd::dispatch(&["motion".into(),"audit".into(),
+            input.display().to_string(),"--out".into(),dest.display().to_string()]);
+        let mut compact=run(&out).unwrap();
+        assert_eq!(compact["detailFile"],out.display().to_string());
+        compact.as_object_mut().unwrap().remove("detailFile");
+        assert_eq!(compact,report);
+        let full:Value=serde_json::from_slice(&std::fs::read(&out).unwrap()).unwrap();
+        assert_eq!(full["boneDistances"],report["boneDistances"]);
+        let clips=full["clips"].as_array().unwrap();
+        let find=|name:&str|clips.iter().find(|c|c["clip"]==name).unwrap();
+        assert!(find("rotate").get("boneDistances").is_none());
+        assert_eq!(find("root_bob")["boneDistances"]["rows"][0]["bone"],"upperArm");
+        assert_eq!(find("root_bob")["boneDistances"]["rows"][0]["longest"],1.75);
+        assert!((find("tiny")["boneDistances"]["rows"][0]["longest"].as_f64().unwrap()-1.00005).abs()<1e-6);
+        assert_eq!(find("stretch")["boneDistances"]["rows"][0]["longest"],1.5);
+        assert_eq!(find("shorten")["boneDistances"]["rows"][0]["shortest"],0.25);
+        let error=run(&input).unwrap_err();
+        let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!(d.code,"motion.auditOutputAlias");
+        assert_eq!(d.path,"--out");assert_eq!(d.id,input.display().to_string());
+        assert_eq!(std::fs::read(&input).unwrap(),bytes);
+        let recipe=dir.path().join("recipe.json");
+        std::fs::write(&recipe,b"{}").unwrap();
+        let alias=dir.path().join(".").join("recipe.json");
+        let error=crate::cmd::dispatch(&["motion".into(),"audit".into(),input.display().to_string(),
+            "--recipe".into(),recipe.display().to_string(),"--out".into(),alias.display().to_string()]).unwrap_err();
+        let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!(d.code,"motion.auditOutputAlias");assert_eq!(d.path,"--out");
+        assert_eq!(d.id,recipe.display().to_string());
+        assert_eq!(std::fs::read(&recipe).unwrap(),b"{}".to_vec());
+    }
+
+    #[test]
+    fn parent_distance_measures_authored_native_slide_without_grading_it() {
+        let mut raw=crate::ops::new_recipe("slide","blank").unwrap();
+        raw["clay"]["voxel"]=json!(0.02);
+        raw["scale"]=json!({"metersPerUnit":1.0});
+        raw["parts"]=json!([{"uid":"slider","part":"prims","orient":"surface",
+            "mount":{"bind":["r0","r1",0.5],"theta":90},
+            "params":{"slide":{"axis":[0,1,0],"range":[0,0.15]},
+                "shapes":[{"type":"plate","length":0.2,"width":0.05}]}}]);
+        raw["motion"]=json!({"include":["slide"],"clips":{"slide":{"length":1,"loop":false,"ground":false,
+            "tracks":{"bone:slider.slide":[[0,0],[0.5,0.12],[1,0]]}}}});
+        let recipe=Recipe::from_value(raw).unwrap();
+        let built=build_asset(&recipe,&BuildOptions{texture:64,ao_rays:4,triangles:vec![3000],..Default::default()}).unwrap();
+        let glb=GlbAsset::load(&built.glb).unwrap();
+        let report=audit_detail(&glb,None,None,&Tolerance::default(),true).unwrap();
+        let entry=&report["clips"][0];
+        let row=entry["boneDistances"]["rows"].as_array().unwrap().iter()
+            .find(|x|x["bone"]=="slider").expect("authored slide changes parent distance");
+        let rest=glb.joint_positions(None,0.).unwrap();
+        let bone=row["node"].as_u64().unwrap() as usize;
+        let parent=row["parentNode"].as_u64().unwrap() as usize;
+        assert!((row["rest"].as_f64().unwrap()-len(sub(rest[bone].1,rest[parent].1))).abs()<1e-10);
+        for (distance,time) in [("shortest","shortestAt"),("longest","longestAt")] {
+            let posed=glb.joint_positions(Some("slide"),row[time].as_f64().unwrap()).unwrap();
+            assert!((row[distance].as_f64().unwrap()-len(sub(posed[bone].1,posed[parent].1))).abs()<1e-10);
+        }
+        assert!(row["longest"].as_f64().unwrap()-row["shortest"].as_f64().unwrap()>1e-4);
+        assert!(report.get("findings").is_none(),"intended slide is a measurement, not a finding: {report}");
     }
 
     #[test]
@@ -993,7 +1269,7 @@ mod tests {
                 {"op":"hold","bone":"fore_paw_L","to":"skin:not_a_region"}
             ]});
             let dense=gb_rig::assemble(&hold,&Default::default()).unwrap();
-            let old=audit_using(&glb,Some(&hold),Some(&dense),None,&Tolerance::default()).unwrap_err();
+            let old=audit_using(&glb,Some(&hold),Some(&dense),None,&Tolerance::default(),false).unwrap_err();
             let new=audit(&glb,Some(&hold),None,&Tolerance::default()).unwrap_err();
             assert_eq!(format!("{old:#}"),format!("{new:#}"));
             // An export lacking one of the named chain joints must not panic
@@ -1043,6 +1319,7 @@ pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static s
             ("unmeasuredRecipeChains", "Recipe declares chain absent from export; coverage missing, not clear."),
             ("unmeasuredSupportClips", "Ground-support clips lack usable support-marker evidence; root travel still measured, stride/speed unmeasured."),
             ("markerDrift", "Per-marker maximum measured support drift (m) during firm support; null without measured coverage."),
+            ("boneDistances", "Largest sampled absolute change from rest per exported joint across selected clips; nearest ancestor, rest and sampled shortest/longest separations (m), exact sample times (s) and clip. Parent-root links and changes below 0.01% of rest length omitted in the concise reply; --out preserves full per-clip detail beyond representation roundoff. Measurement only."),
         ],
         "motion deform" => &[
             ("p01Compression", "First percentile of sqrt(posed triangle area/rest area) by owning bone at GLB keys, dimensionless; 1 unchanged, <1 compression."),

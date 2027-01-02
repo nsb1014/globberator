@@ -29,7 +29,7 @@ fn hierarchy(g: &GlbAsset, role: &str) -> Result<&'static str> {
     let nodes = g.mesh_nodes();
     ensure!(!nodes.is_empty(), "{role} GLB has no mesh nodes");
     if nodes.len() == 1 { return Ok("singleMesh"); }
-    let refuse = || anyhow::anyhow!("{role} GLB has {} mesh nodes without a recognized Globberator LOD hierarchy. Combine the intended objects into one mesh, or use a generated game/dense export with matching LOD metadata.", nodes.len());
+    let refuse = || anyhow::anyhow!("{role} GLB has {} mesh nodes without a recognized Globberator LOD hierarchy; a single mesh or recognized LOD hierarchy is required.", nodes.len());
     if let Some(lods) = meta(g).get("lods") {
         let lods = lods.as_array().ok_or_else(refuse)?;
         ensure!(meta(g)["format"] == "globberator.asset" && lods.len() == nodes.len() &&

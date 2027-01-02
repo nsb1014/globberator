@@ -414,7 +414,7 @@ fn what_it_cannot_do_it_says_and_where() {
     let m = with(swimmer(), &format!("{g}/bone"), json!("nobody"));
     assert!(m.contains("/rig/glides/girdle/bone"), "{m}");
     let m = with(swimmer(), &format!("{g}/blend"), json!(0.05));
-    assert!(m.contains("/blend") && m.contains("Use at least 0.16"), "{m}");
+    assert!(m.contains("/blend") && m.contains("Minimum blend for the declared range is 0.16") && m.contains("too short"), "{m}");
     let m = with(swimmer(), &format!("{g}/end"), json!("held"));
     assert!(m.contains("/end"), "{m}");
     let m = with(swimmer(), &format!("{g}/speed"), json!(1));
@@ -428,8 +428,23 @@ fn what_it_cannot_do_it_says_and_where() {
     // A root in the very middle of the body has no way to go.
     let mut deep = swimmer();
     deep["limbs"][0]["mount"]["depth"] = json!(0.05);
-    let m = with(deep, &format!("{g}/note"), json!(""));
-    assert!(m.contains("under the skin") || m.contains("not in or on"), "{m}");
+    clip(&mut deep, "row", json!({"bone:fin_0_L.glide": [[0, 0], [1, 0.05], [2, 0]]}));
+    deep.pointer_mut(g).unwrap()["note"] = json!("");
+    let before = deep.clone();
+    let error = build(&deep).err().expect("a root this deep must be refused");
+    let d = error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code, d.path.as_str()), ("rig.invalidGlide", g));
+    // The projection and its limit, followed by the sampled (along, across)
+    // coordinates, identify this specific geometric refusal without matching
+    // its sentence. Allow one unit of the reported decimal precision.
+    let measured: Vec<f64> = d.message.split_whitespace()
+        .filter_map(|part| part.trim_end_matches([',', '.']).parse().ok()).collect();
+    assert_eq!(measured.len(), 4, "{d:?}");
+    assert!((measured[0] - 0.000008).abs() <= 0.000001 && (measured[1] - 0.000016).abs() <= 0.000001,
+        "{measured:?}");
+    assert!(measured[0] > 0.0 && measured[0] < measured[1]);
+    assert_eq!(&measured[2..], &[-0.1, 0.0]);
+    assert_eq!(deep, before);
 }
 
 /// What it goes over can't be moved by a link, which is solved after it.

@@ -156,7 +156,7 @@ fn named(ctx: &Ctx, v: &Value, kind: &str, path: &str, id: &str, suffix: &str, e
     let _ = ctx;
     sided(name, suffix, json::s(v, "side"), exists).map_err(|why| match why {
         "ambiguous" => err("rig.ambiguousAnchor", id, format!("{path}/{kind}"), format!("{name} is paired ({name}_L, {name}_R) and this feature is centred"),
-            "Add side: \"L\" or \"R\", or mirror the feature"),
+            "The anchor requires explicit side L or R unless the feature is in mirrored context"),
         _ => {
             let mut known = list();
             known.truncate(12);

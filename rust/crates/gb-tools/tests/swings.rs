@@ -182,19 +182,31 @@ fn it_says_what_it_cannot_swing() {
     let mut r = bodies::walker("swing-no");
     r["motion"] = json!({"include":["walk"],"clips":{"walk":tail_excitation(0.8)}});
     let dir = scratch("swing-no");
-    let no = |more: &[&str]| format!("{:#}", swing(&dir, &r, more).unwrap_err());
-    for (more, says) in [
-        (vec!["--clip", "walk", "--part", "trunk"], "nothing is called \"trunk\""),
-        (vec!["--clip", "walk", "--part", "root"], "carries the whole creature"),
-        (vec!["--clip", "fly", "--part", "tail"], "fly"),
-        (vec!["--clip", "walk", "--part", "tail_0,tail_2"], "tail_1 is between"),
-        (vec!["--clip", "walk", "--part", "tail", "--limp", "--freq", "2"], "no --freq"),
-        (vec!["--clip", "walk", "--part", "tail", "--freq", "0"], "--limp"),
-        (vec!["--clip", "walk", "--part", "tail", "--damping", "0"], "0.02 to 5"),
-        (vec!["--clip", "walk"], "--part"),
-    ] { let e = no(&more); assert!(e.contains(says), "{more:?}: {e}"); }
-    let e = format!("{:#}", cli(&["motion", "swing", "a.glb", "--clip", "walk", "--part", "tail"]).unwrap_err());
-    assert!(e.contains("exported file"), "{e}");
+    for (more,code,path,id,value) in [
+        (vec!["--clip","walk","--part","trunk"],"swing.unknownSelection","--part","trunk",None),
+        (vec!["--clip","walk","--part","root"],"swing.rootBone","--part","root",None),
+        (vec!["--clip","fly","--part","tail"],"motion.unavailable","/motion/clips/fly","fly",None),
+        (vec!["--clip","walk","--part","tail_0,tail_2"],"swing.disconnectedSelection","--part","tail_1",None),
+        (vec!["--clip","walk","--part","tail","--limp","--freq","2"],"swing.limpFrequency","--freq","motion swing",Some(2.)),
+        (vec!["--clip","walk","--part","tail","--freq","0"],"swing.frequencyRange","--freq","motion swing",Some(0.)),
+        (vec!["--clip","walk","--part","tail","--damping","0"],"swing.dampingRange","--damping","motion swing",Some(0.)),
+        (vec!["--clip","walk"],"swing.selection","--part/--held","motion swing",None),
+    ]{
+        let err=swing(&dir,&r,&more).unwrap_err();
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{more:?}: {err:#}"));
+        assert_eq!((d.code,d.path.as_str(),d.id.as_str()),(code,path,id),"{more:?}: {err:#}");
+        if let Some(value)=value{
+            let numbers:Vec<_>=d.message.split_whitespace().filter_map(|word|word.trim_matches(|c:char|!c.is_ascii_digit()&&c!='.').parse::<f64>().ok()).collect();
+            assert_eq!(numbers.first().copied(),Some(value),"{more:?}: {d:?}");
+        }
+        assert!(!dir.join("out/recipe.json").exists()&&!dir.join("out/report.json").exists(),"refused swing wrote output");
+        assert_eq!(std::fs::read(dir.join("r.json")).unwrap(),(gb_tools::jsfmt::pretty(&r)+"\n").into_bytes());
+    }
+    let glb=dir.join("a.glb"); let out=dir.join("refused");
+    let err=cli(&["motion","swing",glb.to_str().unwrap(),"--clip","walk","--part","tail","--out",out.to_str().unwrap()]).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("swing.inputKind",glb.to_str().unwrap()));
+    assert!(!out.exists());
 }
 
 /// The skin goes with the bones at every detail level, each side as the other, and the report's word on the ground is what
@@ -392,14 +404,14 @@ fn it_refuses_what_it_would_have_to_guess() {
     r["parts"][0]["params"]["shapes"].as_array_mut().unwrap().push(json!({"type": "mesh", "keep": true, "mesh": gb_parts::mesh_shape::MeshShape { verts: vec![[0.03, -0.2, 0.0], [0.13, -0.2, 0.0], [0.03, -0.3, 0.0]], tris: vec![[0, 1, 2]] }.to_json()}));
     let ask = ["--clip", "jerk", "--part", "rod", "--limp"];
     let e = format!("{:#}", swing(&scratch("swing-open"), &r, &ask).unwrap_err());
-    assert!(e.contains("rod") && e.contains("isn't closed") && e.contains("rig mass"), "{e}");
+    assert!(e.contains("rod") && e.contains("isn't closed") && e.contains("mass is required") && !e.contains("Mend its skin"), "{e}");
     // Its mass can be given instead.
     r["physics"] = json!({"parts": [{"on": "rod", "mass": 0.4}]});
     assert_eq!(swing(&scratch("swing-open-given"), &r, &ask).unwrap()["pieces"][0]["kg"], 0.4);
     let mut r = bodies::walker("swing-never");
     r["motion"] = json!({"include":["walk"],"clips":{"walk":tail_excitation(1./1.76)}});
     let e = format!("{:#}", swing(&scratch("swing-never"), &r, &["--clip", "walk", "--part", "tail", "--freq", "1.76", "--damping", "0.02"]).unwrap_err());
-    assert!(e.contains("still doesn't repeat") && e.contains("--damping"), "{e}");
+    assert!(e.contains("still doesn't repeat") && e.contains("rotation difference") && e.contains("degrees per second") && !e.contains("--damping"), "{e}");
 }
 
 /// The ground is looked at only while the clip says it is on it. Where 0 is means nothing to what swims or flies.

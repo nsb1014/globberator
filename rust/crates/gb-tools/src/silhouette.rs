@@ -273,10 +273,10 @@ pub fn measure(spec: &Value) -> Result<Value> {
     let mut warnings = vec![];
     if left == 0 || right == w || top == 0 || bottom == h {
         warnings
-            .push("Foreground touches the image edge. Check for cropping or background leakage.");
+            .push("Foreground touches the image edge; measurements may include cropping or background leakage.");
     }
     if right - left < STRIPS {
-        warnings.push("Fewer than 32 pixels across the silhouette. Prefer a larger image.");
+        warnings.push("Fewer than 32 pixels across the silhouette.");
     }
     Ok(
         json!({"image":spec.image,"view":spec.view,"flipX":spec.flip_x,"size":[w,h],"bounds":[left,top,right,bottom],

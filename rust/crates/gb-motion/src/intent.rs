@@ -70,8 +70,10 @@ fn reason(row:&JointRow)->&str{
 }
 pub(crate) fn requested_rotation(row:&JointRow,q:Quat,clip:&str,t:f64)->Result<()>{
     if zero_rotation(row){
-        ensure!(q.iter().all(|v|v.is_finite())&&Limit::Zero.past(q)<=ZERO_TURN_DEG,
-            "motion.jointIntent {}: clip {clip} explicitly requests rotation of {} at {t:.6}s, but {}; declare an appropriate range/reference in rig.constraints.BONE for that resolved bone or remove the request",
+        let finite=q.iter().all(|v|v.is_finite());
+        let turn=if finite{Limit::Zero.past(q)}else{f64::NAN};
+        ensure!(finite&&turn<=ZERO_TURN_DEG,
+            "motion.jointIntent {}: clip {clip} explicitly requests rotation of {} at {t:.6}s, but {}; requested quaternion {q:?}, {turn:.6} degrees from bind (allowed 0 degrees)",
             rotation_path(row),row.name,reason(row));
     }
     Ok(())
@@ -87,9 +89,9 @@ pub(crate) fn requested_translation(row:&JointRow,delta:V3,native_slide:bool,cli
     let d=frame.map(|axis|dot(axis,delta));
     let range=row.intent.translation.range;
     ensure!(d.iter().all(|v|v.is_finite())&&(0..3).all(|k|range[k]!=[0.,0.]||d[k].abs()<=DELTA_TOL),
-        "motion.jointIntent {}: clip {clip} explicitly requests translation {:?} of {} at {t:.6}s on a zero-range coordinate; {}",
+        "motion.jointIntent {}: clip {clip} explicitly requests translation offset {:?} of {} at {t:.6}s on a zero-range coordinate; requested relative offset magnitude {:.6} recipe units; allowed translation ranges {:?} recipe-local units",
         row.intent.translation.source.as_deref().map(str::to_owned).unwrap_or_else(||format!("/rig/constraints/{}",gb_core::diagnostic::pointer(&row.name))),
-        d,row.name,if row.intent.translation.source.is_some(){"revise the declared translation ranges or the motion"}else{"declare its translation ranges or use its native slide/glide"});
+        d,row.name,len(delta),range);
     Ok(())
 }
 fn final_rotation(row:&JointRow,q:Quat,clip:&str,t:f64,surface:bool)->Result<()>{
@@ -99,7 +101,7 @@ fn final_rotation(row:&JointRow,q:Quat,clip:&str,t:f64,surface:bool)->Result<()>
     let check=rotation_excess(&row.intent,q).unwrap();
     let excess=check.amount;
     ensure!(check.passes(),
-        "motion.jointIntent {}: clip {clip} rotates {} at {t:.6}s beyond {} by {excess:.6} degrees; declare a sound hinge/swing/free reference or revise motion",
+        "motion.jointIntent {}: clip {clip} rotates {} at {t:.6}s beyond {} by {excess:.6} degrees",
         rotation_path(row),row.name,reason(row));
     Ok(())
 }
@@ -195,7 +197,7 @@ impl MissingBaked {
     fn rotation(&mut self,key:(usize,usize,u8),row:&JointRow,q:Quat,clip:&str,t:f64,surface:bool)->Result<()>{
         if !surface&&!matches!(row.intent.rotation,RotationIntent::Declared{..}){
             if let Some(ex)=rotation_excess(&row.intent,q){
-                self.note(key,ex,||format!("{}: clip {clip} rotates {} at {t:.6}s beyond {} by {:.6} degrees; declare a sound hinge/swing/free reference or revise motion",rotation_path(row),row.name,reason(row),ex.amount));
+                self.note(key,ex,||format!("{}: clip {clip} rotates {} at {t:.6}s beyond {} by {:.6} degrees",rotation_path(row),row.name,reason(row),ex.amount));
                 return Ok(());
             }
         }

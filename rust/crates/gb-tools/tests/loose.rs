@@ -459,16 +459,38 @@ fn a_jolt_travels_along_linked_skin_and_dies_away_at_every_detail_level() {
 
 #[test]
 fn a_mistake_in_a_linked_area_is_named() {
-    for (area, says) in [
-        (json!({"along": ["pelvis"]}), "two or more bones"),
-        (json!({"along": ["pelvis", "tail"]}), "no bone tail"),
-        (json!({"host": "pelvis"}), "Remove host"),
-        (json!({"links": 12, "max": 0.1}), "use fewer links"),
-        (json!({"along": Value::Null, "frame": {"station": "r0"}}), "links needs along"),
-        (json!({"mask": {"sphere": [0, 0.2, -0.8]}}), "Cover the skin beside every bone"),
+    use gb_core::diagnostic::Diagnostic;
+    let numbers=|s:&str|s.split_whitespace().filter_map(|x|x.trim_end_matches([';',',',':']).parse::<f64>().ok()).collect::<Vec<_>>();
+    for (area,code,path) in [
+        (json!({"along":["pelvis"]}),"loose.invalidAlong","/loose/belly/along"),
+        (json!({"along":["pelvis","tail"]}),"loose.unknownAlongBone","/loose/belly/along/1"),
+        (json!({"host":"pelvis"}),"recipe.invalidField","/loose/belly/host"),
+        (json!({"links":12,"max":0.1}),"loose.linkMotionLimit","/loose/belly/max"),
+        (json!({"along":Value::Null,"frame":{"station":"r0"}}),"recipe.invalidField","/loose/belly/links"),
+        (json!({"mask":{"sphere":[0,0.2,-0.8]}}),"loose.missesSkin","/loose/belly/mask"),
     ] {
-        let e = format!("{:#}", build(long(area)).err().expect("it built"));
-        assert!(e.contains(says), "{e}");
+        let e=build(long(area.clone())).err().expect("it built");
+        let d=e.downcast_ref::<Diagnostic>().unwrap_or_else(||panic!("expected typed refusal for {area}: {e:#}"));
+        assert_eq!((d.code,d.path.as_str()),(code,path),"{area}: {d}");
+        match code {
+            "loose.invalidAlong"=>assert_eq!(numbers(&d.message),[1.,2.],"{d}"),
+            "loose.unknownAlongBone"=>assert!(d.message.contains("tail"),"{d}"),
+            "loose.linkMotionLimit"=>{
+                let v=numbers(&d.message);let limit=numbers(&d.fix);
+                assert_eq!(v.len(),2,"{d}");
+                assert_eq!(v[0],0.1);
+                assert!((v[1]-1.2/11.).abs()<0.00006,"{d}");
+                assert_eq!(limit.len(),1,"{d}");
+                assert!((limit[0]-0.6*v[1]).abs()<0.0006 && v[0]>limit[0],"{d}");
+            },
+            "loose.missesSkin"=>{
+                assert!(d.id.starts_with("belly_"),"{d}");
+                assert!(d.fix.contains(d.id.as_str()),"{d}");
+                assert_eq!(numbers(&d.fix),[0.],"{d}");
+            },
+            _ if path.ends_with("/host")=>assert!(d.message.contains("pelvis") && d.message.contains("along"),"{d}"),
+            _=>assert!(d.message.contains("links")&&d.message.contains("along"),"{d}"),
+        }
     }
 }
 
@@ -477,8 +499,14 @@ fn a_mistake_in_a_linked_area_is_named() {
 #[test]
 fn links_too_fast_to_work_out_are_refused_at_once() {
     let start = std::time::Instant::now();
-    let e = format!("{:#}", { let mut r = long(json!({"speed": 1000, "links": 12, "max": 0.05})); r["motion"]["clips"]["act"]["length"] = json!(30); build(r) }.err().expect("it built"));
-    assert!(e.contains("belly") && e.contains("speed") && e.contains("links") && e.contains("act"), "{e}");
+    let e = { let mut r = long(json!({"speed":1000,"links":12,"max":0.05}));r["motion"]["clips"]["act"]["length"]=json!(30);build(r) }.err().expect("it built");
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed linked work budget refusal");
+    assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("motion.looseBudget","/loose/belly","belly"));
+    let value=|field:&str|d.message.split_once(field).unwrap().1.split([';',' ']).next().unwrap().parse::<f64>().unwrap();
+    assert_eq!(value("limit "),10_000_000.);
+    assert!(value("estimated steps ")>10_000_000.,"{d}");
+    assert_eq!((value("speed "),value("links "),value("duration ")),(1000.,12.,30.));
+    assert!(d.message.contains("clip act"),"{d}");
     assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
     // A brisk one is fine.
     build(long(json!({"speed": 20, "links": 12, "max": 0.05}))).unwrap();

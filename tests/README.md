@@ -1,5 +1,7 @@
 # Tests
 
+Before writing or changing tests, read [testing](../docs/testing.md).
+
 Run from the checkout root with a Python that has `bpy`, NumPy, SciPy and
 Pillow, or through a regular Blender with
 `blender -b --python-exit-code 1 -P <script> --`.

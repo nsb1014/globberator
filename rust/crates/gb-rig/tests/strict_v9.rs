@@ -76,5 +76,5 @@ fn retired_schedule_names_its_escaped_clip_and_authored_migration() {
     assert_eq!(d.id,name);
     assert_eq!(d.path,"/motion/clips/old~1~0walk/supportSchedule");
     assert!(d.message.contains("motion.clips.old/~walk.supportSchedule was removed"),"{d:?}");
-    assert!(d.fix.contains("globberator describe --field motion.clips.rootMotion"),"{d:?}");
+    assert!(d.fix.contains("globberator describe --field motion.clips"),"{d:?}");
 }

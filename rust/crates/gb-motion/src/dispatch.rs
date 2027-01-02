@@ -53,7 +53,7 @@ impl Inputs<'_> {
 /// declarations not selected this time. No route may turn a name into motion.
 pub(crate) fn validate_spec(name: &str, raw: &Value) -> Result<()> {
     let at = format!("motion.clips.{name}");
-    let fields = raw.as_object().with_context(|| format!("motion.unavailable: {at} must be an authored clip object (tracks, ops, rootMotion, copy or blend)"))?;
+    let fields = raw.as_object().with_context(|| format!("motion.unavailable: {at} expected an authored clip object"))?;
     if fields.contains_key("supportSchedule") { return Err(gb_core::diagnostic::removed_support_schedule(name).into()); }
     for key in ["style","overlay","wholeBody","walkSpeed","trunkFlexibility"] {
         if let Some(value)=fields.get(key) {
@@ -65,10 +65,10 @@ pub(crate) fn validate_spec(name: &str, raw: &Value) -> Result<()> {
     }
     for key in ["base","gait","finWave","type","tail","period","stride","duty","lift","drop","legs","offsets","bob","roll","yaw","headNod","pitch","flex",
         "duration","dips","lower","trunkPitch","chestPitch","headPitch","sniffAmp","sniffRate","noseHeight","maxNeck","breath","sway","look"] {
-        ensure!(!fields.contains_key(key), "motion.legacyControls: {at}.{key} is retired. Author timed tracks or hold ops; see globberator describe --field motion.clips.rootMotion");
+        ensure!(!fields.contains_key(key), "motion.legacyControls: {at}.{key} is retired");
     }
     if let Some(from) = fields.get("from") {
-        ensure!(from == "rest", "{at}.from: only rest is supported; author the complete motion");
+        ensure!(from == "rest", "{at}.from: only rest is supported; received {from}");
     }
     if raw.get("blend").is_some() { return Ok(()); }
     ensure!(raw.get("weight").is_none() && raw.get("phasePairs").is_none(),"{at}: weight and phasePairs belong to a blend declaration");
@@ -76,7 +76,7 @@ pub(crate) fn validate_spec(name: &str, raw: &Value) -> Result<()> {
         crate::reuse::Copy::read(name, raw)?;
         return Ok(());
     }
-    ensure!(crate::capability::authored(raw), "motion.unavailable: {at} has no authored motion. Give tracks ({{}} for stillness), ops or rootMotion");
+    ensure!(crate::capability::authored(raw), "motion.unavailable: {at} has no authored motion; supported declaration fields: tracks, ops, copy, blend, drift, rootMotion");
     if let Some(length)=raw.get("length") { ensure!(length.as_f64().is_some_and(|x|x.is_finite()&&x>0.), "{at}.length: expected positive seconds"); }
     if let Some(looped)=raw.get("loop") { ensure!(looped.is_boolean(), "{at}.loop: expected true or false"); }
     if let Some(tracks)=raw.get("tracks") { ensure!(tracks.is_object(), "{at}.tracks: expected an object"); }
@@ -90,7 +90,7 @@ pub fn selected_names(recipe: &Recipe, only: Option<&[String]>) -> Result<Vec<St
     let motion = recipe.get("motion");
     ensure!(motion["clips"].is_null() || motion["clips"].is_object(), "motion.clips: expected an object of declared clips");
     for key in ["locomotion", "bell", "gait"] {
-        ensure!(motion.get(key).is_none(), "motion.legacyControls: motion.{key} is retired; author movement per clip");
+        ensure!(motion.get(key).is_none(), "motion.legacyControls: motion.{key} is retired");
     }
     for (name,raw) in motion["clips"].as_object().into_iter().flatten() {
         if raw.get("supportSchedule").is_some() { return Err(gb_core::diagnostic::removed_support_schedule(name).into()); }
@@ -114,7 +114,9 @@ pub fn selected_names(recipe: &Recipe, only: Option<&[String]>) -> Result<Vec<St
         serde_json::from_value(names.clone()).context("motion.include: expected an array of clip names")?
     } else { motion["clips"].as_object().into_iter().flatten().map(|(name,_)|name.clone()).collect() };
     for name in &names {
-        ensure!(motion["clips"].get(name).is_some(), "motion.unavailable: no declared clip {name:?}; author motion.clips.{name} first");
+        if motion["clips"].get(name).is_none() {
+            return Err(gb_core::diagnostic::Diagnostic::error("motion.unavailable",name.as_str(),format!("/motion/clips/{}",pointer(name)),format!("no declared clip {name:?}"),"").into());
+        }
         crate::reuse::check_chain(recipe, name)?;
     }
     crate::budget::check_depth(recipe,&names)?;
@@ -192,10 +194,11 @@ fn select_rig(asset:&Asset,recipe:&Recipe,only:Option<&[String]>,strict:bool,rig
         let defaults=if spec.get("length").is_none(){vec!["length".to_owned()]}else{vec![]};
         let seconds=j::f(spec,"length",last.max(0.1));
         ensure!(seconds.is_finite() && seconds>0.,"motion.clips.{name}.length: expected positive duration");
-        ensure!(seconds*fps*rig.names.len() as f64 <= 8_000_000., "motion.clips.{name}: more than 8 million bone samples; check key times, chain delay, length and fps");
+        let samples=seconds*fps*rig.names.len() as f64;
+        ensure!(samples <= 8_000_000., "motion.clips.{name}: more than 8 million bone samples: estimated {samples} (duration {seconds}s, fps {fps}, {} bones)", rig.names.len());
         let mut diagnostics=route.diagnostics.clone();
         diagnostics.extend(unused.iter().map(|path|json!({"code":"motion.unused","severity":"warning","path":path,
-            "next":"Remove this field or author a direct track or hold op."})));
+            "reason":"Field is not consumed by the selected motion route."})));
         let mut report=json!({"engine":route.engine,"reason":reason,"name":name,"fps":fps,
             "fpsDefaulted":j::fo(motion,"fps").is_none_or(|x|x==0.),"base":"rest",
             "duration":seconds,"defaults":defaults,"source":inputs.prefix,"ops":ops_report,
@@ -283,6 +286,6 @@ mod authored_selection_tests {
         let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
         assert_eq!(d.code,"motion.removedSupportSchedule");
         assert_eq!(d.path,"/motion/clips/stride/supportSchedule");
-        assert!(d.fix.contains("globberator describe --field motion.clips.rootMotion"));
+        assert_eq!(d.fix,"Clip field schema: globberator describe --field motion.clips");
     }
 }

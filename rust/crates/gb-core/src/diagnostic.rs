@@ -64,9 +64,9 @@ pub fn pointer(token: &str) -> String {
 pub fn removed_support_schedule(name: &str) -> Diagnostic {
     Diagnostic::error("motion.removedSupportSchedule", name, format!("/motion/clips/{}/supportSchedule", pointer(name)),
         format!("motion.clips.{name}.supportSchedule was removed; automatic gait generation is not supported"),
-        "Author timed tracks, hold ops and rootMotion instead; see globberator describe --field motion.clips.rootMotion")
+        "Clip field schema: globberator describe --field motion.clips")
 }
 pub fn removed_gait_control(id: &str, path: &str, dotted: &str) -> Diagnostic {
     Diagnostic::error("motion.removedGaitControl", id, path, format!("{dotted} was removed with automatic gait generation"),
-        "Author timed tracks, hold ops and rootMotion instead; see globberator describe --field motion.clips.rootMotion")
+        "Clip field schema: globberator describe --field motion.clips")
 }

@@ -219,7 +219,7 @@ fn hands_that_stray_are_refused_with_what_would_help() {
     let number_after=|label:&str| e.split_once(label).unwrap_or_else(||panic!("{e}")).1
         .split_whitespace().next().unwrap().parse::<f64>().unwrap_or_else(|_|panic!("{e}"));
     assert!(e.contains("hindwing_1_") && number_after("and turned ")>1.
-        && e.contains("raise --most, hold fewer, mend the clip"), "{e}");
+        && e.contains("frame sample exceeds a limit") && !e.contains("raise --most"), "{e}");
     assert!(!blocked.join("recipe.json").exists(), "an unsafe correction must not be saved");
 }
 
@@ -230,7 +230,7 @@ fn skin_that_cannot_be_weighed_is_not_left_out() {
     r["parts"].as_array_mut().unwrap().push(json!({"uid": "flag", "part": "prims", "orient": "native", "mirror": false, "mount": {"bind": ["r1", "r2", 0.5], "theta": 90}, "params": {"chain": [[0, 0.1, 0], [0, 0.4, 0]],
         "shapes": [{"type": "mesh", "keep": true, "bone": 0, "mesh": gb_parts::mesh_shape::MeshShape { verts: vec![[0.0, 0.1, 0.0], [0.1, 0.4, 0.0], [-0.1, 0.4, 0.0]], tris: vec![[0, 1, 2]] }.to_json()}]}}));
     let e = run(&scratch("hang-open"), &r, &["--clip", "lift", "--held", "fore_L"]).unwrap_err().to_string();
-    assert!(e.contains("flag") && e.contains("has to be weighed") && e.contains("rig mass"), "{e}");
+    assert!(e.contains("flag") && e.contains("has to be weighed") && e.contains("--held") && !e.contains("Close its skin"), "{e}");
 }
 
 /// Four feet on something that is jerked aside keep to it, and the body comes after.
@@ -280,18 +280,24 @@ fn a_row_moves_a_bone_and_says_what_is_wrong_with_it() {
 fn it_says_what_it_cannot_hold() {
     let dir = scratch("hang-refuse");
     let mut r = lifted("hang-refuse");
-    for (args, says) in [
-        (vec!["--held", "fore_L", "--part", "tail"], "one of the two"),
-        (vec![], "one of the two"),
-        (vec!["--held", "fore_L", "--hits", "ground"], "--hits goes with --part"),
-        (vec!["--held", "fore_L@0-1"], "for the whole clip"),
-        (vec!["--held", "nobody"], "--held: nothing is called"),
-        (vec!["--held", "root"], "Name the bone next to it"),
+    for (args, code, path, id, values) in [
+        (vec!["--held","fore_L","--part","tail"],"swing.selection","--part/--held","motion swing",vec!["1","1"]),
+        (vec![],"swing.selection","--part/--held","motion swing",vec!["0","0"]),
+        (vec!["--held","fore_L","--hits","ground"],"swing.heldHits","--hits","motion swing",vec!["ground"]),
+        (vec!["--held","fore_L@0-1"],"swing.heldInterval","--held","fore_L@0-1",vec![]),
+        (vec!["--held","nobody"],"swing.unknownSelection","--held","nobody",vec![]),
+        (vec!["--held","root"],"swing.heldNoWeight","--held","root",vec![]),
     ] {
-        let mut all = vec!["--clip", "lift"];
-        all.extend(args);
-        let e = run(&dir, &r, &all).unwrap_err().to_string();
-        assert!(e.contains(says), "{all:?}: {e}");
+        let mut all=vec!["--clip","lift"]; all.extend(args);
+        let err=run(&dir,&r,&all).unwrap_err();
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{all:?}: {err:#}"));
+        assert_eq!((d.code,d.path.as_str(),d.id.as_str()),(code,path,id),"{all:?}: {err:#}");
+        if code=="swing.selection"{
+            let reported:Vec<_>=d.message.split_whitespace().filter_map(|word|word.trim_matches(|c:char|!c.is_ascii_digit()).parse::<usize>().ok()).collect();
+            assert_eq!(reported,values.iter().map(|v|v.parse::<usize>().unwrap()).collect::<Vec<_>>());
+        }else{for value in values{assert!(d.message.contains(value),"{all:?}: {d:?}");}}
+        assert!(!dir.join("recipe.json").exists()&&!dir.join("report.json").exists(),"refused swing wrote output");
+        assert_eq!(std::fs::read(dir.join("r.json")).unwrap(),(gb_tools::jsfmt::pretty(&r)+"\n").into_bytes());
     }
     // The same question again takes the place of its own row.
     // Only this positive fixed-head carry needs the full root envelope.

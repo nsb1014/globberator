@@ -47,7 +47,7 @@ fn holding(asset: &Asset, recipe: &Recipe, text: &str, d: f64) -> Result<Vec<(us
         None => (text, [0.0, d]),
         Some((n, w)) => {
             let t: Vec<f64> = w.split('-').filter_map(|x| x.parse().ok()).collect();
-            ensure!(t.len() == 2 && t[0] < t[1] && t[0] >= 0.0 && t[1] <= d + 1e-6, "--held: {text} gives no time in the clip. Write NAME@0.2-0.8, in seconds up to {}", round_dp(d, 3));
+            ensure!(t.len() == 2 && t[0] < t[1] && t[0] >= 0.0 && t[1] <= d + 1e-6, "--held: {text} gives no valid interval; expected NAME@FROM-TO, in seconds up to {}", round_dp(d, 3));
             (n, [t[0], t[1]])
         }
     };
@@ -59,7 +59,7 @@ fn holding(asset: &Asset, recipe: &Recipe, text: &str, d: f64) -> Result<Vec<(us
 
 pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let began = std::time::Instant::now();
-    ensure!(path.extension().is_none_or(|e| e != "glb"), "motion balance needs the weights, which are in the recipe and not in an exported file such as {}. Give it the recipe that made this", path.display());
+    ensure!(path.extension().is_none_or(|e| e != "glb"), "motion balance requires recipe mass properties; {} is an exported GLB", path.display());
     let source = Recipe::load(path)?;
     let recipe = source.clone().expanded()?.into_owned();
     let asset = gb_rig::assemble(&recipe, &gb_rig::AssembleOptions { voxel: a.voxel, ..Default::default() })?;
@@ -81,7 +81,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let weights = masses(&asset, &recipe, s, COLUMNS)?;
     let heavy: Vec<usize> = (0..asset.bones.len()).filter(|b| weights.bones[*b].mass > 0.0).collect();
     let whole: f64 = heavy.iter().map(|b| weights.bones[*b].mass).sum();
-    ensure!(whole > 0.0, "nothing in {} has a weight. globberator rig mass {} says why", recipe.name(), path.display());
+    ensure!(whole > 0.0, "nothing in {} has a positive measured mass", recipe.name());
     let (load, high) = (whole * GRAVITY, { let (lo, hi) = asset.bounds(); (hi[1] - lo[1]) * s });
 
     // Where the clip takes it. On a treadmill the ground slides back, which is the same as going on over ground that stands still.
@@ -109,7 +109,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let kind: Vec<usize> = (0..asset.bones.len()).map(|b| { let k = limb_of(b).unwrap_or_else(|| name(b).to_string()); kinds.iter().position(|x| *x == k).unwrap_or_else(|| { kinds.push(k); kinds.len() - 1 }) }).collect();
     let lead: Vec<usize> = level.joints.iter().zip(&level.weights).map(|(j, w)| j[(0..4).max_by(|a, b| w[*a].total_cmp(&w[*b]).then(b.cmp(a))).unwrap()]).collect();
     if let Some(scene)=&scene {
-        ensure!(lead.len().saturating_mul(n).saturating_mul(scene.objects.len())<=100_000_000,"scene balance exceeds 100 million vertex-object samples; simplify scene or shorten clip");
+        ensure!(lead.len().saturating_mul(n).saturating_mul(scene.objects.len())<=100_000_000,"scene balance exceeds 100 million vertex-object samples: {} samples ({} vertices, {n} frames, {} objects)",lead.len().saturating_mul(n).saturating_mul(scene.objects.len()),lead.len(),scene.objects.len());
     }
     let frames: Vec<Frame> = (0..n).into_par_iter().map(|f| {
         let (q, p) = pose(&asset, &clip, times[f]).0.world_all();

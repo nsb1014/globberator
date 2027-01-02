@@ -270,7 +270,7 @@ fn pieces_limit(part: &Value, index: usize, limit: usize) -> Result<Vec<Value>> 
     crate::numeric::numbers(&part["row"], uid, &path, &["count", "seed"])?;
     crate::numeric::numbers(&part["row"]["clump"], uid, &format!("{path}/clump"), &["size", "by"])?;
     let n = count(part).filter(|n| (1..=limit).contains(n))
-        .ok_or_else(|| fail("/count".into(), format!("count must be a whole number from 1 to {limit}"), "Use several rows for more"))?;
+        .ok_or_else(|| fail("/count".into(), format!("count must be a whole number from 1 to {limit}"), "The count is limited per declaration and by the aggregate instance budget"))?;
     if part["part"] != "prims" || part["params"].get("joints").is_some() {
         return Err(fail(String::new(), "only a prims part without joints can be a row".into(), "Build the piece from prims shapes"));
     }
@@ -301,7 +301,7 @@ fn pieces_limit(part: &Value, index: usize, limit: usize) -> Result<Vec<Value>> 
         last = *t;
     }
     let stops: Vec<(f64, &Value)> = stops.iter().map(|(t, v)| (*t, v)).collect();
-    let seed = match row.get("seed") { None => 0, Some(s) => s.as_u64().ok_or_else(|| fail("/seed".into(), "seed must be a whole number".into(), "Use another for another set"))? };
+    let seed = match row.get("seed") { None => 0, Some(s) => s.as_u64().ok_or_else(|| fail("/seed".into(), "seed must be a whole number".into(), "seed is an unsigned whole number controlling deterministic variation"))? };
     let clump = match row.get("clump") {
         None => None,
         Some(c) => {

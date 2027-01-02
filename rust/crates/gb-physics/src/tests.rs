@@ -251,7 +251,7 @@ fn it_says_when_it_has_no_answer() {
     let w = (1.5 * GRAVITY / long).sqrt();
     let at = |t: f64| (QID, [0.004 * (w * t).sin(), 0.0, 0.0]);
     let e = swing(&[rod(None, long, 1.0, 0.0, 0.001)], &drive(1, TAU / w, 24.0 / (TAU / w), true, at), RATE).unwrap_err();
-    assert!(e.contains("still doesn't repeat") && e.contains("--damping"), "{e}");
+    assert!(e.contains("still doesn't repeat") && e.contains("rotation difference") && e.contains("degrees per second") && !e.contains("--damping"), "{e}");
     let many = |n: usize| -> Vec<Link> { (0..n).map(|i| rod(i.checked_sub(1), 0.02, 0.01, 2.0, 0.5)).collect() };
     let began = std::time::Instant::now();
     let e = swing(&many(400), &drive(400, 0.2, 30.0, false, |_| (QID, [0.0; 3])), RATE).unwrap_err();
@@ -419,13 +419,13 @@ fn a_crowd_is_given_up_in_good_time() {
     d.touch = Touch { solids: (0..n).map(|i| bar(On::Piece(i), 0.3)).collect(), pairs: (0..n).flat_map(|a| (a + 1..n).map(move |b| (a, b, 0.001))).collect(), ..Default::default() };
     let began = std::time::Instant::now();
     let e = swing(&links, &d, RATE).map(|s| s.rounds).unwrap_err();
-    assert!(e.contains("too much meets") && began.elapsed().as_secs_f64() < 10.0, "{e}");
+    assert!(e.contains("contact work budget exceeded")&&e.contains(" > ") && began.elapsed().as_secs_f64() < 10.0, "{e}");
     // Before a clip that plays once it first has to hang still, and that counts too.
     let once = Drive { touch: d.touch.clone(), ..drive(n, 0.1, 30.0, false, |_| (QID, [0.0; 3])) };
     let began = std::time::Instant::now();
     let loose: Vec<Link> = (0..n).map(|_| rod(None, 0.3, 0.1, 0.0, 0.0)).collect();
     let e = swing(&loose, &once, RATE).map(|s| s.still).unwrap_err();
-    assert!(e.contains("before the clip begins") && began.elapsed().as_secs_f64() < 10.0, "{e}");
+    assert!(e.contains("contact work budget exceeded before clip start") && e.contains(" > ") && began.elapsed().as_secs_f64() < 10.0, "{e}");
     d.touch.solids = (0..=SOLIDS).map(|_| bar(On::Piece(0), 0.3)).collect();
     assert!(swing(&links, &d, RATE).unwrap_err().contains("shapes are too many"));
 }
@@ -533,7 +533,7 @@ fn a_crowd_of_hands_is_refused_at_once() {
         (swing(&links, &d, RATE).map(|_| ()), began.elapsed().as_secs_f64())
     };
     let (a, t) = run(60, 20.0);
-    assert!(a.unwrap_err().contains("hold fewer") && t < 1.0);
+    assert!({ let e=a.unwrap_err(); e.contains("estimated work") && e.contains("exceeds") && !e.contains("hold fewer") } && t < 1.0);
     run(6, 0.5).0.unwrap();
 }
 

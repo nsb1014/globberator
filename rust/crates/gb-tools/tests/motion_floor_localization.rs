@@ -116,7 +116,62 @@ fn floor_findings_localize_both_feet_without_changing_global_runs() {
         let path=std::path::PathBuf::from(built["glb"].as_str().unwrap());
         let saved=dir.join("floor.json");
         let report=cli(&["motion","audit",path.to_str().unwrap(),"--recipe",recipe.to_str().unwrap(),"--out",saved.to_str().unwrap()]).unwrap();
-        assert_eq!(report,read_json(&saved));
+        let detail=read_json(&saved);
+        assert_eq!(report["detailFile"],json!(saved.to_str().unwrap()));
+        assert!(detail.get("detailFile").is_none());
+        // All shared facts remain unchanged. Only the explicit file retains
+        // the additional per-clip bone-distance tables.
+        let mut reply_shared=report.clone();
+        reply_shared.as_object_mut().unwrap().remove("detailFile");
+        let mut detail_shared=detail.clone();
+        for clip in detail_shared["clips"].as_array_mut().unwrap() {
+            clip.as_object_mut().unwrap().remove("boneDistances");
+        }
+        assert_eq!(reply_shared,detail_shared);
+
+        // Independently derive the largest absolute deviation from the
+        // per-clip extrema, matching actual exported node identity, not names.
+        let clips=detail["clips"].as_array().unwrap();
+        let compact=report["boneDistances"]["rows"].as_array().unwrap();
+        assert!(!compact.is_empty(),"authored paw translations must change bone lengths");
+        let mut seen=std::collections::BTreeSet::new();
+        let absolute_change=|row:&Value| {
+            let rest=row["rest"].as_f64().unwrap();
+            (row["shortest"].as_f64().unwrap()-rest).abs()
+                .max((row["longest"].as_f64().unwrap()-rest).abs())
+        };
+        for row in compact {
+            let node=row["node"].as_u64().unwrap();
+            assert!(seen.insert(node),"duplicate compact bone node {node}");
+            let mut greatest=0.0_f64;
+            let mut selected=None;
+            for clip in clips {
+                for candidate in clip["boneDistances"]["rows"].as_array().into_iter().flatten() {
+                    if candidate["node"]!=node {continue;}
+                    greatest=greatest.max(absolute_change(candidate));
+                    if row["clip"]==clip["clip"] {
+                        assert!(selected.is_none(),"duplicate detailed bone node {node}");
+                        selected=Some((clip,candidate));
+                    }
+                }
+            }
+            let (clip,chosen)=selected.expect("compact bone and clip absent from detail");
+            for field in ["node","parentNode","bone","parent","rest","shortest","shortestAt","longest","longestAt"] {
+                assert_eq!(row[field],chosen[field],"{field}: {row}");
+            }
+            assert_eq!(row["samples"],clip["boneDistances"]["samples"]);
+            assert!((absolute_change(chosen)-greatest).abs()<1e-12,"{row}");
+            assert!((row["largestChange"].as_f64().unwrap()-greatest).abs()<1e-12,"{row}");
+            let rest=chosen["rest"].as_f64().unwrap();
+            if rest>0. {
+                assert!((row["changePercent"].as_f64().unwrap()-100.*greatest/rest).abs()<1e-9,"{row}");
+            } else {assert!(row["changePercent"].is_null());}
+            assert!(["shortest","longest"].iter().any(|end| {
+                let at=format!("{end}At");
+                row["largestAt"]==chosen[at.as_str()]
+                    && ((chosen[*end].as_f64().unwrap()-rest).abs()-greatest).abs()<1e-12
+            }),"{row}");
+        }
         let threshold=report["tolerance"]["crossing"].as_f64().unwrap();
         assert!(report.get("clean").is_none());
         let limb=if two_feet {"hind"} else {"fore"};

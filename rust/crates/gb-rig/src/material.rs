@@ -183,15 +183,15 @@ pub fn covers(recipe: &Value, scene: &Scene) -> Result<Vec<Cover>> {
         };
         if !pattern.tiled() {
             if let Some(k) = ["size", "length", "depth", "flow", "vary"].iter().find(|k| v.get(**k).is_some()) {
-                return Err(bad(format!("{root}/{k}"), format!("{k} does nothing without tiles"), "Add \"pattern\": \"scales\", \"fur\" or \"wrinkles\", or remove it"));
+                return Err(bad(format!("{root}/{k}"), format!("{k} does nothing without tiles"), "The field requires pattern scales, fur or wrinkles"));
             }
-            if pattern == Pattern::Tint && v.get("color").is_none() && v.get("roughness").is_none() && v.get("aoStrength").is_none() { return Err(bad(root, "this layer changes nothing".into(), "Give it a color, roughness, aoStrength or a pattern")); }
+            if pattern == Pattern::Tint && v.get("color").is_none() && v.get("roughness").is_none() && v.get("aoStrength").is_none() { return Err(bad(root, "this layer changes nothing".into(), "A tint layer requires color, roughness, or aoStrength")); }
         } else if v.get("size").is_none() {
             return Err(bad(format!("{root}/size"), "a pattern needs a size".into(), "Give the width of one scale, tuft or plate of skin in recipe units"));
         }
         let size = n("size", 0.0, 1e-4, 10.0)?;
         let length = n("length", size * match pattern { Pattern::Fur => 6.0, Pattern::Wrinkles => 1.0, _ => 1.2 }, 1e-4, 10.0)?;
-        if pattern.tiled() && !(0.25..=20.0).contains(&(length / size)) { return Err(bad(format!("{root}/length"), format!("a length of {length} does not suit a size of {size}"), "Keep length between a quarter and 20 times size")); }
+        if pattern.tiled() && !(0.25..=20.0).contains(&(length / size)) { return Err(bad(format!("{root}/length"), format!("a length of {length} does not suit a size of {size}"), "length/size must be within 0.25..20")); }
         let depth = n("depth", size * match pattern { Pattern::Fur => 0.4, Pattern::Wrinkles => 0.12, _ => 0.2 }, 0.0, 1.0)?;
         let triple = |key: &str| -> Result<Option<V3>> {
             v.get(key).map(|x| json::v3(x).filter(|p| x.as_array().is_some_and(|a| a.len() == 3) && p.iter().all(|c| c.is_finite()))
@@ -212,7 +212,7 @@ pub fn covers(recipe: &Value, scene: &Scene) -> Result<Vec<Cover>> {
                 let size = n("size", 0.0, 1e-4, 100.0)?;
                 let along = match b.get("along") { None => [0.0, -1.0, 0.0], Some(x) => json::v3(x).filter(|d| x.as_array().is_some_and(|a| a.len() == 3) && d.iter().all(|c| c.is_finite()) && len(*d) > 1e-9)
                     .ok_or_else(|| bad(format!("{at}/along"), format!("along is a direction, got {x}"), "Supply [x, y, z]"))? };
-                let seed = b.get("seed").map_or(Ok(0), |s| s.as_u64().ok_or_else(|| bad(format!("{at}/seed"), "seed is a whole number".into(), "Use e.g. 1")))?;
+                let seed = b.get("seed").map_or(Ok(0), |s| s.as_u64().ok_or_else(|| bad(format!("{at}/seed"), "seed is a whole number".into(), "seed is an unsigned integer")))?;
                 Some(Patches::new(size, norm(along), n("length", size, 1e-4, 100.0)?, n("share", 0.5, 0.02, 0.98)?, n("edge", 0.4, 0.0, 1.0)?, seed))
             }
         };
@@ -232,7 +232,7 @@ pub fn covers(recipe: &Value, scene: &Scene) -> Result<Vec<Cover>> {
                 masks.push(mask(scene, m, &f, radius, falloff + 2.0 * scene.voxel, &format!("{root}/mask"), name, suffix)?);
             }
         } else if let Some(k) = ["frame", "radius", "falloff", "pair"].iter().find(|k| v.get(**k).is_some()) {
-            return Err(bad(format!("{root}/{k}"), format!("{k} does nothing without a mask"), "Add a mask, or remove it"));
+            return Err(bad(format!("{root}/{k}"), format!("{k} does nothing without a mask"), "The field requires a mask"));
         }
         out.push(Cover { name: name.clone(), on, masks, falloff, protect: protect(scene, v, &root, name)?, strength: n("strength", 1.0, 0.0, 1.0)?, color,
             roughness: v.get("roughness").map(|_| n("roughness", 0.85, 0.0, 1.0)).transpose()?,

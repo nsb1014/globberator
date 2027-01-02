@@ -676,10 +676,8 @@ fn weight_repair_is_rechecked_on_every_lod() {
             .map(|(_, x)| x.as_f64().unwrap()).sum();
         assert!(w["bones"]["fore_lower_L"].as_f64().unwrap() > 0. && outside < 0.05 * total, "{name}: {w}");
     }
-    // Unsupported correction paths are reported before any is accepted.
-    assert_eq!(after["corrections"]["correctiveShapes"]["supported"], true);
-    assert_eq!(after["corrections"]["auxiliaryBones"]["supported"], false);
-    assert_eq!(after["corrections"]["weights"]["supported"], true);
+    // Deformation reports measurements without selecting an author's next edit.
+    assert!(after.get("corrections").is_none(),"{after}");
 }
 
 /// Secondary motion stays bounded, keeps off bones typed ops write or lock,

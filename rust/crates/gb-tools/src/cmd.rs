@@ -502,10 +502,18 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
             if a.pos.first().map(String::as_str) == Some("audit") {
                 need(a.pos.len() == 2, "motion audit GLB [--recipe RECIPE] [--clips a,b] [--out FILE]")?;
-                let glb = crate::render::read_glb_asset(Path::new(&a.pos[1]))?;
-                let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
-                let report = crate::motion_audit::audit(&glb, recipe.as_ref(), a.list("clips"), &Default::default())?;
-                if let Some(out) = a.get("out") { gb_core::file_access::write_data(out, serde_json::to_string_pretty(&report)?)?; }
+                let input=Path::new(&a.pos[1]);
+                let recipe_path=a.get("recipe").map(Path::new);
+                let out=a.get("out").map(Path::new);
+                if let Some(out)=out { crate::motion_audit::validate_output(input,recipe_path,out)?; }
+                let glb=crate::render::read_glb_asset(input)?;
+                let recipe=recipe_path.map(Recipe::load).transpose()?;
+                let mut report=crate::motion_audit::audit_detail(&glb,recipe.as_ref(),a.list("clips"),&Default::default(),out.is_some())?;
+                if let Some(out)=out {
+                    gb_core::file_access::write_data(out,serde_json::to_string_pretty(&report)?)?;
+                    crate::motion_audit::compact_reply(&mut report);
+                    report["detailFile"]=json!(out.display().to_string());
+                }
                 return Ok(report);
             }
             if a.pos.first().map(String::as_str) == Some("samples") {
@@ -559,15 +567,26 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 let s = Swing { clip: a.get("clip").unwrap().into(), parts: a.list("part").unwrap_or_default(), freq: a.num("freq")?, damping: a.num("damping")?, most: a.num("most")?, limp: a.flag("limp"), held: a.list("held").unwrap_or_default(), within: a.num("within")?,
                     id: a.get("id").map(String::from), voxel: a.num("voxel")?, hits: a.list("hits").unwrap_or_default(), gap: a.num("gap")?, friction: a.num("friction")?, fluid };
                 need(s.fluid.is_none() || s.held.is_empty(), "--held and fluid swing (--medium) cannot be combined")?;
-                need(s.parts.is_empty() != s.held.is_empty(), "motion swing takes --part for what swings, or --held for what the whole body hangs from or stands on, and one of the two")?;
+                let refused = |code:&'static str,path:&str,message:String| gb_core::diagnostic::Diagnostic::error(code,"motion swing",path,message,"");
+                if s.parts.is_empty() == s.held.is_empty() {
+                    return Err(refused("swing.selection","--part/--held",format!("expected one of the two selection options; --part count {}, --held count {}",s.parts.len(),s.held.len())).into());
+                }
                 need(s.within.is_none_or(|w| w > 0.0) && (s.within.is_none() || !s.held.is_empty()), "--within is metres above 0, and goes with --held")?;
-                need(s.held.is_empty() || s.hits.is_empty(), "--hits goes with --part. Nothing pushes back yet on a body that is held, so leave it out")?;
-                need(s.freq.is_none_or(|f| f > 0.0 && f <= 30.0), "--freq is swings in a second, above 0 and up to 30. For something that nothing holds up, use --limp")?;
-                need(s.damping.is_none_or(|d| (0.02..=5.0).contains(&d)), "--damping is 0.02 to 5: 0.1 swings on, 1 comes to rest without passing it")?;
+                if !s.held.is_empty() && !s.hits.is_empty() {
+                    return Err(refused("swing.heldHits","--hits",format!("--hits goes with --part, not --held; selected hits {:?}",s.hits)).into());
+                }
+                if let Some(f)=s.freq.filter(|f|!(*f>0.0 && *f<=30.0)){
+                    return Err(refused("swing.frequencyRange","--freq",format!("--freq received {f}; frequency must be above 0 and up to 30; --limp takes no --freq")).into());
+                }
+                if let Some(d)=s.damping.filter(|d|!(0.02..=5.0).contains(d)){
+                    return Err(refused("swing.dampingRange","--damping",format!("--damping received {d}; range 0.02 to 5")).into());
+                }
                 need(s.most.is_none_or(|m| m > 0.0 && m <= 170.0), "--most is degrees, up to 170")?;
                 need(!s.hits.is_empty() || s.gap.is_none() && s.friction.is_none(), "--gap and --friction say how it meets what --hits names, so give --hits too")?;
                 need(s.friction.is_none_or(|f| (0.0..=2.0).contains(&f)), "--friction is 0 to 2: 0.1 is wet ice, 0.5 dry skin, 1 rubber")?;
-                need(!(s.limp && s.freq.is_some()), "--limp means that no spring holds it up, so it takes no --freq")?;
+                if let Some(f)=s.freq.filter(|_|s.limp){
+                    return Err(refused("swing.limpFrequency","--freq",format!("--limp takes no --freq; received {f}")).into());
+                }
                 return command(Path::new(&a.pos[1]), &s, a.get("out").map(Path::new));
             }
             if a.pos.first().map(String::as_str) == Some("balance") {

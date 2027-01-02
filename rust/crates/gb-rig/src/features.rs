@@ -181,7 +181,7 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
             "Write rails: [[ANCHOR, ANCHOR, ...], [ANCHOR, ANCHOR, ...]], each rail root first"))?;
     if let Some(r) = rails_v.iter().position(|x| !x.as_array().is_some_and(|a| a.len() >= 2)) {
         return Err(err("recipe.invalidField", uid, format!("{path}/rails/{r}"), "a rail is an array of two or more anchors, root first".into(),
-            "Add an anchor so the rail runs from its root to its tip"));
+            "Each rail requires at least two anchors"));
     }
     let thickness = number(params, "thickness", 0.004, 1e-5, 1.0, &path, uid)?;
     let edge = number(params, "edge", thickness, thickness, 1.0, &path, uid)?;
@@ -193,17 +193,17 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
         None => Ok(false),
         Some(v) => v.as_bool().ok_or_else(|| err("recipe.invalidField", uid, format!("{path}/{k}"), format!("{k} is true or false"), what)),
     };
-    let folds = flag("folds", "Set true for a sheet that closes up in a clip")?;
-    let closed = flag("closed", "Set true for a sheet that goes all the way round")?;
+    let folds = flag("folds", "folds controls whether the sheet closes up in a clip")?;
+    let closed = flag("closed", "closed controls whether the rails form loops")?;
     if closed && rails_v.iter().any(|r| r.as_array().unwrap().len() < 3) {
         return Err(err("recipe.invalidField", uid, format!("{path}/closed"), "a ring needs three or more anchors on each rail".into(),
-            "Add anchors round each rail; the last joins the first by itself"));
+            "A closed rail requires at least three anchors; its last anchor is automatically joined to its first"));
     }
     // A column for every anchor, or the sheet would cut a corner. The report's
     // `grid` has the number used.
     let columns = columns.max(rails_v.iter().map(|r| r.as_array().unwrap().len() - usize::from(!closed)).max().unwrap_or(0));
     if columns > 96 {
-        return Err(err("recipe.invalidField", uid, format!("{path}/rails"), "a rail has more anchors than the 96 columns a sheet can have".into(), "Use fewer anchors, or split the sheet in two"));
+        return Err(err("recipe.invalidField", uid, format!("{path}/rails"), "a rail has more anchors than the 96 columns a sheet can have".into(), &format!("Required columns {columns}; maximum 96")));
     }
     let mut rails: [Vec<Anchor>; 2] = [vec![], vec![]];
     for (r, rail) in rails_v.iter().enumerate() {
@@ -212,7 +212,7 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
         }
         for w in rails[r].windows(2) {
             if len(sub(w[1].point, w[0].point)) < 1e-6 {
-                return Err(err("membrane.collapsedRail", uid, w[1].path.clone(), "two consecutive anchors of a rail coincide".into(), "Move one anchor or remove it"));
+                return Err(err("membrane.collapsedRail", uid, w[1].path.clone(), "two consecutive anchors of a rail coincide".into(), "Consecutive anchors must have distinct positions"));
             }
         }
     }
@@ -347,7 +347,7 @@ pub fn volume(ctx: &Ctx, part: &Value, index: usize, suffix: &str) -> Result<(gb
         let spread = number(b, "spread", 0.25, 0.01, 1.0, &at, uid)?;
         let amount = number(b, "amount", 0.0, -1.0, 1.0, &at, uid)?;
         let toward = match b.get("toward").and_then(Value::as_str) { Some(d @ ("up" | "down" | "out" | "in")) => d, None => "up",
-            _ => return Err(err("recipe.invalidField", uid, format!("{at}/toward"), "toward is up, down, out or in".into(), "Choose the side of the section to swell")) };
+            _ => return Err(err("recipe.invalidField", uid, format!("{at}/toward"), "toward is up, down, out or in".into(), "toward accepts up, down, out or in")) };
         bulges.push((t, spread, amount, toward));
     }
     if params.get("bulge").is_some_and(|b| !b.is_array()) {
@@ -357,7 +357,7 @@ pub fn volume(ctx: &Ctx, part: &Value, index: usize, suffix: &str) -> Result<(gb
     for (k, a) in raw.iter().enumerate() { anchors.push(anchor::resolve(ctx, a, &format!("{path}/anchors/{k}"), uid, suffix)?); }
     for w in anchors.windows(2) {
         if len(sub(w[1].point, w[0].point)) < 1e-6 {
-            return Err(err("volume.collapsedPath", uid, w[1].path.clone(), "two consecutive anchors coincide".into(), "Move one anchor or remove it"));
+            return Err(err("volume.collapsedPath", uid, w[1].path.clone(), "two consecutive anchors coincide".into(), "Consecutive anchors must have distinct positions"));
         }
     }
     // Smooth path through the anchors: a cubic Hermite on chord length with
@@ -456,8 +456,8 @@ pub fn resolution_warnings(recipe: &Value) -> Vec<Diagnostic> {
             let least = radii.iter().copied().fold(f64::INFINITY, f64::min) * taper;
             if least.is_finite() && least < voxel {
                 out.push(Diagnostic::warning("volume.belowResolution", uid, format!("/parts/{i}/params/{key}"),
-                    format!("volume {uid} {key} falls to {least:.4}, under the clay voxel {voxel}: that part of it will break up or vanish"),
-                    format!("Keep {key} at or above {voxel}, or give it finer clay with clay.detail")));
+                    format!("volume {uid} {key} falls to {least:.4}, below the clay voxel {voxel}"),
+                    ""));
             }
         }
     }

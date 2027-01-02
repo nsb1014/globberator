@@ -89,7 +89,7 @@ fn retired_named_tips_are_rejected_at_the_recipe_path_without_writing_an_export(
         let d = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(|| panic!("{name}: {err:#}"));
         assert_eq!(d.code, "recipe.retiredTip");
         assert_eq!(d.path, "/limbs/0/tip/part");
-        assert!(d.fix.contains("author the tip with `prims`"), "{err:#}");
+        assert!(d.fix.contains("The accepted tip generator is prims."), "{err:#}");
         assert!(!out.join("creature.glb").exists());
         assert_eq!(digest(&src), before);
     }

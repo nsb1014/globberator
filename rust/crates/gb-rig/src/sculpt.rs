@@ -465,7 +465,7 @@ pub(crate) fn frame(scene: &Scene, v: Option<&Value>, path: &str, id: &str, suff
     let Some(v) = v else { return Ok((Frame { origin: [0.0; 3], axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], flip: suffix == "_R" }, None)) };
     if v.get("surface").is_some() {
         return Err(err("sculpt.invalidFrame", id, format!("{path}/surface"), "a sculpt frame is a joint, station or socket".into(),
-            "Use a joint, station or socket anchor; put the edit on the surface with its mask"));
+            "The frame accepts joint, station or socket anchors; only the spatial mask locates the affected surface"));
     }
     let a = anchor::resolve(scene.ctx, v, path, id, suffix)?;
     let right = match json::s(v, "side") { Some("R") => true, Some(_) => false, None => suffix == "_R" };
@@ -710,9 +710,9 @@ impl Ground {
                 let (t2, t3) = (t * t, t * t * t);
                 let p = [0, 1, 2].map(|c| 0.5 * (2.0 * a[c] + (b[c] - before[c]) * t + (2.0 * before[c] - 5.0 * a[c] + 4.0 * b[c] - after[c]) * t2 + (3.0 * a[c] - before[c] - 3.0 * b[c] + after[c]) * t3));
                 let q = if k == steps { b } else { near(p) };
-                if out.len() > LONG { return Err(err("sculpt.pathTooLong", id, String::new(), format!("the path is more than {LONG} steps of {} long", self.step), "Use a coarser clay.voxel, or a shorter path")); }
+                if out.len() > LONG { return Err(err("sculpt.pathTooLong", id, String::new(), format!("the path is more than {LONG} steps of {} long", self.step), "Path sampling exceeds the maximum number of steps")); }
                 if !self.join(&near, &mut out, q, 8) {
-                    return Err(err("sculpt.pathJumps", id, String::new(), format!("the path can't stay on the skin between its points {i} and {}", i + 1), "Add a point between them, on the side the path should take"));
+                    return Err(err("sculpt.pathJumps", id, String::new(), format!("the path can't stay on the skin between its points {i} and {}", i + 1), "The surface path cannot connect the existing points within the declared search"));
                 }
             }
         }
@@ -781,7 +781,7 @@ impl Moves {
 fn moves(v: &Value, scene: &Scene, root: &str, rid: &str, right: bool) -> Result<Option<Moves>> {
     let Some(m) = v.get("moves") else { return Ok(None) };
     let path = format!("{root}/moves");
-    let write = "Write {\"reach\": 0.05, \"at\": [[x, y, z, dx, dy, dz], ...]}, or let motion mend write it";
+    let write = "Write {\"reach\": 0.05, \"at\": [[x, y, z, dx, dy, dz], ...]}";
     let bad = |path: String, what: String| err("recipe.invalidField", rid, path, what, write);
     if !m.is_object() { return Err(bad(path, "moves is an object".into())); }
     unknown(m, &keys(&MOVE_FIELDS), &path, rid, "moves")?;
@@ -809,7 +809,7 @@ fn follow(v: &Value, root: &str, rid: &str) -> Result<Option<Follow>> {
     let bad = |what: &str| err("recipe.invalidField", rid, format!("{root}/follow"), what.into(), "Write {\"bones\": [\"neck\"], \"by\": [30, 0, 0]}");
     if !f.is_object() { return Err(bad("follow is an object")); }
     unknown(f, &keys(&FOLLOW_FIELDS), &format!("{root}/follow"), rid, "a follow")?;
-    if v.get("stretch").is_some() { return Err(err("recipe.invalidField", rid, format!("{root}/follow"), "a stretch moves joints, so it can't follow one".into(), "Put the ops that follow in a shape of their own")); }
+    if v.get("stretch").is_some() { return Err(err("shape.incompatibleFollowStretch", rid, format!("{root}/follow"), "a stretch moves joints, so it can't follow one".into(), "follow and stretch are mutually exclusive on one shape")); }
     let bones: Vec<String> = f["bones"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_string)).collect();
     if bones.is_empty() || Some(bones.len()) != f["bones"].as_array().map(Vec::len) { return Err(bad("bones is a list of bone names")); }
     let by = vec3(f.get("by").unwrap_or(&Value::Null), &format!("{root}/follow/by"), rid)?;
@@ -867,7 +867,7 @@ pub fn shapes(recipe: &Value, scene: &Scene) -> Result<Vec<Shape>> {
             if pair { op["mirror"] = Value::from("pair"); }
         }
         let (ops, _) = stack(scene, &s, &root, rid)?;
-        if ops.is_empty() && long.is_none() && v.get("moves").is_none() { return Err(err("recipe.invalidField", rid, format!("{root}/ops"), "a shape needs ops or a stretch, or moves".into(), "Add ops: [{\"op\": \"inflate\", ...}]")); }
+        if ops.is_empty() && long.is_none() && v.get("moves").is_none() { return Err(err("recipe.invalidField", rid, format!("{root}/ops"), "a shape needs ops or a stretch, or moves".into(), "A shape accepts ops, stretch or moves")); }
         for side in if pair { vec!["_L", "_R"] } else { vec![""] } {
             out.push(Shape { name: format!("{name}{side}"), ops: ops.iter().filter(|o| !pair || o.name.ends_with(side)).map(|o| o.op.clone()).collect(),
                 moves: moves(v, scene, &root, rid, side == "_R")?,
@@ -909,8 +909,8 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
         }
         match json::s(v, "stage").unwrap_or("field") {
             "field" => {}
-            "mesh" => return Err(err("sculpt.unsupportedStage", id, format!("{path}/stage"), "mesh-stage detail is not available: fine detail bakes to a normal map or is sculpted after the Blender handoff".into(),
-                "Use stage field, or sculpt the detail in Blender after `handoff`")),
+            "mesh" => return Err(err("sculpt.unsupportedStage", id, format!("{path}/stage"), "mesh-stage sculpt detail is not available".into(),
+                "Only the field stage is supported")),
             other => return Err(err("recipe.invalidField", id, format!("{path}/stage"), format!("stage is field or mesh, got {other:?}"), "Use field")),
         }
         let enabled = match v.get("enabled") { None => true, Some(Value::Bool(b)) => *b, Some(x) => return Err(err("recipe.invalidField", id, format!("{path}/enabled"), format!("enabled is true or false, got {x}"), "Use true or false")) };
@@ -921,16 +921,16 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
         let radius = number(v, "radius", &path, id, if line { 1e-6 } else { 2.0 * scene.voxel }, 1e-6, 10.0)?;
         let falloff = number(v, "falloff", &path, id, if line { 4.0 } else { 2.0 } * scene.voxel, if line { 1e-6 } else { 0.0 }, 10.0)?;
         if v.get("pinch").is_some() && !["crease", "ridge"].contains(&name) {
-            return Err(err("recipe.invalidField", id, format!("{path}/pinch"), format!("pinch is for crease and ridge, not {name}"), "Remove it, or add a pinch op"));
+            return Err(err("recipe.invalidField", id, format!("{path}/pinch"), format!("pinch is for crease and ridge, not {name}"), "pinch is accepted only by crease and ridge"));
         }
         if v.get("uneven").is_some() && name != "folds" {
             return Err(err("recipe.invalidField", id, format!("{path}/uneven"), format!("uneven is for folds, not {name}"), "Remove it"));
         }
-        let seed = match v.get("seed") { None => 0, Some(x) => x.as_u64().ok_or_else(|| err("recipe.invalidField", id, format!("{path}/seed"), "seed is a whole number".into(), "Use e.g. 1"))? };
+        let seed = match v.get("seed") { None => 0, Some(x) => x.as_u64().ok_or_else(|| err("recipe.invalidField", id, format!("{path}/seed"), "seed is a whole number".into(), "seed is an unsigned integer"))? };
         let names: Vec<&str> = match v.get("group") {
             None if name == "envelope" => return Err(err("sculpt.invalidGroup", id, format!("{path}/group"), "an envelope needs a group of regions".into(), "Add group: [\"region\", ...]")),
             None => vec![],
-            Some(_) if name != "envelope" => return Err(err("recipe.invalidField", id, format!("{path}/group"), format!("group is for envelope, not {name}"), "Remove group, or use a region mask")),
+            Some(_) if name != "envelope" => return Err(err("recipe.invalidField", id, format!("{path}/group"), format!("group is for envelope, not {name}"), "group is accepted only by envelope")),
             Some(g) => g.as_array().filter(|a| !a.is_empty() && a.iter().all(Value::is_string)).map(|a| a.iter().filter_map(Value::as_str).collect())
                 .ok_or_else(|| err("sculpt.invalidGroup", id, format!("{path}/group"), "group is a list of region names".into(), "Write group: [\"region\", ...]"))?,
         };
@@ -990,7 +990,7 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
                 "folds" => {
                     let size = number(v, "size", &path, id, 8.0 * scene.voxel, 1e-6, 10.0)?;
                     let height = strength(0.25 * size, 0.0, 10.0)?;
-                    if height > 0.5 * size { return Err(err("recipe.invalidField", id, format!("{path}/strength"), format!("a fold is at most half as high as it is wide: strength {height}, size {size}"), "Lower strength, or raise size")); }
+                    if height > 0.5 * size { return Err(err("recipe.invalidField", id, format!("{path}/strength"), format!("a fold is at most half as high as it is wide: strength {height}, size {size}"), "strength must be at most half of size")); }
                     if m.along([0.0; 3]).is_none() { return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), "folds lie side by side along a line".into(), "Use a capsule, curve or path mask, on its own or in an intersect")); }
                     if !m.along([0.0; 3]).is_some_and(|(_, whole)| whole.is_finite() && whole > 1e-6) { return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), "the line the folds lie along has no length".into(), "Give it two different ends, or more points")); }
                     Kind::Folds { height, size, uneven: number(v, "uneven", &path, id, 0.3, 0.0, 1.0)?, seed }
@@ -999,7 +999,7 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
                 _ => Kind::Noise { amount: strength(scene.voxel * 0.5, 0.0, 1.0)?, size: number(v, "size", &path, id, 2.0 * scene.voxel, 1e-6, 10.0)?, seed },
             };
             if let Kind::Crease { raise, .. } = kind { if raise.abs() >= falloff {
-                return Err(err("recipe.invalidField", id, format!("{path}/strength"), format!("a {name} is wider than it is deep: strength {} is not less than falloff {falloff}", raise.abs()), "Widen falloff, or lower strength"));
+                return Err(err("recipe.invalidField", id, format!("{path}/strength"), format!("a {name} is wider than it is deep: strength {} is not less than falloff {falloff}", raise.abs()), "Absolute strength must be strictly less than falloff"));
             } }
             if line && m.core([0.0; 3]).is_none() {
                 return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), format!("{name} draws the skin toward a point or a line"), "Use a path, curve, capsule or sphere mask, or a union of only those"));

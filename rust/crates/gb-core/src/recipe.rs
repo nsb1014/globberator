@@ -224,18 +224,16 @@ impl Recipe {
             Some(FORMAT) => {}
             Some(OLD_FORMAT) => return Err(Diagnostic::error("recipe.oldFormat", self.name(), "/format",
                 format!("{OLD_FORMAT:?} is an older recipe format that this engine no longer reads"),
-                format!("If it says \"version\": 2, only the header changed: set \"format\": {FORMAT:?} and \"version\": {VERSION}. A version 1 recipe \
-                    can come out a different shape after the same change: station fields it ignored (x, roll, left, right, dorsal, \
-                    ventral, exponent, contour) now apply, and attachments follow the trunk. Remove what the errors name, \
-                    give the mount of anything that shouldn't turn \"frame\": \"world\", and look at the shape and rig again")).into()),
+                format!("The accepted header is \"format\": {FORMAT:?}, \"version\": {VERSION}. Older version 2 differed only in the header; \
+                    older version 1 ignored station fields (x, roll, left, right, dorsal, ventral, exponent, contour) now read by this engine. \
+                    Attachment frames default to trunk-local axes; mount.frame=\"world\" retains world-axis directions")).into()),
             _ => return Err(Diagnostic::error("recipe.format", self.name(), "/format", format!("expected a {FORMAT} recipe"),
                 format!("Set \"format\": {FORMAT:?}")).into()),
         }
         if let Some(v) = self.0.get("version").filter(|v| v.as_u64() != Some(VERSION)) {
             return Err(Diagnostic::error("recipe.unsupportedVersion", self.name(), "/version",
                 format!("recipe version {v} is not supported; this engine reads version {VERSION}"),
-                format!("Use an engine that supports version {v}, or write \"version\": {VERSION} \
-                    and remove fields that need a newer version")).into());
+                format!("This parser accepts the schema of version {VERSION} only")).into());
         }
         let spine = json::arr(&self.0, "spine");
         if spine.len() < 2 && !(self.get("spine").is_null() && self.get("body")["part"].is_string()) { bail!("recipe needs at least two spine stations"); }
@@ -266,13 +264,13 @@ impl Recipe {
         if let Some(v) = self.0.get("scale").filter(|v| !v.is_object()) {
             return Err(Diagnostic::error("recipe.invalidField", &name, "/scale",
                 format!("scale is {v}, expected an object"),
-                r#"Set scale to {"metersPerUnit": 0.103} (using your intended metres per unit), or omit scale to use 1 metre per unit"#).into());
+                "scale accepts positive finite metersPerUnit or landmark fields measure/meters; omission uses 1 metre per unit").into());
         }
         for key in ["metersPerUnit", "meters"] {
             if let Some(v) = self.get("scale").get(key).filter(|v| !v.as_f64().is_some_and(|x| x.is_finite() && x > 0.0)) {
                 return Err(Diagnostic::error("recipe.invalidField", &name, format!("/scale/{key}"),
                     format!("scale {key} is {v}, expected a number above 0"),
-                    format!("Set /scale/{key} to a plain number of metres, without quotes, such as 0.103")).into());
+                    format!("/scale/{key} accepts a positive finite JSON number of metres")).into());
             }
         }
         // Refuse a retired generator before its obsolete parameters are validated.
@@ -283,7 +281,7 @@ impl Recipe {
             {
                 return Err(Diagnostic::error("recipe.retiredTip", json::s(limb, "uid").unwrap_or(&name),
                     format!("/limbs/{i}/tip/part"), format!("tip generator {part:?} has been retired"),
-                    "author the tip with `prims`").into());
+                    "The accepted tip generator is prims.").into());
             }
         }
         self.validate_nested()?;
@@ -327,7 +325,7 @@ impl Recipe {
                 if let Some(v) = item.get("pivot").filter(|v| v.as_str() != Some("mount")) {
                     return Err(Diagnostic::error("recipe.invalidField", json::s(item, "uid").unwrap_or(""),
                         format!("/{kind}/{i}/pivot"), format!("pivot is {v}, expected \"mount\""),
-                        "Set pivot to \"mount\" to keep the authored root, or remove it for automatic centering").into());
+                        "pivot=\"mount\" keeps the authored root; omitted pivot uses automatic centering").into());
                 }
             }
         }
@@ -357,12 +355,12 @@ pub fn station(s: &Value, i: usize) -> Result<Station> {
     };
     let extent = |key: &str, fallback: Option<f64>, base: &str| -> Result<f64> {
         let v = num(key)?.or(fallback).ok_or_else(|| Diagnostic::error("recipe.invalidField", id.clone(), format!("/spine/{i}/{base}"),
-            format!("station {id} has no {base} and no {key}"), format!("Set /spine/{i}/{base}, for example 0.15")))?;
+            format!("station {id} has no {base} and no {key}"), format!("A finite positive {base} or {key} extent is required")))?;
         if v <= 0.0 {
             let k = if s.get(key).is_some() { key } else { base };
             return Err(Diagnostic::error("recipe.invalidField", id.clone(), format!("/spine/{i}/{k}"),
                 format!("station {id} {k} is {v}, expected a finite number greater than 0"),
-                format!("Set /spine/{i}/{k} to a finite number greater than 0, for example 0.15")).into());
+                format!("/spine/{i}/{k} accepts finite positive numbers")).into());
         }
         Ok(v)
     };
@@ -372,7 +370,7 @@ pub fn station(s: &Value, i: usize) -> Result<Station> {
         match num(key)? {
             Some(v) if v <= 0.0 => Err(Diagnostic::error("recipe.invalidField", id.clone(), format!("/spine/{i}/{key}"),
                 format!("station {id} {key} is {v}, expected a finite number greater than 0"),
-                format!("Set /spine/{i}/{key} to a finite number greater than 0, for example 0.15")).into()),
+                format!("/spine/{i}/{key} accepts finite positive numbers")).into()),
             v => Ok(v),
         }
     };
@@ -388,7 +386,7 @@ pub fn station(s: &Value, i: usize) -> Result<Station> {
     if !(1.0..=16.0).contains(&exponent) {
         return Err(Diagnostic::error("recipe.invalidField", id, format!("/spine/{i}/exponent"),
             format!("station {} exponent is {exponent}, expected 1 to 16", json::s(s, "id").unwrap_or("")),
-            format!("Set /spine/{i}/exponent to 2 for an ellipse, higher for a squarer section")).into());
+            "Exponent range is 1 to 16 inclusive; omitted exponent is 2").into());
     }
     Ok(Station {
         x: num("x")?.unwrap_or(0.0), y: num("y")?.unwrap_or(0.0), z: num("z")?.unwrap_or(0.0),
@@ -549,7 +547,7 @@ mod retired_tip_tests {
             assert_eq!(d.code, "recipe.retiredTip");
             assert_eq!(d.path, "/limbs/1/tip/part");
             assert!(d.message.contains(part), "{d}");
-            assert_eq!(d.fix, "author the tip with `prims`");
+            assert_eq!(d.fix, "The accepted tip generator is prims.");
         }
     }
 

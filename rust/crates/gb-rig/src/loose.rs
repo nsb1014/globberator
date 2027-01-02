@@ -133,7 +133,7 @@ pub fn areas(recipe: &Value, scene: &Scene, bones: &[BoneSpec]) -> Result<(Vec<A
         } }
         let max = n("max", 0.5 * falloff, 1e-6, 10.0)?;
         if max > MOST * falloff + 1e-9 {
-            return Err(bad(format!("{root}/max"), format!("moving {max} with a falloff of {falloff} would fold the skin around the area"), &format!("Raise falloff to {:.3} or more, or lower max to {:.3}", max / MOST, MOST * falloff)));
+            return Err(bad(format!("{root}/max"), format!("moving {max} with a falloff of {falloff} would fold the skin around the area"), &format!("Allowed max for this falloff is {:.3}; minimum falloff for this max is {:.3}", MOST * falloff, max / MOST)));
         }
         let Some(m) = v.get("mask") else { return Err(bad(format!("{root}/mask"), "a loose area needs a mask".into(), "Add mask: {\"sphere\": [x, y, z]}")) };
         let firm = protect(scene, v, &root, name)?;
@@ -146,10 +146,10 @@ pub fn areas(recipe: &Value, scene: &Scene, bones: &[BoneSpec]) -> Result<(Vec<A
             if let Some(row) = v.get("along") {
                 let fix = "Write along: [\"pelvis\", \"chest\"], the bones it runs along in order";
                 let names: Vec<&str> = row.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-                if names.len() < 2 || Some(names.len()) != row.as_array().map(Vec::len) { return Err(bad(format!("{root}/along"), "along is a list of two or more bones".into(), fix)); }
-                if v.get("host").is_some() { return Err(bad(format!("{root}/host"), "an area with along hangs on those bones".into(), "Remove host")); }
-                let on = names.iter().map(|h| [h.to_string(), format!("{h}{suffix}")].iter().find_map(|h| bones.iter().find(|b| b.name == *h))
-                    .ok_or_else(|| bad(format!("{root}/along"), format!("no bone {h}"), fix))).collect::<Result<Vec<_>>>()?;
+                if names.len() < 2 || Some(names.len()) != row.as_array().map(Vec::len) { return Err(err("loose.invalidAlong",rid,format!("{root}/along"),format!("along has {} bone names; expected at least 2 bone names in an array",names.len()),"Along entries must all be bone names")); }
+                if v.get("host").is_some() { return Err(bad(format!("{root}/host"), format!("host {} conflicts with along",v["host"]), "host and along are mutually exclusive")); }
+                let on = names.iter().enumerate().map(|(i,h)| [h.to_string(), format!("{h}{suffix}")].iter().find_map(|h| bones.iter().find(|b| b.name == *h))
+                    .ok_or_else(|| err("loose.unknownAlongBone",rid,format!("{root}/along/{i}"),format!("no bone {h}"),"Along bone names must resolve in the rig"))).collect::<Result<Vec<_>>>()?;
                 let mut path = vec![(on[0].position, 0.0)];
                 for b in &on[1..] { let (p, s) = *path.last().unwrap(); path.push((b.position, s + len(sub(b.position, p)))); }
                 if path.windows(2).any(|w| w[1].1 - w[0].1 < 1e-6) { return Err(bad(format!("{root}/along"), "two of the bones are in the same place".into(), fix)); }
@@ -159,7 +159,7 @@ pub fn areas(recipe: &Value, scene: &Scene, bones: &[BoneSpec]) -> Result<(Vec<A
                 let step = long / (count - 1.0);
                 // Neighbours may swing opposite ways, so they fold the skin sooner.
                 let max = if v.get("max").is_some() { max } else { max.min(0.5 * MOST * step) };
-                if max > MOST * step + 1e-9 { return Err(bad(format!("{root}/max"), format!("moving {max} with patches {step:.4} apart would fold the skin between them"), &format!("Lower max to {:.3}, or use fewer links", MOST * step))); }
+                if max > MOST * step + 1e-9 { return Err(err("loose.linkMotionLimit",rid,format!("{root}/max"),format!("moving {max} with patches {step:.4} apart would fold the skin between them"),&format!("Allowed max for the current patch spacing is {:.3}",MOST*step))); }
                 let speed = n("speed", long * freq, 1e-6, 1000.0)?;
                 // Beside the path, where the skin is.
                 let first = Link { index: 0, count: count as usize, path, pull: (speed / step).powi(2) };
@@ -350,8 +350,8 @@ pub fn bind(areas: &[(usize, &Area)], skin: &Skin, index: &mut [u16], weights: &
         }
         for (k, &(_, area)) in row.iter().enumerate() {
         if held[k] == 0 {
-            return Err(err("loose.missesSkin", &area.name, format!("/loose/{}", area.name.trim_end_matches("_L").trim_end_matches("_R")), "the mask misses the skin".into(),
-                if area.link.is_some() { "Cover the skin beside every bone in along with the mask, or list fewer bones" } else { "Move the mask onto the surface, or raise its radius" }));
+            return Err(err("loose.missesSkin", &area.name, format!("/loose/{}{}",gb_core::diagnostic::pointer(&area.source_name),if area.firm.is_empty(){"/mask"}else{""}), "the mask misses the skin".into(),
+                &format!("Generated patch {} has 0 weighted skin vertices",area.name)));
         }
         report.push(json!({"name": area.name, "bone": area.bone, "vertices": held[k], "regions": from[k]}));
         }

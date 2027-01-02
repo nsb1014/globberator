@@ -187,7 +187,7 @@ pub fn set_inputs(preset: &Value, value: &mut Value, given: &Value) -> Result<Ve
         if v < range[0] || v > range[1] {
             warnings.push(Diagnostic::warning("preset.outsideRange", &name, at.clone(),
                 format!("input {k} = {v} {units} is outside the declared range [{}, {}]",range[0],range[1]),
-                "Use the declared input range or change that declaration"));
+                "The range was declared in the component input; it is not an inferred geometry limit"));
         }
         let targets: Vec<&str> = input["targets"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
         if targets.is_empty() {
@@ -269,7 +269,7 @@ pub fn apply(recipe: &Recipe, preset: &Value, uid: Option<&str>, given: &Value) 
         };
         if !found {
             return Err(Diagnostic::error("preset.missingDependency", &name, format!("/requires/{k}"),
-                format!("the destination has no {kind} {id}"), "Add it, or map it to an existing one in the preset's remap").into());
+                format!("the destination has no {kind} {id}"), "The dependency must resolve to a destination item, directly or through the preset remap").into());
         }
     }
     // No clash with what the destination already has.

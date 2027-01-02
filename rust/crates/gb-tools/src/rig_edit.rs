@@ -57,7 +57,7 @@ pub(crate) fn construct(
     {
         ensure!(
             l.suffix.is_empty() || mirror,
-            "paired limbs share a construction recipe. Pass --mirror or edit one pivot instead"
+            "paired limbs share a construction recipe; --mirror is required for paired construction edits"
         );
         // A limb on a bent trunk is authored in its mount frame.
         // Take world vectors back into that frame before the side mirror.
@@ -113,7 +113,7 @@ pub(crate) fn construct(
         }
     } else {
         let station=recipe.get("rig")["spine"].as_array().into_iter().flatten().find(|v|v["name"]==bone)
-            .and_then(|v|v["station"].as_str()).context("construction needs a limb joint or explicit rig.spine station. Use pivot mode for other bones")?.to_owned();
+            .and_then(|v|v["station"].as_str()).context("construction needs a limb joint or explicit rig.spine station; other bones are not supported in construction mode")?.to_owned();
         ensure!(
             recipe.get("body")["part"] == "spine_body",
             "edit the profile directly for a traced trunk"

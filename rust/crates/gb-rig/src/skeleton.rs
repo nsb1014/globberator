@@ -372,7 +372,7 @@ pub fn build(recipe: &Recipe, generated: &Generated) -> Result<Skeleton> {
     for j in &out.joints {
         if !names.insert(j.name.clone()) {
             return Err(err("rig.ambiguous", &j.id, format!("/skeleton/joints/{}", j.source),
-                format!("two joints export as {}", j.name), "Change a name, or the mirror or repeat that duplicates it"));
+                format!("two joints export as {}", j.name), "Exported joint names must be unique"));
         }
         if generated_names.contains(j.name.as_str()) {
             return Err(err("rig.contradiction", &j.id, format!("/skeleton/joints/{}", j.source),
@@ -396,7 +396,7 @@ impl Place<'_> {
         let a = &self.authored[k];
         if a.mirror && root != a.id {
             return Err(err("rig.invalidMirror", &a.id, format!("/skeleton/joints/{}/mirror", a.index),
-                "only the top joint of a tree can mirror it".into(), "Set mirror on the joint whose parent is a generated bone, or make this branch its own tree"));
+                "only the top joint of a tree can mirror it".into(), "A mirrored tree starts at a joint whose parent is a generated bone"));
         }
         let copies: Vec<(V3, V3, String)> = match a.repeat {
             None => vec![(a.at, a.rotate, tag.to_string())],

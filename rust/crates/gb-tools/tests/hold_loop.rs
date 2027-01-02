@@ -193,7 +193,8 @@ fn hold_miss_reason_distinguishes_between_frame_error_from_key_reach() {
     let row=&report["missedHolds"][0];
     assert_eq!(row["code"],"motion.holdOutOfReach"); // preserve payload/code
     assert!(row["reason"].as_str().unwrap().contains("between them") &&
-        row["reason"].as_str().unwrap().contains("motion.fps"),"{row}");
+        !row["reason"].as_str().unwrap().contains("motion.fps"),"{row}");
+    assert!(row["maxSavedFrameError"].as_f64().unwrap()<=row["allowedError"].as_f64().unwrap() && row["maxError"].as_f64().unwrap()>row["allowedError"].as_f64().unwrap(),"{row}");
     let keys=glb_clip_times(&path,"walk");
     assert_eq!(keys.len(),3);
     let rest=[0.343,0.0305,0.276];
@@ -209,6 +210,7 @@ fn hold_miss_reason_distinguishes_between_frame_error_from_key_reach() {
     let (path,report)=build(&dir,"reach",&r);
     let row=&report["missedHolds"][0];
     assert_eq!(row["code"],"motion.holdOutOfReach");
-    assert!(row["reason"].as_str().unwrap().contains("beyond the limb's reach"),"{row}");
+    assert!(row["reason"].as_str().unwrap().contains("measured grip error exceeds the allowance") && !row["reason"].as_str().unwrap().contains("move the body"),"{row}");
+    assert!(row["maxSavedFrameError"].as_f64().unwrap()>row["allowedError"].as_f64().unwrap(),"{row}");
     assert!(len(sub(glb_world_at(&path,Some("walk"),0.5)["fore_end_L"].0,[3.,0.05,0.276]))>1.);
 }

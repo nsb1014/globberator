@@ -75,7 +75,7 @@ pub fn caps(v: Option<&Value>, id: &str, path: &str) -> Result<[CapSpec; 2], Dia
             Some(v) if v == "flat" => Ok(Caps::Flat),
             Some(v) if v == "taper" => Ok(Caps::Taper),
             Some(Value::Bool(_)) => Err(Diagnostic::error("recipe.invalidField", id, path, "boolean caps are no longer accepted", "Replace true with \"round\" or false with \"flat\"; omit the mode for \"taper\"")),
-            _ => Err(Diagnostic::error("recipe.invalidField", id, path, "expected \"round\", \"flat\" or \"taper\"", "Use \"round\" for an intentionally rounded end, \"flat\" for a flat end, or \"taper\" to continue a narrowing profile")),
+            _ => Err(Diagnostic::error("recipe.invalidField", id, path, "expected \"round\", \"flat\" or \"taper\"", "round emits a rounded end, flat emits a flat end, and taper continues a narrowing profile")),
         }
     }
     fn one(v: Option<&Value>, id: &str, path: &str) -> Result<CapSpec, Diagnostic> {
@@ -89,7 +89,7 @@ pub fn caps(v: Option<&Value>, id: &str, path: &str) -> Result<[CapSpec; 2], Dia
         let extent = obj.get("extent").map(|v| v.as_f64().filter(|n| n.is_finite() && *n >= 0.0 && (n / 0.97).is_finite())
             .ok_or_else(|| Diagnostic::error("recipe.invalidField", id, format!("{path}/extent"), "cap extent must be a finite nonnegative number of recipe units", "Set extent to 0 for no added cap, or omit for the automatic extent"))).transpose()?;
         if mode == Caps::Flat && extent.is_some_and(|x| x > 0.0) {
-            return Err(Diagnostic::error("recipe.invalidField", id, format!("{path}/extent"), "flat caps cannot have a positive extent", "Use taper or round for a shaped extension, or set extent to 0"));
+            return Err(Diagnostic::error("recipe.invalidField", id, format!("{path}/extent"), "flat caps cannot have a positive extent", "Flat caps allow extent 0; positive extent applies to taper and round modes"));
         }
         Ok(CapSpec { mode, extent })
     }

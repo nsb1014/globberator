@@ -67,7 +67,7 @@ fn removed_generator_values_report_precise_paths_even_unselected() {
     assert_eq!(d.code,"motion.removedSupportSchedule");
     assert_eq!(d.path,"/motion/clips/gone~1~0/supportSchedule");
     assert_eq!(d.id,"gone/~");
-    assert!(d.fix.contains("globberator describe --field motion.clips.rootMotion"));
+    assert!(d.fix.contains("globberator describe --field motion.clips"));
     r.0["motion"]["clips"].as_object_mut().unwrap().remove("gone/~");
     for (key,value,path) in [("style",json!({"bob":0}),"/motion/style/bob"),("wholeBody",json!(false),"/motion/wholeBody"),("walkSpeed",json!(1.),"/motion/walkSpeed")] {
         r.0["motion"][key]=value;

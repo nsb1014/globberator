@@ -1373,6 +1373,42 @@ mod tests {
         assert_eq!(f.first().map(String::as_str), Some("parts.params.prims.shapes"), "{f:?}");
     }
 
+    #[test]
+    fn find_picture_requests_by_medium_and_subject() {
+        for q in ["picture","see","look at","view","see my model"] {
+            let f=found(q);
+            assert!(f.first().is_some_and(|n|matches!(n.as_str(),"try"|"render")),"{q}: {f:?}");
+        }
+        let f=find("picture of the walk",5,None,None).unwrap();
+        assert!(f["found"].as_array().unwrap().iter().take(3).any(|r|
+            r["action"].as_str().is_some_and(|n|matches!(n,"try"|"render")) &&
+            r["syntax"].as_str().is_some_and(|s|s.contains("--clip"))),"{f}");
+        for q in ["joint limits look","joint limits","joint range"] {
+            let f=found(q);
+            assert!(f.iter().take(2).any(|n|n=="rom"),"{q}: {f:?}");
+        }
+        // A specific technical query keeps its specific lookup, rather
+        // than being redirected into a generic picture tool.
+        assert!(found("need to inspect a joint").iter().take(3).any(|n|n=="rig inspect"));
+        assert!(found("shape blend order").iter().take(3).any(|n|n=="parts.params.prims.shapes.blend"));
+    }
+
+    #[test]
+    fn find_bone_length_measurement() {
+        for q in ["bone length","bone changes length"] {
+            let f=found(q);
+            assert!(f.iter().take(3).any(|n|n=="motion audit"), "{q}: {f:?}");
+        }
+    }
+
+    #[test]
+    fn find_shape_keys_and_hand_pose_capability() {
+        for q in ["shape keys","shape key","hand pose","open palm","close fist","curl fingers","thumb","mitten","blend shape","morph"] {
+            let f=found(q);
+            assert!(f.iter().take(3).any(|n|n=="shapes"), "{q}: {f:?}");
+        }
+    }
+
     /// A value can't become an option, and one of another type is refused before anything runs.
     #[test]
     fn a_value_stays_a_value() {

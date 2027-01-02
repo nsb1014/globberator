@@ -137,14 +137,14 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
             if from == to { continue; }
             if let Some(other) = landed.insert(to.as_str(), from.as_str()) {
                 bail!(Diagnostic::error("rig.remapCollision", to, format!("{at}/{}", gb_core::diagnostic::pointer(from)),
-                    format!("{other} and {from} would both become {to}"), "Remap them to different bones"));
+                    format!("{other} and {from} would both become {to}"), "Remap destinations must be distinct"));
             }
         }
         for (from, to) in &plan {
             if from == to { continue; }
             if plan.iter().any(|(f, t)| f == to && t == to) && !replace {
                 bail!(Diagnostic::error("rig.remapCollision", to, format!("{at}/{}", gb_core::diagnostic::pointer(from)),
-                    format!("{to} already exists; renaming {from} would overwrite it"), "Remap to a free bone, remove the existing entry, or pass replace: true"));
+                    format!("{to} already exists; renaming {from} would overwrite it"), "Existing entries cannot be overwritten unless replace: true is set"));
             }
         }
         let old = std::mem::take(obj);
@@ -570,7 +570,7 @@ pub fn apply(next: &mut Value, op: &Value, name: &str) -> Result<Value> {
                 let names: Vec<&str> = moved.iter().filter_map(|m| m["joint"].as_str()).collect();
                 bail!(Diagnostic::error("rig.restMoved", &x.id, format!("/skeleton/joints/{}", x.source),
                     format!("{name} would move {} from its world rest (or drop it): {}", if names.len() == 1 { "a joint" } else { "joints" }, names.join(", ")),
-                    "A mirrored tree reflects across its parent's plane, so the new parent cannot keep both sides. Choose a parent with the same mirror plane, or pass \"allowMove\": true to accept the move"));
+                    "A mirrored tree reflects across its parent's plane; the new parent cannot preserve both sides. World-rest movement is refused unless \"allowMove\": true is set"));
             }
             change["moved"] = json!(moved);
         }

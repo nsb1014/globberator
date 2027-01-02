@@ -1346,9 +1346,12 @@ fn direct_scene_hold_static_tilt_and_ground_range() {
         json!({"blend":["grip","other"],"weight":0.5}),
     ] {
         let mut bad=r.clone();
+        let path=if spec.get("copy").is_some() {"/motion/clips/later/copy"} else {"/motion/clips/later/blend/0"};
         bad["motion"]["clips"]["later"]=spec;
-        let err=gb_motion::environment::Environment::all(&Recipe::from_value(bad).unwrap()).unwrap_err().to_string();
-        assert!(err.contains("later")&&err.contains("directly"),"{err}");
+        let err=gb_motion::environment::Environment::all(&Recipe::from_value(bad).unwrap()).unwrap_err();
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed scene source reuse refusal");
+        assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("motion.sceneSourceReuse",path,"later"));
+        assert!(d.message.contains("grip"),"{d}");
     }
 }
 

@@ -23,7 +23,7 @@ fn planned(asset:&Asset,r:&Recipe,only:Option<&[String]>,strict:bool)->Result<Ve
         let refusal = |id: &Value, path: String| Diagnostic::error(
             "motion.unsupportedDynamics", j::s(id, "uid").unwrap_or(""), path,
             "spineless clips do not apply dynamics springs",
-            "Remove dynamics or set it to false for direct motion; author trailing movement with bone rotation/translation tracks, or use a spine-backed rig for springs",
+            "Dynamics spring objects are supported by spine-backed clips, not the spineless recorder",
         );
         for (i, limb) in r.limbs().iter().enumerate() {
             if limb["dynamics"].is_object() {

@@ -49,8 +49,8 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Place>> {
         if v.get("voxel").is_none() { return Err(bad(format!("{root}/voxel"), "finer clay needs a voxel".into(), &format!("Give a size below clay.voxel, {}", scene.voxel))); }
         let voxel = number(v, "voxel", &root, name, 0.0, 1e-6, 10.0)?;
         let least = scene.voxel / (1u32 << MOST_LEVELS) as f64;
-        if voxel >= scene.voxel { return Err(bad(format!("{root}/voxel"), format!("{voxel} is no finer than clay.voxel, {}", scene.voxel), "Give a smaller one, or make clay.voxel larger")); }
-        if voxel < 0.999 * least { return Err(bad(format!("{root}/voxel"), format!("{voxel} is more than {} times as fine as clay.voxel, {}", 1 << MOST_LEVELS, scene.voxel), &format!("Give at least {least}, or make clay.voxel smaller"))); }
+        if voxel >= scene.voxel { return Err(bad(format!("{root}/voxel"), format!("{voxel} is no finer than clay.voxel, {}", scene.voxel), "The local voxel must be smaller than clay.voxel")); }
+        if voxel < 0.999 * least { return Err(bad(format!("{root}/voxel"), format!("{voxel} is more than {} times as fine as clay.voxel, {}", 1 << MOST_LEVELS, scene.voxel), &format!("The minimum local voxel for this clay.voxel is {least}"))); }
         let levels = ((scene.voxel / voxel).log2() - 1e-3).ceil().max(1.0) as u32;
         let margin = number(v, "margin", &root, name, 2.0 * scene.voxel, 0.0, 10.0)?;
         let (mut regions, mut boxes) = (vec![], vec![]);

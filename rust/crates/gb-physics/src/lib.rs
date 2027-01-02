@@ -468,8 +468,7 @@ fn firmness(links: &[Link], held: &[bool]) -> Vec<(f64, f64, f64)> {
 }
 
 fn unsettled(rounds: usize, gap: (f64, f64), hits: bool) -> String {
-    format!("after {rounds} rounds of the loop it still doesn't repeat: from one round to the next it is up to {:.1} degrees off, and at the start {:.1} degrees a second. {}", gap.0.to_degrees(), gap.1.to_degrees(),
-        if hits { "What it hits throws it another way each time. Hold it firmer, with --freq 1 or more and no --limp, raise --damping, or use a clip that plays once" } else { "Raise --damping, or change --freq so that it isn't in step with the loop. If it keeps striking a limit, a higher --freq or --most helps" })
+    format!("after {rounds} rounds the loop still doesn't repeat: maximum round-to-round rotation difference {:.3} degrees, maximum start/end angular velocity difference {:.3} degrees per second; contact recorded in final round: {hits}", gap.0.to_degrees(), gap.1.to_degrees())
 }
 
 /// Very little is left between the ends of a loop. It is shared out along the way, and the answer is the most that was.
@@ -514,12 +513,13 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
         }
     }
     if drive.touch.solids.len() > SOLIDS { return Err(format!("{} shapes are too many to simulate together. Up to {SOLIDS} can meet", drive.touch.solids.len())); }
-    if links.len() > PIECES { return Err(format!("{} pieces are too many to simulate together. Name up to {PIECES} bones", links.len())); }
+    if links.len() > PIECES { return Err(format!("{} pieces are too many to simulate together. Simulation limit: {PIECES} pieces", links.len())); }
     // What comes before the clip counts too.
     let before = if drive.round { 0 } else { (SETTLE / h) as usize };
     // A solid takes about as long as a piece.
     let work = |rounds: usize| (before + rounds * frames * per) * (links.len() + drive.touch.solids.len());
-    if work(if drive.round { 4 } else { 1 }) > MOST { return Err(format!("{} s with {} pieces is too long to simulate. Use a shorter clip or fewer bones", round_dp(frames as f64 / drive.fps, 1), links.len())); }
+    let estimated_work = work(if drive.round { 4 } else { 1 });
+    if estimated_work > MOST { return Err(format!("{} s with {} pieces and {} shapes is too long to simulate: estimated work {estimated_work} exceeds {MOST}", round_dp(frames as f64 / drive.fps, 1), links.len(), drive.touch.solids.len())); }
     let way = Smooth { fps: drive.fps, round: drive.round, n, drive };
     // What holds the clip's pose against effective weight while the body
     // stands upright. Actual buoyancy is already applied through the fluid
@@ -712,7 +712,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
             step(&mut w, 0.0, false, went);
             spent += busy(&w);
             if spent > MEETS {
-                return Err(format!("too much meets to go on with: {} pieces and {} shapes, still settling before the clip begins, after {} s. Name fewer parts, or only what they can reach. Holding them firmer with a higher --freq or --damping settles them sooner", links.len(), touch.solids.len(), round_dp(k as f64 * h, 1)));
+                return Err(format!("contact work budget exceeded before clip start: {spent} > {MEETS}; {} pieces and {} shapes, after {} s of settling", links.len(), touch.solids.len(), round_dp(k as f64 * h, 1)));
             }
             if k % 64 == 0 { let now = look(&w); still = then.iter().zip(&now).all(|(a, b)| apart(*a, *b) < 1e-5); then = now; if still { break; } }
         }
@@ -742,7 +742,7 @@ pub fn swing(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> 
                 pushed(&w, &mut by, &mut from); spent += busy(&w);
             }
             if spent > MEETS {
-                return Err(format!("too much meets to go on with: {} pieces and {} shapes, after {} s{}. Name fewer parts, only what they can reach, or use a shorter clip{}", links.len(), touch.solids.len(), round_dp((k * frames + f + 1) as f64 / drive.fps, 1), if drive.round { format!(" and {} rounds that didn't repeat", k) } else { String::new() }, if drive.round { ". Holding them firmer with a higher --freq settles a loop sooner" } else { "" }));
+                return Err(format!("contact work budget exceeded during clip: {spent} > {MEETS}; {} pieces and {} shapes, after {} s{}", links.len(), touch.solids.len(), round_dp((k * frames + f + 1) as f64 / drive.fps, 1), if drive.round { format!(" and {k} completed non-repeating rounds") } else { String::new() }));
             }
             for (p, much) in by { hits.entry(p).or_default().push((f, much * drive.fps)); }
             out.push(look(&w));

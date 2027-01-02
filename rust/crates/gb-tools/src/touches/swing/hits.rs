@@ -61,7 +61,7 @@ impl Hits {
             one.1.extend(on);
         }
         // Before any of them is made.
-        ensure!(skin.len() <= gb_physics::SOLIDS, "--hits: that is {} pieces of skin that could meet, and up to {} can be simulated together. Name fewer parts, or bone:NAME for only what it can reach", skin.len(), gb_physics::SOLIDS);
+        ensure!(skin.len() <= gb_physics::SOLIDS, "--hits: that is {} pieces of skin that could meet, and up to {} can be simulated together", skin.len(), gb_physics::SOLIDS);
         let (ways, (sq, sp)) = (ways(), x.start);
         let called = |bone: usize, part: usize| { let (b, p) = (&asset.bones[bone].name, &level.groups[part].0); if b == p { b.clone() } else { format!("{p} on {b}") } };
         let at = |v: u32| [0, 1, 2].map(|k| level.mesh.rest[3 * v as usize + k] as f64);
@@ -130,12 +130,12 @@ impl Hits {
                 pairs.push((a, b, deep));
             }
         }
-        ensure!(ground || !pairs.is_empty(), "--hits: nothing that swings can hit {}, as {}. Name another part, or what is further down the one that swings", names.join(", "),
+        ensure!(ground || !pairs.is_empty(), "--hits: nothing that swings can hit {}, as {}", names.join(", "),
             if !joined.is_empty() { "they are joined there" } else if !buried.is_empty() { "they lie in each other at rest" } else if !thin.is_empty() { "their skin is too thin or too small to be a solid" } else { "it is all one piece" });
         // Only what can be hit has to be there.
         let used: Vec<usize> = (0..shapes.len()).filter(|k| shapes[*k].piece.is_some() || pairs.iter().any(|p| p.0 == *k || p.1 == *k)).collect();
         for p in &mut pairs { p.0 = used.binary_search(&p.0).unwrap(); p.1 = used.binary_search(&p.1).unwrap(); }
-        ensure!(used.len() <= gb_physics::SOLIDS, "--hits: {} shapes could meet, and up to {} can be simulated together. Name fewer parts, or bone:NAME for only what it can reach", used.len(), gb_physics::SOLIDS);
+        ensure!(used.len() <= gb_physics::SOLIDS, "--hits: {} shapes could meet, and up to {} can be simulated together", used.len(), gb_physics::SOLIDS);
         let mut k = 0;
         shapes.retain(|_| { k += 1; used.binary_search(&(k - 1)).is_ok() });
         let mut movers: Vec<usize> = shapes.iter().filter(|x| x.piece.is_none()).map(|x| x.bone).collect();

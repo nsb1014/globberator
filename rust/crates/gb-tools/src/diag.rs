@@ -314,7 +314,7 @@ pub fn proportions(asset: &Asset) -> Value {
             if instances.len() > 1 {
                 let ids: Vec<_> = instances.iter().map(|(id,_)|id).collect();
                 for suffix in if role=="tail" { &["length"][..] } else { &["height","length"][..] } {
-                    unavailable.insert(format!("{role}_{suffix}"),json!({"reason":"ambiguous legacy role alias; use an explicit bone pair or observations.limbs","instances":ids}));
+                    unavailable.insert(format!("{role}_{suffix}"),json!({"reason":"ambiguous legacy role alias; explicit bone pairs and observations.limbs are supported","instances":ids}));
                 }
             } else if let Some((_,l))=instances.first() {
                 // Preserve the old locked recipe-space constructor joint
@@ -335,7 +335,7 @@ pub fn proportions(asset: &Asset) -> Value {
     }
     json!({"observations":observations,"bodyLength":length.map(r),"ratios":out,"unavailableRatios":unavailable,
         "legacyBaseline":{"axis":"z","measure":"Z extent of skin dominated by trunk bones excluding neck and head","span":length,"unavailable":length.is_none().then_some(baseline_reason)},
-        "note":"Observations are target-free. Legacy ratios are span / measured trunk Z extent (not longest-axis length). Use the same legacy spans for existing locks; compare arbitrary forms with actual bounds, joints or explicit bone-pair landmarks. No thresholds."})
+        "note":"Observations are target-free. Legacy ratios are span / measured trunk Z extent (not longest-axis length). Existing locks use the legacy spans. Actual bounds, joints and explicit bone-pair landmarks are separate measurements. No thresholds."})
 }
 
 /// The bone hierarchy at rest: ancestor chains, heads and tails.

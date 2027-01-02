@@ -188,7 +188,7 @@ pub(crate) fn orphaned_bindings(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec
             id,
             path,
             message,
-            "Remove the binding or retarget it to the resolved anatomy",
+            "A binding target must resolve in the edited rig",
         ));
     };
     let motion = recipe.get("motion");
@@ -430,7 +430,7 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
             candidate.name(),
             "/scale",
             error.to_string(),
-            "Choose a measurement supported by the new core or set metersPerUnit",
+            "The declared physical scale cannot resolve for the edited core",
         ));
     }
     let old_actions: BTreeSet<_> = actions(recipe, &original)?.into_iter().collect();
@@ -456,7 +456,7 @@ pub fn resolve_ops(recipe: &Recipe, ops: &[Value], expected: &str) -> Result<Val
             candidate.name(),
             "/motion",
             format!("{error:#}"),
-            "Update motion.include or remap the affected clip bindings",
+            "Selected clip bindings and controls must resolve in the edited rig",
         )),
     }
     edit["applicable"] = json!(diagnostics.is_empty());

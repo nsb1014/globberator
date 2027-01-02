@@ -207,7 +207,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
         if physical.as_ref().and_then(Physical::retardation).is_some() {
             for field in ["ease", "release"] {
                 if v.get(field).is_some() { return Err(bad(format!("{root}/{field}"), "geometric timing would be applied twice with viscosityPaS",
-                    "Remove ease and release for the causal material response, or omit viscosityPaS for geometric timing")); }
+                    "Causal viscosityPaS timing and explicit ease/release are mutually exclusive")); }
             }
         }
         let names: Vec<&str> = v["by"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
@@ -219,7 +219,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
             by.extend(found);
         }
         let edge = n("edge", 3.0 * depth, 1e-6, 10.0)?;
-        if edge < 0.75 * depth { return Err(err("recipe.invalidField", rid, format!("{root}/edge"), format!("an edge of {edge} would fold skin that is pressed in by {depth}"), &format!("Use at least {:.4}, or a smaller depth", 0.75 * depth))); }
+        if edge < 0.75 * depth { return Err(err("recipe.invalidField", rid, format!("{root}/edge"), format!("an edge of {edge} would fold skin that is pressed in by {depth}"), &format!("Minimum edge for this depth is {:.4}", 0.75 * depth))); }
         let spread = n("spread", 2.0 * edge, 1e-6, 10.0)?;
         let radius = n("radius", 2.0 * scene.voxel, 1e-6, 10.0)?;
         let falloff = n("falloff", (6.0 * scene.voxel).max(2.0 * depth), 1e-6, 10.0)?;
@@ -233,7 +233,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
                 let path = format!("{root}/materials");
                 let layers = layers.as_object().ok_or_else(|| bad(path.clone(), "materials is an object of named local pressure limits", "Give named {mask,physical} objects"))?;
                 if physical.as_ref().and_then(Physical::retardation).is_some() && !layers.is_empty() {
-                    return Err(bad(path, "local materials cannot yet share causal timing", "Use one homogeneous viscous physical material, or static local materials"));
+                    return Err(bad(path, "local materials cannot yet share causal timing", "Local materials currently support static response only"));
                 }
                 for (layer_name, layer) in layers {
                     let path = format!("{root}/materials/{}", gb_core::diagnostic::pointer(layer_name));
@@ -244,7 +244,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
                     unknown(layer, &keys(&LAYER_FIELDS), &path, name, "local prescribed-pressure material")?;
                     let physical = Physical::read(&layer["physical"], &format!("{path}/physical"), name)?;
                     if physical.retardation().is_some() {
-                        return Err(bad(format!("{path}/physical/viscosityPaS"), "local materials cannot yet share causal timing", "Use one homogeneous viscous physical material, or omit viscosityPaS"));
+                        return Err(bad(format!("{path}/physical/viscosityPaS"), "local materials cannot yet share causal timing", "Local materials currently support static response only"));
                     }
                     let falloff = number(layer, "falloff", &path, name, falloff, 1e-6, 10.0)?;
                     let local_mask = layer.get("mask").ok_or_else(|| bad(format!("{path}/mask"), "a local material needs a mask", "Give the region of this contact operation to limit"))?;
@@ -357,7 +357,7 @@ fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>,
     // What is firm gives nothing, but what goes into it has to be told all the same.
     let covers: Vec<bool> = if soft.firm.is_empty() { vec![false; clay] } else { (0..clay).into_par_iter().map(|v| own(v) && crate::pads::share(asset, v, &soft.mask, soft.falloff, 0.0, &[]) > 0.3).collect() };
     let core: Vec<usize> = (0..clay).filter(|&v| on[v] > 0.3).collect();
-    if core.len() < 3 { return Err(err("soft.missesSkin", &soft.name, if covers.contains(&true) { format!("{path}/protect") } else { format!("{path}/mask") }, if covers.contains(&true) { "all of its skin is protected" } else { "the mask misses the skin" }.into(), if covers.contains(&true) { "Protect less. What one area protects is firm for all of them" } else { "Move the mask onto the surface, or raise its radius" })); }
+    if core.len() < 3 { return Err(err("soft.missesSkin", &soft.name, if covers.contains(&true) { format!("{path}/protect") } else { format!("{path}/mask") }, if covers.contains(&true) { "all of its skin is protected" } else { "the mask misses the skin" }.into(), &format!("Mask has {} qualifying unprotected skin vertices; at least 3 required. Skin protected by one area is firm for all areas", core.len()))); }
     let close = reached(asset, soft, &core);
     let some: Vec<usize> = (0..clay).filter(|&v| (on[v] > 0.0 || swells[v] > 0.0 || covers[v]) && close(at(v))).collect();
     let near = neighbours(asset, clay);
@@ -385,7 +385,7 @@ fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>,
     sorted.sort_by(f64::total_cmp);
     let thickest = sorted.get(sorted.len() * 9 / 10).copied().unwrap_or(0.0);
     if soft.depth > MOST * thickest {
-        return Err(err("soft.tooDeep", &soft.name, format!("{path}/depth"), format!("a depth of {} is most of the way through what is there, which is {thickest:.4} thick", soft.depth), &format!("Lower depth to {:.4} or less", MOST * thickest)));
+        return Err(err("soft.tooDeep", &soft.name, format!("{path}/depth"), format!("a depth of {} is most of the way through what is there, which is {thickest:.4} thick", soft.depth), &format!("Maximum depth for this local thickness is {:.4}", MOST * thickest)));
     }
     for _ in 0..8 { crate::detail::pass(&fine, &mut thick, |i, x, _| skin[i].near.iter().fold(x[i], |s, u| s + x[*u as usize]) / (1 + skin[i].near.len()) as f64); }
     let mut limits = vec![];

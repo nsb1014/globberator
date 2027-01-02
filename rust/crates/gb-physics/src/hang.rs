@@ -318,7 +318,8 @@ pub fn hang(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> {
     for j in &joints { dof.push(all); all += if links[*j].hinge { 1 } else { 3 }; }
     let before = if drive.round { 0 } else { (SETTLE / h) as usize };
     let work = |rounds: usize| (before + rounds * frames * per) as f64 * sums(all, count, 6 * (drive.held.len() - 1));
-    if work(if drive.round { 4 } else { 1 }) > LONG { return Err(format!("{} s with {count} pieces, held at {}, is too long to simulate. Use a shorter clip, or hold fewer", round_dp(frames as f64 / drive.fps, 1), drive.held.len())); }
+    let estimated_work = work(if drive.round { 4 } else { 1 });
+    if estimated_work > LONG { return Err(format!("{} s with {count} pieces, held at {}, is too long to simulate: estimated work {estimated_work} exceeds {LONG}", round_dp(frames as f64 / drive.fps, 1), drive.held.len())); }
     let way = Smooth { fps: drive.fps, round: drive.round, n, drive };
     let holds = (0..n).map(|f| hanging(links, &held, &stand(links, |i| if links[i].on.is_none() { quat_mul(drive.body[i][f].0, drive.aim[i][f]) } else { drive.aim[i][f] }))).collect();
     // By the clip's first three frames, so that one that sets off from rest does so.

@@ -173,10 +173,13 @@ fn current(preset: &Value, r: &Value) -> Result<(Value, Value, Vec<String>)> {
 /// Whether a model's copy may become the preset's new version: it has to hold
 /// everything the preset has now, or a better version would be lost.
 pub fn may_replace(recipe: &Value, file: &str, id: &str, preset: &Value) -> Result<()> {
-    let row = j::arr(recipe, "presets").iter().find(|r| r["preset"] == file && r["as"] == id && r["kind"] == preset["kind"])
-        .with_context(|| format!("{id} is not a tracked copy of {file}, so what it changed can't be told apart; apply the preset to this model first, or edit the preset file"))?;
-    ensure!(row.get("remap").is_none(), "{id} was fitted with other names than {file} uses; edit the preset file instead");
-    ensure!(current(preset, row)?.0 == row["base"], "{file} has changed since {id} took it; run preset update on this model first, so that neither change is lost");
+    let (index, row) = j::arr(recipe, "presets").iter().enumerate().find(|(_,r)| r["preset"] == file && r["as"] == id && r["kind"] == preset["kind"])
+        .with_context(|| format!("{id} is not a tracked copy of {file}; changes from the preset cannot be distinguished"))?;
+    ensure!(row.get("remap").is_none(), "{id} uses remapped names; replacement requires a tracked copy with the preset's original names");
+    if current(preset, row)?.0 != row["base"] {
+        return Err(gb_core::diagnostic::Diagnostic::error("preset.staleTrackedBase", id, format!("/presets/{index}/base"),
+            format!("{file} has changed since {id} took it"), "Replacement requires a matching tracked base").into());
+    }
     Ok(())
 }
 
@@ -241,7 +244,7 @@ pub fn compare(recipe: &Value, dir: &Path, only: Option<&str>, write: bool) -> R
         if !taken.is_empty() {
             report["state"] = json!("blocked");
             report["taken"] = json!(taken);
-            report["fix"] = json!("the new version adds these names, and something else in the model has them; rename that first");
+            report["reason"] = json!("the new version adds names already used elsewhere in the model");
             out.push(report);
             continue;
         }

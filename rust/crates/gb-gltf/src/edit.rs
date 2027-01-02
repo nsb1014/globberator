@@ -303,7 +303,7 @@ pub fn inspect_glb(bytes: &[u8]) -> Result<Value> {
         "selfContained": self_contained,
         "geometryValid": geometry_valid,
         "unreadable": unreadable,
-        "scopeNote": "glb inspect reports container/material/clip metadata only; use `render --glb` for actual preview shading and previewLimitations",
+        "scopeNote": "glb inspect reports container/material/clip metadata only; `render --glb` reports rendered shading and previewLimitations",
         "bytes": bytes.len(),
         "binBytes": bin_bytes,
         "bytesAfterJson": after_json_bytes,

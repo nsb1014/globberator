@@ -123,7 +123,7 @@ pub fn read(v:&Value,id:&str,path:&str,inner:bool)->Result<Declaration>{
     if v.get("type").is_some()&&kind.is_none(){return Err(err("recipe.invalidField",id,format!("{path}/type"),"type must be a string".into(),"Use fixed, hinge, swing or free"));}
     let is_bend=inner&&v.get("bend").is_some();
     if kind==Some("ball")&&v.get("axis").is_some(){
-        return Err(err("rig.invalidLimit",id,format!("{path}/axis"),"a ball joint does not specify one hinge axis".into(),"Use a free rotation with explicit forward/up, or a signed hinge"));
+        return Err(err("rig.invalidLimit",id,format!("{path}/axis"),"a ball joint does not specify one hinge axis".into(),"The legacy inner-joint ball form has forward/up fields but no axis field"));
     }
     let allowed:&[&str]=match(kind,is_bend){
         (Some("fixed"),false)=>&FIXED_KEYS,
@@ -154,7 +154,7 @@ pub fn read(v:&Value,id:&str,path:&str,inner:bool)->Result<Declaration>{
         (Some("hinge"),false)=>{
             let min=get_num("min",-180.,true)?;let max=get_num("max",180.,true)?;let reference=get_num("reference",0.,false)?;
             if min>max{return Err(err("rig.invalidLimit",id,format!("{path}/min"),format!("min {min} exceeds max {max}"),"Supply ordered bounds"));}
-            if min-reference< -180.-1e-9||max-reference>180.+1e-9{return Err(err("rig.invalidLimit",id,format!("{path}/reference"),"rest-relative hinge interval must be within ±180 degrees".into(),"Choose an equivalent signed reference and range"));}
+            if min-reference< -180.-1e-9||max-reference>180.+1e-9{return Err(err("rig.invalidLimit",id,format!("{path}/reference"),"rest-relative hinge interval must be within ±180 degrees".into(),"The min-reference and max-reference bounds must lie within -180 to 180 degrees"));}
             let axis=if let Some(x)=v.get("axis"){vector(x,id,&format!("{path}/axis"))?}else{d.unresolved.push("axis");[1.,0.,0.]};
             Some(Rotation::Hinge{axis,min,max,reference})
         }

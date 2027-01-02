@@ -75,7 +75,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Cage>> {
         unknown(v, &[&KEYS[..], &[NOTE.key]].concat(), &path, id, "a cage")?;
         let [a, b]: [V3; 2] = serde_json::from_value(v["box"].clone()).map_err(|_| invalid(id, format!("{path}/box"), "box is two opposite corners in the cage's frame", "Write [[x, y, z], [x, y, z]]"))?;
         let (lo, hi) = ([0, 1, 2].map(|k| a[k].min(b[k])), [0, 1, 2].map(|k| a[k].max(b[k])));
-        if (0..3).any(|k| hi[k] - lo[k] < 1e-6) { return Err(invalid(id, format!("{path}/box"), "the box is flat", "Move its corners apart on every axis")); }
+        if (0..3).any(|k| hi[k] - lo[k] < 1e-6) { return Err(invalid(id, format!("{path}/box"), "the box is flat", "Each box axis span must be at least 1e-6")); }
         let n: [usize; 3] = match v.get("grid") { None => [2; 3], Some(g) => serde_json::from_value(g.clone()).ok().filter(|g: &[usize; 3]| g.iter().all(|n| (2..=MOST).contains(n)))
             .ok_or_else(|| invalid(id, format!("{path}/grid"), &format!("grid is how many points on x, y and z, 2 to {MOST} each"), "Write e.g. [2, 2, 3]"))? };
         let rest = |i: usize| -> V3 { let at = [i % n[0], i / n[0] % n[1], i / n[0] / n[1]]; [0, 1, 2].map(|k| lo[k] + (hi[k] - lo[k]) * at[k] as f64 / (n[k] - 1) as f64) };
@@ -238,7 +238,7 @@ pub(crate) fn apply(mut a: Asset, firm: Option<(Vec<u16>, Vec<f32>)>) -> Result<
         let p = at(&before, i, old);
         let c = cages.iter().max_by(|a, b| len(a.shift(p)).total_cmp(&len(b.shift(p)))).unwrap();
         return Err(err("cage.folds", &c.name, c.path.clone(), format!("the cage folds or tears the skin near {:?}", p.map(|x| round_dp(x, 3))),
-            &format!("Move the points less, or widen falloff (now {})", round_dp(c.falloff, 4))));
+            &format!("Maximum control-point displacement {}; current falloff {}; displacement at this vertex {}", round_dp(c.moves.iter().map(|m| len(*m)).fold(0.0, f64::max), 4), round_dp(c.falloff, 4), round_dp(len(c.shift(p)), 4))));
     }
     let ground = if n == 0 { old } else { -to.iter().map(|p| p[1]).fold(f64::INFINITY, f64::min) };
     let lift = |p: V3| [p[0], p[1] + ground, p[2]];
@@ -274,7 +274,7 @@ pub(crate) fn apply(mut a: Asset, firm: Option<(Vec<u16>, Vec<f32>)>) -> Result<
     a.report["groundShift"] = json!(ground);
     a.report["cages"] = cages.iter().zip(joints).map(|(c, joints)| {
         let moved: Vec<f64> = (0..n).map(|i| len(c.shift(at(&before, i, old)))).filter(|d| *d > 1e-6).collect();
-        if n > 0 && moved.is_empty() && joints.is_empty() { return Err(err("cage.empty", &c.name, c.path.clone(), "the cage holds no skin and no joints".into(), "Move its box over the creature; box corners are in the cage's frame")); }
+        if n > 0 && moved.is_empty() && joints.is_empty() { return Err(err("cage.empty", &c.name, c.path.clone(), "the cage holds no skin and no joints".into(), "The box corners are in the cage's frame")); }
         Ok(json!({"name": c.name, "vertices": moved.len(), "moves": round_dp(moved.iter().copied().fold(0., f64::max), 5), "falloff": round_dp(c.falloff, 5), "joints": joints}))
     }).collect::<Result<_>>()?;
     a.rests = (0..n).map(|i| at(&before, i, old)).collect();

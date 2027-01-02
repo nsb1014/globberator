@@ -152,17 +152,28 @@ fn a_flank_pad_carries_a_body_lying_on_its_side() {
 
 #[test]
 fn mistakes_are_named() {
-    let fails = |pads: Value, op: Value| { let mut c = json!({"length": 1, "tracks": {}}); if !op.is_null() { c["ops"] = json!([op]); } format!("{:#}", build(recipe(pads, c)).err().expect("it built")) };
-    for (pads, op, says) in [
-        (json!({"belly": {}}), Value::Null, "needs a depth"),
-        (json!({"belly": {"depth": 0.04, "dept": 1}}), Value::Null, "dept"),
-        (json!({"belly": {"depth": 0.04, "mask": {"sphere": [0, 9, 0]}}}), Value::Null, "misses the skin"),
-        (json!({"belly": {"depth": 0.3}}), Value::Null, "Lower depth"),
-        (belly(), json!({"op": "settle", "id": "a", "on": "chin"}), "no pad \"chin\"; pads: belly"),
-        (json!({}), json!({"op": "settle", "id": "a"}), "recipe has none"),
-    ] {
-        let e = fails(pads, op);
-        assert!(e.contains(says), "{e}");
+    let fails=|pads:Value,op:Value|{let mut c=json!({"length":1,"tracks":{}});if !op.is_null(){c["ops"]=json!([op]);}build(recipe(pads,c)).err().expect("it built")};
+    for (pads,op,code,path,id) in [
+        (json!({"belly":{}}),Value::Null,"recipe.invalidField","/pads/belly/depth","seal"),
+        (json!({"belly":{"depth":0.04,"dept":1}}),Value::Null,"recipe.unknownField","/pads/belly/dept","seal"),
+        (json!({"belly":{"depth":0.04,"mask":{"sphere":[0,9,0]}}}),Value::Null,"pads.missesSkin","/pads/belly","belly"),
+        (json!({"belly":{"depth":0.3}}),Value::Null,"pads.tooDeep","/pads/belly/depth","belly"),
+        (belly(),json!({"op":"settle","id":"a","on":"chin"}),"motion.settleUnknownPad","/motion/clips/act/ops/0/on","chin"),
+        (json!({}),json!({"op":"settle","id":"a"}),"motion.settleNoPads","/motion/clips/act/ops/0","act"),
+    ]{
+        let err=fails(pads,op);
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{code}: {err:#}"));
+        assert_eq!((d.code,d.path.as_str(),d.id.as_str()),(code,path,id),"{err:#}");
+        if code=="pads.tooDeep"{
+            let nums=|s:&str|s.split_whitespace().filter_map(|word|word.trim_end_matches(',').parse::<f64>().ok()).collect::<Vec<_>>();
+            assert_eq!(nums(&d.message).first().copied(),Some(0.3));
+            assert!(nums(&d.fix).last().is_some_and(|v|v.is_finite()&&*v>0.&&*v<0.3),"{d:?}");
+        }else if code=="pads.missesSkin"{
+            let nums:Vec<_>=d.fix.split_whitespace().filter_map(|word|word.trim_end_matches(';').parse::<usize>().ok()).collect();
+            assert!(nums.len()==2&&nums[0]<nums[1]&&nums[1]==3,"{d:?}");
+        }else if code=="motion.settleUnknownPad"{
+            assert!(d.message.contains("belly"),"{d:?}");
+        }
     }
 }
 

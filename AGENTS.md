@@ -4,7 +4,8 @@ This page is for changing Globberator itself. To make a creature, run `globberat
 from your project folder instead.
 
 Globberator provides modeling, rigging, animation and visual review tools. Agents
-make the creative choices.
+make the creative choices. Minimize the time from an edit to a picture the agent
+can inspect, so code and actual visual evidence support independent refinement.
 
 ## What we build
 
@@ -40,7 +41,7 @@ Agents should read very little, and only when they need it.
 - **Commands and fields** explain themselves when looked up: what it does, what it takes,
   units, default, limits; report meanings belong in `help COMMAND results`. Keep
   that text beside the code it describes.
-- **Errors** name the recipe path and the fix.
+- **Errors** state the affected path, actual value, allowed syntax or range, and reason for refusal. Technical validity corrections are appropriate; creative prescriptions are not.
 - All agent-facing text (documentation, skills, help, fields, discovery labels,
   errors, warnings and report suggestions/metadata) must be factual and agnostic
   to model, design, anatomy, motion and workflow. Describe capability, types,
@@ -53,18 +54,11 @@ Agents should read very little, and only when they need it.
 
 ## Prove it
 
-- Test the exported file at every detail level and on both sides. Don't trust
-  the report of the code you're testing.
-- Passing tests do not prove visual quality. Review the result in motion and from
-  useful angles against the requested asset. The owner judges looks.
-- Compare creative trials fairly: same task, model/effort, time and comparable references;
-  separate first install, build/review, authoring, and final quality.
-- Never skip or loosen a test to get a pass. Exports and recipes may change before 1.0;
-  put what to rewrite in release notes.
+Before you write or change a test, read [testing](docs/testing.md). Never skip or loosen a test to get a pass.
 
 ## Work together
 
-- Test what changed. Group small fixes, so the full suite runs once per batch.
+- Exports and recipes may change before 1.0; put what to rewrite in release notes.
 - One reviewer checks and merges everything. Ask the owner about direction, looks and
   releases, not routine choices. Log confirmed bugs as you find them.
 - Write for someone with a minute: the result, what you need, then details that matter.

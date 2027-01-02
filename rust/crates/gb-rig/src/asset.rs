@@ -397,7 +397,8 @@ pub(crate) fn fit_contacts(lay: &Layout, bones: &[Bone], bone_index: &HashMap<St
         if pts.len() < 3 {
             fitted_contacts.insert(key.clone(),json!({"state":"unavailable","samples":pts.len(),"source":source}));
             if limb.tip_contacts == TipContacts::TipMesh {
-                anyhow::bail!("limb {key}: tip.contactMode tipMesh needs at least 3 vertices dominated by the tip subtree; check tip exposure or use a finer voxel");
+                return Err(gb_core::diagnostic::Diagnostic::error("rig.insufficientTipMeshContactVertices", key.as_str(), "/limbs",
+                    format!("tip.contactMode tipMesh needs at least 3 vertices dominated by the tip subtree; found {}", pts.len()), "").into());
             }
             continue;
         }
@@ -862,7 +863,7 @@ fn sculpt_bounds(base: gb_clay::Bounds, ops: &[&crate::sculpt::SculptOp], voxel:
 }
 
 /// Primitives whose thickest cross-section spans fewer than ~2.5 voxels come
-/// out stair-stepped or broken. Listed by tag with the voxel that would hold them.
+/// out stair-stepped or broken. The measured thickness and voxel are listed by tag.
 pub fn thin_features<'a>(prims: impl Iterator<Item = (&'a gb_clay::Prim, f64)>) -> Value {
     use gb_clay::Shape;
     let mut worst: std::collections::BTreeMap<String, (f64, f64)> = Default::default();
@@ -879,8 +880,7 @@ pub fn thin_features<'a>(prims: impl Iterator<Item = (&'a gb_clay::Prim, f64)>) 
         if r / voxel < e.0 / e.1 { *e = (r, voxel); }
     }
     Value::Array(worst.into_iter().filter(|(_, (r, voxel))| 2.0 * r < 2.5 * voxel).map(|(tag, (r, voxel))| json!({
-        "tag": tag, "thickness": (2.0 * r * 1e4).round() / 1e4, "voxel": voxel,
-        "fix": format!("if a reference-matched GLB close-up shows it stair-stepped or broken: thicken to >= {:.4} where the reference allows, or give it finer clay with clay.detail (voxel {:.4}); --texture 2048 keeps baked detail", 2.5 * voxel, 0.8 * r)
+        "tag": tag, "thickness": (2.0 * r * 1e4).round() / 1e4, "voxel": voxel
     })).collect())
 }
 

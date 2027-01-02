@@ -220,7 +220,7 @@ pub fn resolve(recipe: &Recipe, meshes: &[DirectMesh], voxel: f64) -> Result<Lay
             (Some("over"), _, Some(r)) => under.extend((0..k).map(|j| gb_core::row::piece(r, j))),
             (Some("under"), _, Some(r)) => under.extend((k + 1..l["_count"].as_u64().unwrap_or(0) as usize).map(|j| gb_core::row::piece(r, j))),
             (_, None, _) => {}
-            (Some("over" | "under"), _, None) => return Err(fail("/next", "next orders the pieces of a row, and this part has none".into(), "Use over to lay it on another part")),
+            (Some("over" | "under"), _, None) => return Err(fail("/next", "next orders the pieces of a row, and this part has none".into(), "next requires a row; over accepts another part or row UID")),
             _ => return Err(fail("/next", "next is \"over\" or \"under\"".into(), "Say how each next piece lies on the one before it")),
         }
         if under.is_empty() && l.get("next").is_none() { return Err(fail("", "nothing to lie over".into(), "Write {\"next\": \"over\"} on a row, or {\"over\": \"UID\"}")); }
@@ -263,7 +263,7 @@ pub fn resolve(recipe: &Recipe, meshes: &[DirectMesh], voxel: f64) -> Result<Lay
         let ready: Vec<usize> = (0..pieces.len()).filter(|i| !order.contains(i) && pieces[*i].over.iter().all(|j| order.contains(j))).collect();
         if ready.is_empty() {
             let left: Vec<&str> = (0..pieces.len()).filter(|i| !order.contains(i)).map(|i| pieces[i].name.as_str()).collect();
-            return Err(Diagnostic::error("layer.cycle", left[0], "/parts", format!("these lie over each other in a circle: {}", left.join(", ")), "Remove one of the layers between them").into());
+            return Err(Diagnostic::error("layer.cycle", left[0], "/parts", format!("these lie over each other in a circle: {}", left.join(", ")), "Layer order must be acyclic").into());
         }
         order.extend(ready);
     }

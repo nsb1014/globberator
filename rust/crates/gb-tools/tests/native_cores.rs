@@ -333,11 +333,16 @@ fn spineless_dynamics_refusal_is_selected_and_precise() {
     let e = err.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed unsupported dynamics");
     assert_eq!(e.code, "motion.unsupportedDynamics");
     assert_eq!(e.path, "/parts/0/params/dynamics");
-    assert!(e.fix.contains("direct motion") && e.message.contains("spineless"));
+    assert_eq!(e.id,radial["parts"][0]["uid"].as_str().unwrap());
+    assert!(radial["parts"][0]["params"]["dynamics"].is_object());
+    let output=tmp.join("bad");
+    assert!(!output.exists() || std::fs::read_dir(&output).unwrap().next().is_none(),"refused build wrote output");
     let plan = cli(&["motion", "plan", rad.to_str().unwrap()]).unwrap_err();
-    assert!(format!("{plan:#}").contains("/parts/0/params/dynamics"));
+    let d=plan.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed planning refusal");
+    assert_eq!((d.code,d.path.as_str(),d.id.as_str()),(e.code,e.path.as_str(),e.id.as_str()));
     let list = cli(&["motion", "list", rad.to_str().unwrap()]).unwrap();
-    assert!(list["blocked"]["c"].as_str().unwrap().contains("/parts/0/params/dynamics"));
+    let blocked=list["blocked"]["c"].as_str().unwrap();
+    assert!(blocked.contains("motion.unsupportedDynamics")&&blocked.contains("/parts/0/params/dynamics"));
 
     let mesh = build(&rad, "geometry", &["--no-anim"]).unwrap();
     let mesh_json = glb_json(std::path::Path::new(mesh["glb"].as_str().unwrap()));

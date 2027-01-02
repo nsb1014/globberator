@@ -527,8 +527,11 @@ fn copying_a_named_scene_object_hold_still_requires_direct_authoring() {
     gb_motion::environment::Environment::all(&Recipe::from_value(r.clone()).unwrap()).unwrap();
     r["motion"]["clips"]["objectCopy"] = json!({"copy":"walk","mirror":true});
     r["motion"]["include"] = json!(["objectCopy"]);
-    let error = format!("{:#}", build(r).err().expect("named object copy was accepted"));
-    assert!(error.contains("motion.clips.objectCopy") && error.contains("author the scene and holds directly"), "{error}");
+    let error = build(r).err().expect("named object copy was accepted");
+    let diagnostic = error.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed scene-source refusal");
+    assert_eq!(diagnostic.code, "motion.sceneSourceReuse");
+    assert_eq!(diagnostic.path, "/motion/clips/objectCopy/copy");
+    assert_eq!(diagnostic.id, "objectCopy");
 }
 
 #[test]
@@ -764,9 +767,9 @@ fn mistakes_are_named() {
         (json!({"copy": "strike", "speed": 2, "length": 1}), "one of speed, length and timing"),
         (json!({"copy": "strike", "timing": [[0, 0], [0, 1]]}), "must go up"),
         (json!({"copy": "strike", "timing": [[0, 0], [1, 3]]}), "does not loop"),
-        (json!({"copy": "strike", "loop": true}), "another pose"),
+        (json!({"copy": "strike", "loop": true}), "source timing endpoints do not close"),
         // Each of these is refused at once, before any work in proportion to it.
-        (json!({"copy": "idle", "timing": [[0, 0], [1, 1e9]]}), "Play less of it"),
+        (json!({"copy": "idle", "timing": [[0, 0], [1, 1e9]]}), "more than 8 million bone samples: estimated"),
         (json!({"copy": "strike", "length": 1e-7}), "too short"),
         (json!({"copy": "strike", "length": 1e8}), "8 million"),
         (json!({"copy": "strike", "timing": [[0, 0], [1e-6, 1]]}), "too close"),

@@ -81,8 +81,10 @@ fn scene_invalid_refuses_copy_and_outside(){
     assert!(gb_tools::environment::query(&parsed,"move","ramp","+y",[99.,0.],0.).is_err());
     r["motion"]["clips"]["copy"]=json!({"copy":"move"});
     let parsed=Recipe::from_value(r).unwrap();
-    let err=gb_motion::environment::Environment::all(&parsed).unwrap_err().to_string();
-    assert!(err.contains("motion.clips.copy")&&err.contains("directly"));
+    let err=gb_motion::environment::Environment::all(&parsed).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed scene source reuse refusal");
+    assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("motion.sceneSourceReuse","/motion/clips/copy/copy","copy"));
+    assert!(d.message.contains("move"),"{d}");
 }
 
 #[test]

@@ -114,9 +114,13 @@ fn compatible_support_landmarks_preserve_world_contact() {
     let invalid=|mut value:Value| {
         value["motion"]["clips"]["b"]["ops"]=json!([]);
         let recipe=Recipe::from_value(value).unwrap();
-        gb_motion::build_clips(&asset,&recipe,Some(&["middle".into()])).unwrap_err().to_string()
+        gb_motion::build_clips(&asset,&recipe,Some(&["middle".into()])).unwrap_err()
     };
-    assert!(invalid(v).contains("incompatible support event order"));
+    let e=invalid(v);
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed support event refusal");
+    assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("motion.blendSupportEvents","/motion/clips/middle/blend","middle"));
+    let counts:Vec<usize>=d.message.split_whitespace().filter_map(|x|x.trim_end_matches([';',',']).parse().ok()).collect();
+    assert_eq!(counts,[2,0],"{d}");
 }
 
 #[test]
@@ -165,5 +169,9 @@ fn rejects_same_support_events_in_different_order() {
     let clips=gb_motion::build_clips(&asset,&r,Some(&["a".into(),"b".into()])).unwrap();
     for c in &clips {assert_eq!(c.report["events"].as_array().unwrap().len(),4);}
     let e=gb_motion::build_clips(&asset,&r,Some(&["mixed".into()])).unwrap_err();
-    assert!(format!("{e:#}").contains("incompatible support event order"),"{e:#}");
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed support event refusal");
+    assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("motion.blendSupportEvents","/motion/clips/mixed/blend","mixed"));
+    let counts:Vec<usize>=d.message.split_whitespace().filter_map(|x|x.trim_end_matches([';',',',':']).parse().ok()).collect();
+    assert_eq!(&counts[..2],&[4,4],"{d}");
+    assert!(d.message.contains("fore_L")&&d.message.contains("fore_R"),"{d}");
 }

@@ -467,7 +467,7 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
         gb_motion::dynamic_chains(asset,&expanded,&Poser::new(asset))?.into_iter()
             .filter(|c|!c.contacts.is_empty()).map(|c|c.name).collect()
     } else { vec![] };
-    ensure!(active.is_empty(),"motion fit: secondary dynamics run in this {} for {}; set that limb's dynamics:false or that part's params.dynamics:false (or remove its dynamics) before fitting",if periodic {"loop"}else{"one-shot"},active.join(", "));
+    ensure!(active.is_empty(),"motion fit: secondary dynamics run in this {} for {}; fitting these active chains is unsupported (limb dynamics or part params.dynamics; supported disabled form dynamics:false)",if periodic {"loop"}else{"one-shot"},active.join(", "));
     ensure!(spec.iterations>0 && spec.iterations<=40,"motion fit: iterations 1..40");
     ensure!((grounded||!spec.samples.is_empty()) && spec.samples.len()<=128 && spec.samples.windows(2).all(|w|w[0].time<w[1].time)
         && spec.samples.iter().all(|s|s.time.is_finite() && (0.0..=length).contains(&s.time)),
@@ -504,7 +504,7 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
         }else{true};
         if let Some(r) = clip.get("rootMotion").filter(|_|could_move_root) {
             let rows: Vec<[f64;5]> = serde_json::from_value(r.clone()).context("motion fit: invalid rootMotion")?;
-            ensure!(rows.iter().all(|r|r[4]==0.),"motion fit: rootTranslation selection cannot preserve an existing yaw path; omit it or use an independent clip");
+            ensure!(rows.iter().all(|r|r[4]==0.),"motion fit: rootTranslation selection cannot preserve an existing yaw path");
         }
         controls.push(Control::Root);
     }
@@ -523,7 +523,7 @@ fn validate(recipe: &Recipe, spec: &Spec, asset: &Asset, body: &Body) -> Result<
     let marks: Vec<_> = spec.landmarks.iter().map(|(name,m)| {
         ensure!(!name.is_empty() && finite(m.offset_m),"motion fit: invalid mapping for {name}");
         let &bone = asset.bone_index.get(&m.bone).with_context(||format!("motion fit: {name} maps to unknown bone {}",m.bone))?;
-        ensure!(bone!=0,"motion fit: {name} maps to the scene root, not a recipe-space joint; map an anatomical bone instead");
+        ensure!(bone!=0,"motion fit: {name} maps to the scene root, not a recipe-space joint; only non-root joints are accepted");
         Ok(Landmark { name:name.clone(),bone,local:scale(m.offset_m,1./meters),fit_position:m.fit_position })
     }).collect::<Result<_>>()?;
     let directions=direction::prepare(spec,asset,meters,&marks)?;
@@ -1236,7 +1236,7 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
                 "maxChangeFromPriorDeg":d,"maxChangeTime":at})).collect::<Vec<_>>()},
         "candidateSafeForSelectedLimits":safe,"uncertainty":"local Jacobian rank is approximate; missing or ambiguous motion is not recovered. Pose prior and temporal warm start only, no collision/contact or global temporal solve.",
         "timingMs":{"draftAndRead":setup_ms,"solve":solve_ms,"serializedCandidateEvaluation":started.elapsed().as_secs_f64()*1000.-setup_ms-solve_ms},
-        "next":"Review actual fitted export using try/build, motion audit and normal-speed playback; residuals compare an assembled skeleton, not skin. If a selected limit is escaped between keys, inspect byBone time, revise nearby targets/keys or fit a separate shorter direct clip. Do not change anatomy to reduce a residual."});
+        "measurementScope":"Residuals compare an assembled skeleton, not skin or rendered playback."});
     report["rigEvaluation"]=json!("assembled");
     if !fit.cameras.is_empty() {
         report.as_object_mut().unwrap().shift_remove("robustHuberM");
@@ -1292,7 +1292,6 @@ fn run(recipe: &Recipe, spec: &Spec) -> Result<(Value, Value)> {
             json!("Interior keys are emitted only with affected positive-confidence landmarks or explicit contact targets; interpolate other gaps. Missing endpoints retain authored pose; root at zero stays locked.")
         };
         report["unobservedControlAdvisory"]["strategy"]=gap_strategy;
-        report["next"]=json!("Review the actual kept export with motion audit, normal-speed playback and full checks. If the explicit contact intent cannot be met, inspect marker/time residuals and the original typed-contact error; choose feasible anchors/DOFs or edit the direct pose. Do not change the rig to hide residuals.");
     }
     if !fit.directions.is_empty() {
         report["directionConstraints"]=direction::report(&fit,spec,&before,&after)?;
@@ -1327,12 +1326,12 @@ pub fn command(recipe: &Recipe, file: &Path, out: &Path) -> Result<Value> {
     report["candidateWritten"]=json!(safe);
     if !safe {
         if report["contactConstraints"]["candidateTypedContactError"].is_string() {
-            report["next"]=json!("No candidate written: review contactConstraints.candidateTypedContactError and measured marker/time residuals. Revise feasible anchors or authored controls without relaxing existing typed contacts.");
+            report["candidateWriteReason"]=json!("No candidate written: contactConstraints.candidateTypedContactError records failure of the existing typed contact constraints.");
         } else {
-            report["next"]=json!("No candidate written: inspect selectedLimitCheck.byBone and contactConstraints (if present). Revise the affected authored pose or feasible targets. No delivery is available to review.");
+            report["candidateWriteReason"]=json!("No candidate written: selected joint limits or existing typed contact constraints were not verified. Measurements are in selectedLimitCheck.byBone and contactConstraints, when present.");
         }
     } else if report["contactConstraints"]["anchorsMet"]==false {
-        report["next"]=json!("Best-effort editable draft: original typed plant checks and selected limits hold, but requested world anchor tolerances were not met. Preview the draft and inspect the unmet marker/time residuals; adjust feasible targets/DOFs or edit the pose. This is not an accepted or checked delivery.");
+        report["candidateWriteReason"]=json!("Editable draft written: existing typed contact constraints and selected limits hold, but requested world anchor tolerances were not met. The residuals are in contactConstraints.after.");
     }
     if safe {
         gb_core::file_access::write_new(&recipe_out, serde_json::to_string_pretty(&candidate)?+"\n")?;

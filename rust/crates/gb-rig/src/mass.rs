@@ -480,12 +480,12 @@ pub fn report(a: &Asset, recipe: &Recipe, s: f64, across: usize) -> Result<Value
     }).collect();
     let none: Vec<&str> = a.bones.iter().zip(&m.bones).filter(|x| x.1.mass <= 0.0).map(|x| x.0.name.as_str()).collect();
     let mut out = json!({"kg": r(all.mass), "centre": units(all.at), "inertia": all.turn.map(r), "metersPerUnit": s, "columns": across, "columnM": r(m.cell), "bones": rows, "weighNothing": none,
-        "note": "An estimate for the rest pose. The volume is measured, the density is what physics says or water's, and flesh is shared out by the nearest skin. centre is in recipe units with the feet on the ground. inertia is about the centre: xx, yy, zz, xy, yz, zx. spread is how far two halves of the columns differ on a part: if it is above about 0.05, use more --columns."});
+        "note": "An estimate for the rest pose. The volume is measured, the density is what physics says or water's, and flesh is shared out by the nearest skin. centre is in recipe units with the feet on the ground. inertia is about the centre: xx, yy, zz, xy, yz, zx. spread is how far two halves of the columns differ on a part."});
     if !m.open.is_empty() { out["notCounted"] = json!(m.open.iter().map(|(n, x)| json!({"region": n, "areaM2": r(*x), "why": "its skin is not closed, so what is inside it isn't known"})).collect::<Vec<_>>()); }
     if !m.doubts.is_empty() { out["unreliable"] = json!(m.doubts.iter().map(|d| {
         let why: Vec<String> = [(d.edges, "edges where several skins meet and nothing says which belong together"), (d.columns, "columns that go into the skin and never come out")]
             .iter().filter(|x| x.0 > 0).map(|(n, w)| format!("{n} {w}")).collect();
-        json!({"bones": d.bones.iter().map(|b| a.bones[*b].name.as_str()).collect::<Vec<_>>(), "at": d.at.map(|x| round_dp(x, 4)), "why": why.join(", and "), "fix": "Move these skins apart, or let one sink into the other"})
+        json!({"bones": d.bones.iter().map(|b| a.bones[*b].name.as_str()).collect::<Vec<_>>(), "at": d.at.map(|x| round_dp(x, 4)), "why": why.join(", and ")})
     }).collect::<Vec<_>>()); }
     Ok(out)
 }
@@ -625,6 +625,7 @@ mod tests {
         assert!(m.body(&a, 2, 1.0).unwrap_err().contains("guess") && m.body(&a, 3, 1.0).is_ok());
         let said = report(&a, &r, 1.0, 60).unwrap();
         assert!(said["unreliable"][0]["bones"][0] == a.bones[2].name.as_str() && said["unreliable"][0]["why"].as_str().unwrap().starts_with("4 edges"), "{said}");
+        assert!(said["unreliable"][0].get("at").is_some() && said["unreliable"][0].get("fix").is_none());
         // Two of them alone make one shell, with nothing to guess.
         a.indices.truncate(36 + 24);
         assert!(masses(&a, &r, 1.0, 60).unwrap().doubts.is_empty());

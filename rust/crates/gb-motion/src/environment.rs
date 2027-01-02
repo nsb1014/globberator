@@ -114,7 +114,7 @@ impl Environment {
     pub fn new(name:&str,raw:&Value)->Result<Option<Self>> {
         let Some(v)=raw.get("scene") else {return Ok(None)};
         let at=format!("motion.clips.{name}.scene");
-        ensure!(raw.get("copy").is_none() && raw.get("blend").is_none(), "{at}: author the scene and holds directly in a timed clip, not a copy or blend");
+        ensure!(raw.get("copy").is_none() && raw.get("blend").is_none(), "{at}: scene declarations are unsupported on copies or blends");
         let length=raw["length"].as_f64().filter(|x|x.is_finite()&&*x>0.).with_context(||format!("{at}: declare positive clip length in seconds"))?;
         let s:Self=serde_json::from_value(v.clone()).with_context(||format!("{at}: invalid scene declaration"))?;
         ensure!(!s.objects.is_empty()&&s.objects.len()<=32&&s.probes.len()<=32,"{at}: use 1–32 objects and at most 32 probes");
@@ -149,8 +149,15 @@ impl Environment {
             }
         }
         for (name,raw) in clips.as_object().into_iter().flatten() {
-            let uses=raw["copy"].as_str().is_some_and(|s|out.contains_key(s))||raw["blend"].as_array().is_some_and(|a|a.iter().any(|s|s.as_str().is_some_and(|s|out.contains_key(s))));
-            ensure!(!uses,"motion.clips.{name}: cannot copy, mirror, blend or retime a scene clip; author the scene and holds directly");
+            let source=raw["copy"].as_str().filter(|s|out.contains_key(*s)).map(|s|(String::from("copy"),s))
+                .or_else(||raw["blend"].as_array().into_iter().flatten().enumerate()
+                    .find_map(|(i,v)|v.as_str().filter(|s|out.contains_key(*s)).map(|s|(format!("blend/{i}"),s))));
+            if let Some((field,source))=source {
+                return Err(gb_core::diagnostic::Diagnostic::error(
+                    "motion.sceneSourceReuse",name,format!("/motion/clips/{}/{field}",gb_core::diagnostic::pointer(name)),
+                    format!("source clip {source:?} declares a scene; cannot copy, mirror, blend or retime a scene clip"),
+                    "Scene clips do not support source reuse").into());
+            }
         }
         Ok(out)
     }

@@ -242,7 +242,7 @@ fn order(rig: &AnimRig, ops: &Compiled, parents: &[Option<usize>], rides: &[Vec<
     let mut out = vec![];
     while !left.is_empty() {
         let next = left.iter().position(|&a| !left.iter().any(|&b| needs(a, b)));
-        ensure!(next.is_some(), "motion.holdCycle: {} hold onto each other; let one of them move freely", left.iter().map(|&i| format!("{:?}", ops.ops[i].id)).collect::<Vec<_>>().join(" and "));
+        ensure!(next.is_some(), "motion.holdCycle: {} hold onto each other, creating a cyclic hold dependency", left.iter().map(|&i| format!("{:?}", ops.ops[i].id)).collect::<Vec<_>>().join(" and "));
         out.push(left.remove(next.unwrap()));
     }
     Ok(out)
@@ -882,8 +882,8 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
                 let coordinates = row.intent.translation.frame_rest_world.map(|a| dot(a,delta));
                 let range = row.intent.translation.range;
                 ensure!(limit.past(pose.q[end]) <= 1e-5 && (0..3).all(|k| coordinates[k] >= range[k][0]-1e-6 && coordinates[k] <= range[k][1]+1e-6),
-                    "motion.jointIntent hold {:?}: carried joint {} at {:.6}s needs rotation and translation in its declared local ranges ({}); declare the required authority or use its native mechanism",
-                    op.id,row.name,duration*f as f64/frames as f64,crate::intent::rotation_path(row));
+                    "motion.jointIntent hold {:?}: carried joint {} at {:.6}s exceeds declared local ranges ({}): signed rotation excess {:.6} degrees (allowed <= 0.00001), translation {:?} (range {:?}, tolerance 0.000001)",
+                    op.id,row.name,duration*f as f64/frames as f64,crate::intent::rotation_path(row),limit.past(pose.q[end]),coordinates,range);
             } else {
                 let aim = lerp3(point(&hand, grip), goal, w);
                 let wrist = h.turn.then(|| quat_slerp(hand.1, turned, w));
@@ -964,17 +964,17 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
         if h.patch.is_some() { row["rides"] = json!(s.rides.iter().map(|&b| &rig.names[b]).collect::<Vec<_>>()); }
         if let Some((far, t)) = s.jump {
             row["jumps"] = json!({"by": round_dp(far, 5), "at": round_dp(t / period * duration, 4),
-                "reason": "the nearest skin moved far more than the path did, as across a hollow or round an edge; add rows closer to the skin there"});
+                "reason": "the nearest skin moved farther than the path"});
         }
         if let Some(t) = unsure.filter(|_| h.turn || h.limb.is_none() || h.patch.as_ref().is_some_and(|p| p.gap != 0.)) {
-            row["noClearSide"] = json!({"at": round_dp(t, 4), "reason": "the skin there is squeezed flat or turned inside out, so the bones say which way it faces; look at the grip"});
+            row["noClearSide"] = json!({"at": round_dp(t, 4), "reason": "skin orientation is indeterminate at this sample; bone orientation was used"});
         }
         let Some(&(firm, _)) = s.spans.first() else {
             row["partial"] = json!(true);
             if h.turn || h.limb.is_none() { row["facingReached"] = Value::Null; row["facingUnmeasured"] = json!("the hold is never at full strength"); }
             row["reached"] = Value::Null;
             row["code"] = json!("motion.holdPartial");
-            row["reason"] = json!("the hold is never at full strength, so its grip was not measured; use weight 1 and a ramp under half its length for a firm grip");
+            row["reason"] = json!("the hold is never at full strength, so its grip was not measured");
             return row;
         };
         // For `grip`, which measures the finished clip and takes it out again, and for `follow::grips`.
@@ -1002,15 +1002,17 @@ pub fn report(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, solved: 
         row["reached"] = json!(off <= OFF * s.length);
         if off > OFF * s.length {
             row["code"] = json!("motion.holdOutOfReach");
+            row["allowedError"] = json!(round_dp(OFF * s.length, 6));
+            if keys > 0 { row["maxSavedFrameError"] = json!(round_dp(key_off, 6)); }
             let last = looped && when > duration * (1. - 1.01 / (quats.len() - 1) as f64);
             let seam = last && !s.spans.iter().any(|s| s.0 < 1e-9);
             let lap = sub(trans[trans.len()-1][0], trans[0][0]);
             let open = last && h.at.as_ref().is_some_and(|w| w.slides() && w.seam_gap(period, h.loop_delta(lap)) > OFF * s.length);
-            row["reason"] = json!(if h.bones.iter().any(|b| rig.links.moves(*b)) { "it moves a bar that a link places, and the link has the last word; hold or key the bar that drives it" }
-                else if open { "the clip loops, and the slide does not end where it began; bring it back, or set \"loop\": false" }
-                else if seam { "the clip loops, and its first pose does not have this grip; hold it at the start as well, or let go before the end" }
-                else if keys > 0 && key_off <= OFF * s.length { "the grip reaches within the limit at the saved frames, but misses between them; increase motion.fps to sample the motion more closely" }
-                else { "the grip is beyond the limb's reach or joint limits there; move the body or the thing held closer, or end the hold sooner" });
+            row["reason"] = json!(if h.bones.iter().any(|b| rig.links.moves(*b)) { "a native link places a held bar after the hold" }
+                else if open { "the clip loops, and the slide does not end where it began" }
+                else if seam { "the clip loops, and its first pose does not have this grip" }
+                else if keys > 0 && key_off <= OFF * s.length { "the grip reaches within the limit at the saved frames, but misses between them" }
+                else { "the measured grip error exceeds the allowance" });
         }
         row
     }).collect()

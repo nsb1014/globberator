@@ -61,7 +61,7 @@ pub fn validate(recipe: &Recipe) -> Result<()> {
         if !matches!(t.as_str(), Some("proximity" | "connected")) {
             return Err(Diagnostic::error("recipe.invalidField", "", "/skin/transfer".to_string(),
                 format!("skin.transfer must be \"proximity\" or \"connected\", not {t}"),
-                "Use \"connected\" to keep weights within connected regions").into());
+                "connected constrains weights to connected regions").into());
         }
     }
     let groups: [(&str, &[Value]); 2] = [("limbs", limbs), ("parts", parts)];
@@ -91,7 +91,7 @@ pub fn validate(recipe: &Recipe) -> Result<()> {
                     if !g.as_f64().is_some_and(|g| g.is_finite() && g >= 0.0) {
                         return Err(fail("recipe.invalidField", format!("{at}/gap"), "gap must be a distance of zero or more".into(), "Give the clearance in recipe units"));
                     }
-                    if c["mode"] != "clear" { return Err(fail("recipe.invalidField", format!("{at}/gap"), "gap applies to a clear connection".into(), "Remove gap, or use mode clear")); }
+                    if c["mode"] != "clear" { return Err(fail("recipe.invalidField", format!("{at}/gap"), "gap applies to a clear connection".into(), "gap is supported only for mode clear")); }
                 }
                 for key in c.as_object().unwrap().keys() {
                     if !KEYS.contains(&key.as_str()) {

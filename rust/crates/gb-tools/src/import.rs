@@ -321,12 +321,11 @@ pub fn import(file: &Path, o: &Options) -> Result<(Value, Value)> {
     let dims: Vec<f64> = (0..3).map(|c| ((hi[c] - lo[c]) * k * 1e4).round() / 1e4).collect();
     // The default voxel is 0.008; clay cannot hold anything thinner than about two.
     let thin = if keep { f64::INFINITY } else { m.thinnest() };
-    let warnings = if thin < 0.016 { vec![format!("the thinnest piece averages {thin:.4} thick. Clay loses anything thinner than about two voxels (clay.voxel, 0.008 by default); pass --keep if it disappears")] } else { vec![] };
+    let warnings = if thin < 0.016 { vec![format!("the thinnest piece averages {thin:.4} thick; the default clay.voxel is 0.008 and features below about two voxels may not be resolved")] } else { vec![] };
     Ok((json!({"uid": o.uid, "part": "prims", "params": {"shapes": [shape]}}), json!({
         "meshes": soup.names, "excluded": soup.excluded, "vertices": m.verts.len(), "triangles": m.tris.len(), "size": dims, "openEdges": open,
         "mode": if keep { "keep" } else { "fuse" },
-        "why": if open > 0 { "the mesh is not closed, so its surface is kept as it is" } else if keep { "asked to keep its surface" } else { "a closed mesh blends into the clay; pass --keep to leave its surface as it is" },
+        "why": if open > 0 { "the mesh is not closed, so its surface is kept as it is" } else if keep { "asked to keep its surface" } else { "closed mesh is fused into clay; --keep preserves the source surface" },
         "leftBehind": soup.left, "warnings": warnings,
-        "next": "globberator attach RECIPE SHAPE --u U --theta THETA --out NEXT",
     })))
 }

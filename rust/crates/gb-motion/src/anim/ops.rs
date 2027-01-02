@@ -947,7 +947,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                     _ => None,
                 };
                 let target=j::s(r,"to").and_then(|s|s.strip_prefix("scene:")).map(|id| {
-                    ensure!(!phase,"{path}: author a direct timed scene hold");
+                    ensure!(!phase,"{path}: a scene hold accepts direct timed syntax, not phase syntax");
                     crate::environment::Target::new(scene.as_ref(),id,&r["at"],&path,rig.meters_per_unit)
                 }).transpose()?;
                 let periodic = looped && start == 0. && end >= full && weight == 1.
@@ -976,9 +976,10 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 hold = Some(super::hold::Hold { limb: li, bones, to, target, skin: skin.map(str::to_owned), patch, at, point: place("point")?.map(|p| rig.reshape.as_ref().map_or(p, |r| r.carry(p))), turn: r["turn"] == true || align_sole, align_sole });
             }
             "settle" => {
-                ensure!(!rig.pads.is_empty(), "{path}: a body settles onto its pads, and the recipe has none; add pads: {{\"belly\": {{\"depth\": 0.04}}}}");
+                let source=format!("/motion/clips/{}/ops/{i}",gb_core::diagnostic::pointer(clip));
+                if rig.pads.is_empty(){return Err(gb_core::diagnostic::Diagnostic::error("motion.settleNoPads",clip,&source,"settle requires at least one pad; recipe has none","").into());}
                 let on: Vec<String> = match r.get("on") { None => rig.pads.clone(), Some(Value::String(s)) => vec![s.clone()], Some(v) => serde_json::from_value(v.clone()).with_context(|| format!("{path}.on: expected pad names"))? };
-                for n in &on { ensure!(rig.pads.contains(n), "{path}.on: no pad {n:?}; pads: {}", rig.pads.join(", ")); }
+                for n in &on { if !rig.pads.contains(n){return Err(gb_core::diagnostic::Diagnostic::error("motion.settleUnknownPad",n.as_str(),format!("{source}/on"),format!("no pad {n:?}; pads: {}",rig.pads.join(", ")),"").into());} }
                 let press = match r.get("press") { None => 0.5, Some(v) => v.as_f64().filter(|p| (0. ..=1.).contains(p)).with_context(|| format!("{path}.press: expected 0..1, the share of the pad's depth to press in"))? };
                 ensure!(r.get("tilt").is_none_or(Value::is_boolean), "{path}.tilt: expected true or false");
                 ensure!(blend == Blend::Exclusive, "{path}.blend: a settle moves the whole body, so it takes no blend");

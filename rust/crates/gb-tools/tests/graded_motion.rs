@@ -119,8 +119,8 @@ fn compatible_support_landmarks_preserve_world_contact() {
     let e=invalid(v);
     let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed support event refusal");
     assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("motion.blendSupportEvents","/motion/clips/middle/blend","middle"));
-    let counts:Vec<usize>=d.message.split_whitespace().filter_map(|x|x.trim_end_matches([';',',']).parse().ok()).collect();
-    assert_eq!(counts,[2,0],"{d}");
+    let received=d.received.as_ref().unwrap();
+    assert_eq!(received["counts"],json!([2,0]));assert_eq!(received["sources"],json!(["a","b"]));
 }
 
 #[test]
@@ -128,13 +128,17 @@ fn malformed_blend_fields_name_exact_path_and_discovery_points_to_fields() {
     let tmp=scratch("graded-errors");
     let path=tmp.join("r.json");
     for (field,bad) in [("blend",json!(true)),("weight",json!(-1)),("speed",json!(0)),("phasePairs",json!("bad"))] {
-        let mut v=controls();v["motion"]["clips"]["middle"][field]=bad;
+        let mut v=controls();v["motion"]["clips"]["middle"][field]=bad.clone();
         write_json(&path,&v);
         let e=cli(&["motion","plan",path.to_str().unwrap()]).unwrap_err();
-        if field == "phasePairs" {
-            let d = e.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("authored numeric type diagnostic");
-            assert_eq!(d.path, "/motion/clips/middle/phasePairs");
-        } else { assert!(format!("{e:#}").contains(&format!("motion.clips.middle.{field}")),"{e:#}"); }
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.path,format!("/motion/clips/middle/{field}"));assert_eq!(d.received,Some(bad));
+        match field {
+            "blend"=>{assert_eq!(d.code,"motion.blendSources");assert_eq!(d.allowed["minItems"],2);},
+            "weight"=>{assert_eq!(d.code,"motion.blendWeight");assert_eq!(d.allowed["minimum"],0);},
+            "speed"=>{assert_eq!(d.code,"motion.blendSpeed");assert_eq!(d.allowed["minimum"],0.01);},
+            "phasePairs"=>{assert_eq!(d.code,"recipe.invalidField");assert_eq!(d.allowed["type"],"array");},
+            _=>unreachable!(),
+        }
     }
     let found=cli(&["find","blend mix two clips animations in between slow and fast walk speeds halfway variant interpolate weight"]).unwrap();
     assert!(found.to_string().contains("motion.clips.blend"),"{found}");
@@ -171,7 +175,8 @@ fn rejects_same_support_events_in_different_order() {
     let e=gb_motion::build_clips(&asset,&r,Some(&["mixed".into()])).unwrap_err();
     let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed support event refusal");
     assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("motion.blendSupportEvents","/motion/clips/mixed/blend","mixed"));
-    let counts:Vec<usize>=d.message.split_whitespace().filter_map(|x|x.trim_end_matches([';',',',':']).parse().ok()).collect();
-    assert_eq!(&counts[..2],&[4,4],"{d}");
-    assert!(d.message.contains("fore_L")&&d.message.contains("fore_R"),"{d}");
+    let received=d.received.as_ref().unwrap();
+    assert_eq!(received["counts"],json!([4,4]));assert_eq!(received["firstMismatch"]["index"],0);assert_eq!(received["firstMismatch"]["first"][1],"fore_L");assert_eq!(received["firstMismatch"]["second"][1],"fore_R");
+    // Independent source reports show different support identities at this index.
+    assert_eq!(clips[0].report["events"][0]["foot"],"fore_L");assert_eq!(clips[1].report["events"][0]["foot"],"fore_R");
 }

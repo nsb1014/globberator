@@ -237,8 +237,7 @@ fn a_body_settles_only_in_its_times_on_the_ground() {
         let ends = build(make(clip(json!([[0, 0.5], [1.5, 2]]), settle(0.25), looped))).unwrap();
         assert!(ends.lowest(0, 0.0).abs() < 0.003 && ends.lowest(0, 2.0).abs() < 0.003 && ends.lowest(0, 1.0) > 0.05);
     }
-    let e = format!("{:#}", build(make(clip(json!(false), settle(0.25), false))).err().expect("it built"));
-    assert!(e.contains("never on the ground") && e.contains("down"), "{e}");
+    let e=build(make(clip(json!(false),settle(0.25),false))).err().expect("it built");let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.settleGroundConflict");assert!(d.path.ends_with("/ground"));assert_eq!(d.received.as_ref(),Some(&json!(false)));assert_eq!(d.allowed["not"]["const"],false);
 }
 
 /// Skin that two pads share is lifted once, and the weight can pass between them.
@@ -279,8 +278,7 @@ fn settle_requires_ground_and_never_infers_it_from_the_clip_name() {
         common::intent(&mut r,"chest",json!({"type":"hinge","axis":[1,0,0],"min":-50,"max":50}));
         build(r)
     };
-    let e = format!("{:#}", swim(json!(false), settle.clone()).err().expect("it built"));
-    assert!(e.contains("ground") && e.contains("rest"), "{e}");
+    let e=swim(json!(false),settle.clone()).err().expect("it built");let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.settleGroundConflict");assert!(d.path.ends_with("/ground"));assert_eq!(d.received.as_ref(),Some(&json!(false)));assert_eq!(d.allowed["not"]["const"],false);
     assert_eq!(swim(json!(false), json!([])).unwrap().report["grounded"], false);
     // Said to be on the ground, it rests there and the pad goes flat.
     let b = swim(json!(true), settle.clone()).unwrap();

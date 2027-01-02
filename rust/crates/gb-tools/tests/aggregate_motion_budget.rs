@@ -25,7 +25,6 @@ fn aggregate_budget_counts_selected_clips_before_recording_on_both_rigs(){
             }else{Ok(gb_motion::core_body::plan(&asset,&recipe,only,false)?.len())}
         };
         assert_eq!(plan(Some(&selected)).unwrap(),200,"{kind}");
-        let error=plan(None).unwrap_err().to_string();
-        assert!(error.contains("motion.clips.clip_")&&error.contains("aggregate selected motion")&&error.contains("--clips"),"{kind}: {error}");
+        let error=plan(None).unwrap_err();let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.aggregateBudget");assert!(d.path.starts_with("/motion/clips/clip_"));let r=d.received.as_ref().unwrap();assert!(r["keys"].as_u64().unwrap()>4_000_000||r["bytes"].as_u64().unwrap()>768*1024*1024);assert_eq!(d.allowed["properties"]["keys"]["maximum"],4_000_000);assert_eq!(d.allowed["properties"]["bytes"]["maximum"],768*1024*1024);
     }
 }

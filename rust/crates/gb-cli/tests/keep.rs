@@ -88,9 +88,9 @@ fn selected_clip_validation_and_removed_quality_options_do_not_approve_a_version
     assert_eq!(std::fs::read(&glb).unwrap(),before);
     for flag in ["--check","--wait"] {
         let args=if flag=="--check" {vec!["keep",r,flag,"pieces"]}else{vec!["keep",r,flag]};
-        assert!(run(&args).unwrap_err().contains(flag));
+        let d=diagnostic(run(&args).unwrap_err());assert_eq!(d["code"],"argument.retired");assert_eq!(d["path"],flag);assert!(d.get("received").is_some());
     }
-    assert!(run(&["kept",r,"--id","0001","--override","--note","ignore"]).unwrap_err().contains("--override"));
+    let d=diagnostic(run(&["kept",r,"--id","0001","--override","--note","ignore"]).unwrap_err());assert_eq!(d["code"],"argument.retired");assert_eq!(d["path"],"--override");assert_eq!(d["received"],true);
     let delivered=ok(&["kept",r,"--deliver",d.join("delivery").to_str().unwrap(),"--no-video"]);
     assert_eq!(delivered["artifactReady"],true);assert!(delivered.get("check").is_none());
     let copy=d.join("kept/r/0001/recipe.json");
@@ -267,7 +267,7 @@ fn what_is_delivered_is_what_was_kept_and_can_become_a_standard() {
     ok(&["kept", r, "--deliver", &to("lost"), "--id", lost["id"].as_str().unwrap(), "--no-video"]);
     let sent: Value = serde_json::from_slice(&std::fs::read(d.join("lost/delivery.json")).unwrap()).unwrap();
     assert_eq!(sent["standard"], lost["standard"]);
-    assert!(run(&["keep", r, "--project", &home, "--standard", "v1"]).unwrap_err().contains("v1"), "one that is asked for by name must be there");
+    let d=diagnostic(run(&["keep",r,"--project",&home,"--standard","v1"]).unwrap_err());assert_eq!(d["code"],"project.unknownReference");assert_eq!(d["received"],"v1");assert_eq!(d["allowed"]["required"],json!(["standard.json","asset.glb"]));
     std::fs::write(standard.join("asset.glb"), model).unwrap();
     std::fs::copy(d.join("out/delivery.json"), standard.join("standard.json")).unwrap();
     let plain = keep(&path, &["--project", &home, "--standard", "none"]);

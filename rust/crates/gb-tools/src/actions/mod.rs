@@ -79,8 +79,8 @@ impl Arg {
         Diagnostic::error("argument.invalidValue",id,path,message,received,self.allowed()).into()
     }
     /// The value of an MCP argument as words of a command line. One of another type, or one that would be read as an option, is refused.
-    fn take(&self, v: &Value) -> Result<Vec<String>> {
-        let wrong = |what: &str| self.refusal("MCP",format!("/{}",gb_core::diagnostic::pointer(&under(self.name))),format!("{} must be {what}, got {v}", under(self.name).replace('|', " or ")),Some(v.clone()));
+    fn take(&self, v: &Value, key:&str) -> Result<Vec<String>> {
+        let wrong = |what: &str| self.refusal("MCP",format!("/{}",gb_core::diagnostic::pointer(key)),format!("{} must be {what}, got {v}", under(self.name).replace('|', " or ")),Some(v.clone()));
         let one = |v: &Value| -> Result<String> {
             let s = match v {
                 Value::String(s) => s.clone(),
@@ -260,7 +260,7 @@ pub fn help(words: &[&str]) -> Result<String> {
         return help_action(a, &words[n..], sections);
     }
     let all = of(words[0]);
-    if all.is_empty() || words.len() > 1 { bail!("{}", unknown(words)); }
+    if all.is_empty() || words.len() > 1 { return Err(unknown_error(words)); }
     let mut out = format!("globberator {} ACTION\n\n", words[0]);
     for a in &all { out += &format!("  {:<20} {}\n", a.name, a.does); }
     Ok(out + &format!("\nglobberator help {} says what one takes\n", all[0].name))
@@ -363,8 +363,8 @@ fn help_action(a: &Action, tail: &[&str], sections: Vec<(&'static str, String)>)
             }
         }
         let topics = sections.iter().filter_map(|(name, _)| (!name.is_empty()).then_some(*name)).collect::<Vec<_>>();
-        if topics.is_empty() { bail!("no help section {:?} for {}. Try globberator help {}", tail.join(" "), a.name, a.name); }
-        bail!("no help section {:?} for {}. Sections: {}. Try globberator help {} {}", tail.join(" "), a.name, topics.join(", "), a.name, topics[0]);
+        let message=if topics.is_empty(){format!("no help section {:?} for {}. Try globberator help {}",tail.join(" "),a.name,a.name)}else{format!("no help section {:?} for {}. Sections: {}. Try globberator help {} {}",tail.join(" "),a.name,topics.join(", "),a.name,topics[0])};
+        return Err(Diagnostic::error("help.unknownSection",a.name,"section",message,Some(json!(tail.join(" "))),json!({"enum":topics})).into());
     }
     let mut out = help_one(a);
     let facts = technical_help(a.name);
@@ -454,6 +454,21 @@ fn unknown(words: &[&str]) -> String {
     match words.get(1) { Some(w) if !acts.is_empty() => format!("{} has no action {w:?}. It has {acts}", words[0]), None if !acts.is_empty() => format!("{} needs an action: {acts}", words[0]), _ => format!("no help for {:?}. Try globberator help {}", words.join(" "), words[0]) }
 }
 
+fn unknown_error(words:&[&str])->anyhow::Error {
+    let name=words[0];
+    let all=of(name);
+    let retired=matches!(name,"check"|"inspect");
+    let (code,path,received,allowed)=if retired {
+        ("command.retired","command",Some(json!(name)),json!({"not":{}}))
+    }else if all.is_empty(){
+        ("command.unknown","command",Some(json!(name)),json!({"enum":commands()}))
+    }else{
+        let acts=all.iter().filter_map(|a|a.act()).collect::<Vec<_>>();
+        (if words.get(1).is_some(){"command.unknownAction"}else{"command.missingAction"},"action",words.get(1).map(|s|json!(s)),json!({"enum":acts}))
+    };
+    Diagnostic::error(code,name,path,unknown(words),received,allowed).into()
+}
+
 /// How many letters are added, left out or changed between two words.
 fn apart(a: &str, b: &str) -> usize {
     let mut row: Vec<usize> = (0..=b.chars().count()).collect();
@@ -485,7 +500,7 @@ fn option_arg(a: &Action, name: &str) -> Option<&'static Arg> {
 /// options it does take, and an action that lacks what it needs.
 pub fn accept(argv: &[String]) -> Result<()> {
     if argv.is_empty() { bail!("{}", usage()); }
-    if of(&argv[0]).is_empty() { bail!("{}", unknown(&argv.iter().map(String::as_str).collect::<Vec<_>>())); }
+    if of(&argv[0]).is_empty() { return Err(unknown_error(&argv.iter().map(String::as_str).collect::<Vec<_>>())); }
     let a = Args::parse(&argv[1..]);
     let (action, taken) = command_action(argv[0].as_str(), &a)?;
     known_args(action, &a)?;
@@ -508,7 +523,7 @@ fn field_mode(action: &Action, a: &Args) -> Result<()> {
 fn command_action(cmd: &str, a: &Args) -> Result<(&'static Action, usize)> {
     let mut words = vec![cmd];
     words.extend(a.pos.first().map(String::as_str));
-    action(&words).ok_or_else(|| anyhow::anyhow!("{}", unknown(&words)))
+    action(&words).ok_or_else(||unknown_error(&words))
 }
 
 #[cfg(test)]
@@ -574,14 +589,23 @@ fn needs(action: &Action, taken: usize, a: &Args) -> Result<()> {
     let given = a.pos.len() + 1 - taken;
     let has = |name: &str| a.get(name).is_some() || a.flag(name);
     let mut which = "";
-    let mut missing: Vec<String> = action.args().filter(|x| x.placed() && x.needed).skip(given).map(|x| x.val.to_string()).collect();
-    missing.extend(action.args().filter(|x| !x.placed() && x.needed && a.get(x.name).is_none()).map(|x| x.shown()));
+    let missing_args=action.args().filter(|x|x.placed()&&x.needed).skip(given)
+        .chain(action.args().filter(|x|!x.placed()&&x.needed&&a.get(x.name).is_none())).collect::<Vec<_>>();
+    let key=|x:&Arg| if x.placed(){x.name.to_owned()}else{format!("--{}",x.name)};
+    let required=missing_args.iter().map(|x|key(x)).collect::<Vec<_>>();
+    let mut missing=missing_args.iter().map(|x|x.shown()).collect::<Vec<_>>();
+    let mut alternatives=vec![];
     if !action.either.is_empty() && !action.args().any(|x| action.either.contains(&x.name) && if x.placed() { given > 0 } else { has(x.name) }) {
-        missing.push(action.args().filter(|x| action.either.contains(&x.name)).map(|x| x.shown()).collect::<Vec<_>>().join(" or "));
-        which = action.which;
+        let opts=action.args().filter(|x|action.either.contains(&x.name)).collect::<Vec<_>>();
+        missing.push(opts.iter().map(|x|x.shown()).collect::<Vec<_>>().join(" or "));
+        alternatives=opts.iter().map(|x|json!({"required":[key(x)]})).collect();
+        which=action.which;
     }
-    if missing.is_empty() { return Ok(()); }
-    bail!("{} needs {}. {which}{}See globberator help {}", action.name, missing.join(", "), if which.is_empty() { "" } else { ". " }, action.name)
+    if missing.is_empty(){return Ok(());}
+    let path=if required.len()==1&&alternatives.is_empty(){required[0].clone()}else{"arguments".into()};
+    let mut allowed=json!({"required":required});
+    if !alternatives.is_empty(){allowed["anyOf"]=json!(alternatives);}
+    Err(Diagnostic::error("argument.missing",action.name,path,format!("{} needs {}. {which}{}See globberator help {}",action.name,missing.join(", "),if which.is_empty(){""}else{". "},action.name),None,allowed).into())
 }
 
 /// The MCP tools: one for each command, with an `action` where it has several.
@@ -637,11 +661,11 @@ pub fn tools() -> Vec<Value> {
 /// The action an MCP call is for.
 fn called(tool: &str, args: &Value) -> Result<&'static Action> {
     let all = of(tool);
-    if all.is_empty() { bail!("{}", unknown(&[tool])); }
+    if all.is_empty() { return Err(unknown_error(&[tool])); }
     let act = args["action"].as_str().or(if all.len() == 1 { all[0].act() } else { None });
     if all[0].act().is_none() { return Ok(all[0]); }
     let words: Vec<&str> = [tool].into_iter().chain(act).collect();
-    all.into_iter().find(|a| a.act() == act).ok_or_else(|| anyhow::anyhow!("{}", unknown(&words)))
+    all.into_iter().find(|a| a.act() == act).ok_or_else(||unknown_error(&words))
 }
 
 /// Refuse an MCP call that lacks what its action needs, by the names the tool gives them.
@@ -650,17 +674,26 @@ pub fn complete(tool: &str, args: &Value) -> Result<()> {
     retired_mcp_options(a,args)?;
     let there = |k: &str| k.split('|').any(|k| args.get(under(k)).is_some_and(|v| !v.is_null() && *v != json!(false)));
     let mut which = "";
-    let mut missing: Vec<String> = a.args().filter(|x| x.needed && !there(x.name)).map(|x| under(x.name).replace('|', " or ")).collect();
-    if !a.either.is_empty() && !a.either.iter().any(|e| there(e)) { missing.push(a.either.iter().map(|e| under(e)).collect::<Vec<_>>().join(" or ")); which = a.which; }
-    if missing.is_empty() { return Ok(()); }
-    bail!("{} needs {}. {which}{}The help tool with command {:?} says what it takes", a.name, missing.join(", "), if which.is_empty() { "" } else { ". " }, a.name)
+    let required=a.args().filter(|x|x.needed&&!there(x.name)).map(|x|under(x.name)).collect::<Vec<_>>();
+    let mut missing=required.iter().map(|x|x.replace('|'," or ")).collect::<Vec<_>>();
+    let mut alternatives=vec![];
+    if !a.either.is_empty()&&!a.either.iter().any(|e|there(e)) {
+        missing.push(a.either.iter().map(|e|under(e)).collect::<Vec<_>>().join(" or "));
+        alternatives=a.either.iter().map(|e|json!({"required":[under(e)]})).collect();
+        which=a.which;
+    }
+    if missing.is_empty(){return Ok(());}
+    let path=if required.len()==1&&alternatives.is_empty(){format!("/{}",gb_core::diagnostic::pointer(&required[0]))}else{"/arguments".into()};
+    let mut allowed=json!({"required":required});
+    if !alternatives.is_empty(){allowed["anyOf"]=json!(alternatives);}
+    Err(Diagnostic::error("argument.missing",a.name,path,format!("{} needs {}. {which}{}The help tool with command {:?} says what it takes",a.name,missing.join(", "),if which.is_empty(){""}else{". "},a.name),None,allowed).into())
 }
 
 /// MCP arguments as a command line. What an action doesn't take, or only the user can ask for, is refused.
 pub fn to_argv(tool: &str, args: &Value) -> Result<Vec<String>> {
     let a = called(tool, args)?;
     retired_mcp_options(a,args)?;
-    if !a.user_only.is_empty() { bail!("{} is not an MCP tool: {}", a.name, a.user_only); }
+    if !a.user_only.is_empty() { return Err(Diagnostic::error("command.cliOnly",a.name,"command",format!("{} is not an MCP tool: {}",a.name,a.user_only),Some(json!(a.name)),json!({"transport":"cli"})).into()); }
     let empty = Map::new();
     let given = args.as_object().unwrap_or(&empty);
     if let Some(k)=["root_motion","root-motion"].iter().find(|k|given.get(**k).is_some_and(|v|!v.is_null())) { return Err(Diagnostic::error("argument.retired",a.name,format!("/{}",k),REMOVED_ROOT_MOTION,given.get(*k).cloned(),json!({"not":{}})).into()); }
@@ -671,7 +704,7 @@ pub fn to_argv(tool: &str, args: &Value) -> Result<Vec<String>> {
     let mut flags = vec![];
     for x in a.args().filter(|x| x.placed()) {
         if let Some(n) = x.name.split('|').map(under).find(|n| there(n).is_some()) {
-            argv.extend(x.take(there(&n).unwrap())?);
+            argv.extend(x.take(there(&n).unwrap(),&n)?);
             used.push(n);
         }
     }
@@ -682,14 +715,14 @@ pub fn to_argv(tool: &str, args: &Value) -> Result<Vec<String>> {
             let allowed=a.args().filter(|x|x.cli_only.is_empty()).flat_map(|x|x.name.split('|').map(under)).collect::<Vec<_>>();
             return Err(Diagnostic::error("argument.unknown",a.name,format!("/{}",gb_core::diagnostic::pointer(k)),format!("{} has no argument {k}. It takes {}",a.name,allowed.join(", ")),Some(json!(k)),json!({"enum":allowed})).into());
         };
-        if !x.cli_only.is_empty() { bail!("{k} is only in the command line: {}", x.cli_only); }
+        if !x.cli_only.is_empty() { return Err(Diagnostic::error("argument.cliOnly",a.name,format!("/{}",gb_core::diagnostic::pointer(k)),format!("{k} is only in the command line: {}",x.cli_only),Some(v.clone()),json!({"transport":"cli"})).into()); }
         if v.is_null() { continue; }
         if x.form == Form::Flag {
             let Some(on) = v.as_bool() else { return Err(x.refusal(a.name,format!("/{}",gb_core::diagnostic::pointer(k)),format!("{k} must be true or false, got {v}"),Some(v.clone()))); };
             if on { argv.push(format!("--{}", x.name)); flags.push(x.name); }
             continue;
         }
-        for s in x.take(v)? { argv.extend([format!("--{}", x.name), s]); }
+        for s in x.take(v,k)? { argv.extend([format!("--{}", x.name), s]); }
     }
     // What will be read back is what was asked, whatever the values hold.
     let read = Args::parse(&argv[1..]);
@@ -788,6 +821,8 @@ mod tests {
     /// Where commands and their options are read.
     const CODE: &str = include_str!("../cmd.rs");
     fn argv(run: &str) -> Vec<String> { words(run) }
+    fn diag(e:anyhow::Error)->Diagnostic{e.downcast::<Diagnostic>().expect("expected typed refusal")}
+
 
     /// What the code runs is in the table, and the other way round.
     #[test]
@@ -840,7 +875,7 @@ mod tests {
             ("try r --show overlap --between A", "--between"),
             ("try r --show overlap --between A,,B", "--between"),
             ("try r --show pieces --between A,B", "--between"),
-            ("try r --show floor --frames 2", "--frames"),
+            ("try r --show floor --frames 2", "--clip"),
             ("try r --show stretch --clip pose --frames 3 --time 0.2","--time"),
             ("render r --out d --show pieces --clip pose --frames 2","--frames"),
             ("try r --show floor --clip c --paths root", "--paths"),
@@ -849,7 +884,9 @@ mod tests {
             ("render r --out d --show floor --wire", "--wire"),
             ("render r --out d --show floor --show pieces", "--show"),
         ] {
-            assert!(accept(&argv(run)).unwrap_err().to_string().contains(error), "{run}");
+            let d=diag(accept(&argv(run)).unwrap_err());
+            assert_eq!(d.path,error,"{run}");
+            assert!(d.code.starts_with("show."),"{d:?}");
         }
         for (name, args) in [("try", json!({"recipe":"r","show":"bad"})),
             ("try", json!({"recipe":"r","time":1})),
@@ -873,29 +910,31 @@ mod tests {
 
     #[test]
     fn retired_quality_routes_explain_migration_and_are_not_discoverable() {
-        for (run,words) in [
-            ("check --glb file", "validate --glb FILE"),
-            ("check recipe --only overlap", "--show"),
-            ("inspect recipe --out dir", "--show"),
-            ("build recipe --out dir --check", "--check has been removed"),
-            ("keep --check dir", "--check has been removed"),
-            ("keep recipe --wait", "--wait has been removed"),
-            ("kept recipe --override", "--override has been removed"),
-            ("kept recipe --wait", "--wait has been removed"),
-            ("find --kind check", "--kind measure"),
+        for (run,path) in [
+            ("check --glb file", "command"),
+            ("check recipe --only overlap", "command"),
+            ("inspect recipe --out dir", "command"),
+            ("build recipe --out dir --check", "--check"),
+            ("keep --check dir", "--check"),
+            ("keep recipe --wait", "--wait"),
+            ("kept recipe --override", "--override"),
+            ("kept recipe --wait", "--wait"),
+            ("find --kind check", "--kind"),
         ] {
-            assert!(accept(&argv(run)).unwrap_err().to_string().contains(words), "{run}");
+            let d=diag(accept(&argv(run)).unwrap_err());
+            assert_eq!(d.path,path,"{run}");assert_eq!(d.code,if path=="command"{"command.retired"}else{"argument.retired"});
         }
-        for (tool,args,words) in [
-            ("check", json!({"glb":"file"}), "validate --glb FILE"),
-            ("inspect", json!({"recipe":"r","out":"d"}), "--show"),
-            ("build", json!({"recipe":"r","out":"d","check":true}), "--check has been removed"),
-            ("keep", json!({"check":"d"}), "--check has been removed"),
-            ("kept", json!({"recipe":"r","wait":true}), "--wait has been removed"),
-            ("kept", json!({"recipe":"r","override":true}), "--override has been removed"),
-            ("find", json!({"kind":"check"}), "--kind measure"),
+        for (tool,args,path) in [
+            ("check", json!({"glb":"file"}), "command"),
+            ("inspect", json!({"recipe":"r","out":"d"}), "command"),
+            ("build", json!({"recipe":"r","out":"d","check":true}), "/check"),
+            ("keep", json!({"check":"d"}), "/check"),
+            ("kept", json!({"recipe":"r","wait":true}), "/wait"),
+            ("kept", json!({"recipe":"r","override":true}), "/override"),
+            ("find", json!({"kind":"check"}), "/kind"),
         ] {
-            assert!(complete(tool,&args).and_then(|_|to_argv(tool,&args)).unwrap_err().to_string().contains(words), "{tool} {args}");
+            let d=diag(complete(tool,&args).and_then(|_|to_argv(tool,&args)).unwrap_err());
+            assert_eq!(d.path,path,"{tool} {args}");assert_eq!(d.code,if path=="command"{"command.retired"}else{"argument.retired"});
         }
         let listed=tools();
         assert!(!listed.iter().any(|t| t["name"]=="check" || t["name"]=="inspect"));
@@ -986,10 +1025,10 @@ mod tests {
             for x in a.args() { assert!(one.contains(&x.shown()) && one.replace("\n", " ").contains(x.does.split(' ').next().unwrap()), "{} {}", a.name, x.name); }
             assert!(all.contains(&format!("  {}", a.name)) && one.len() < all.len() / 2, "{}", a.name);
         }
-        assert!(help(&["motion"]).unwrap().contains("motion mend") && help(&["motion", "none"]).unwrap_err().to_string().contains("clear, mend"));
-        assert!(help(&["moton"]).unwrap_err().to_string().contains("Perhaps motion"));
-        assert!(help(&["check"]).unwrap_err().to_string().contains("validate --glb FILE"));
-        assert!(help(&["inspect"]).unwrap_err().to_string().contains("--show"));
+        assert!(help(&["motion"]).unwrap().contains("motion mend") && diag(help(&["motion", "none"]).unwrap_err()).allowed["enum"].as_array().unwrap().contains(&json!("mend")));
+        assert_eq!(diag(help(&["moton"]).unwrap_err()).received,Some(json!("moton")));
+        assert_eq!(diag(help(&["check"]).unwrap_err()).code,"command.retired");
+        assert_eq!(diag(help(&["inspect"]).unwrap_err()).code,"command.retired");
         for fact in ["--glb FILE", "Structural", "required clips"] { assert!(help(&["validate"]).unwrap().contains(fact), "{fact}"); }
         for action in ["try","render"] { assert!(help(&[action]).unwrap().contains("--show stretch|overlap|floor|pieces")); }
     }
@@ -1004,8 +1043,9 @@ mod tests {
         assert!(!root.contains("Point fields"));
         assert_eq!(help_action(a, &["points"], sections()).unwrap(), "Point fields");
         for wrong in [&["point"][..], &["points", "extra"][..]] {
-            let e = help_action(a, wrong, sections()).unwrap_err().to_string();
-            assert!(e.contains("Sections: points"), "{e}");
+            let d=diag(help_action(a, wrong, sections()).unwrap_err());
+            assert_eq!(d.code,"help.unknownSection");
+            assert!(d.allowed["enum"].as_array().unwrap().contains(&json!("points")));
         }
         assert!(help(&["motion", "mend", "not-a-section"]).is_err());
     }
@@ -1194,18 +1234,25 @@ mod tests {
 
     #[test]
     fn what_is_missing_or_not_there_is_named() {
-        let no = |run: &str| accept(&argv(run)).unwrap_err().to_string();
-        assert!(no("motion mend r.json --clip walk").contains("motion mend needs --bone BONE or --between A,B"));
-        assert!(no("motion clear r.json").contains("--clip NAME") && no("render --out d").contains("RECIPE or --glb FILE"));
-        assert!(no("motion men r.json").contains("motion has no action \"men\". It has list") && no("motion").contains("motion needs an action"));
-        let call = |tool: &str, args: Value| complete(tool, &args).and_then(|_| to_argv(tool, &args)).unwrap_err().to_string();
-        assert!(call("motion", json!({"action": "mend", "recipe": "r"})).contains("needs clip, bone or between. Name the joint that bends"));
-        assert!(call("motion", json!({"action": "audit", "glb": "a.glb", "gap": 1})).contains("motion audit has no argument gap. It takes glb"));
-        assert!(call("kept", json!({"recipe": "r", "id": "1", "override": true})).contains("--override has been removed"));
-        assert!(call("try", json!({"recipe": "r", "watch": true})).contains("never returns"));
-        assert!(call("motion", json!({"action": "samples", "glb": "a", "out": "b"})).contains("not an MCP tool"));
-        assert_eq!(to_argv("surface", &json!({"recipe": "r", "x": 2.0, "y": -0.5, "z": 0})).unwrap(), ["surface", "r", "2", "-0.5", "0"]);
-        assert!(call("nothing", json!({})).contains("unknown command"));
+        let no=|run:&str|diag(accept(&argv(run)).unwrap_err());
+        let mend=no("motion mend r.json --clip walk");
+        assert_eq!(mend.code,"argument.missing");
+        assert!(mend.allowed["anyOf"].as_array().unwrap().contains(&json!({"required":["--bone"]})));
+        assert!(mend.allowed["anyOf"].as_array().unwrap().contains(&json!({"required":["--between"]})));
+        let clear=no("motion clear r.json");
+        assert!(clear.allowed["required"].as_array().unwrap().contains(&json!("--clip")));
+        assert_eq!(no("render --out d").code,"argument.missing");
+        assert_eq!(no("motion men r.json").received,Some(json!("men")));
+        assert_eq!(no("motion").code,"command.missingAction");
+        let call=|tool:&str,args:Value|diag(complete(tool,&args).and_then(|_|to_argv(tool,&args)).unwrap_err());
+        let missing=call("motion",json!({"action":"mend","recipe":"r"}));
+        assert!(missing.allowed["required"].as_array().unwrap().contains(&json!("clip")));
+        assert_eq!(call("motion",json!({"action":"audit","glb":"a.glb","gap":1})).path,"/gap");
+        assert_eq!(call("kept",json!({"recipe":"r","id":"1","override":true})).code,"argument.retired");
+        assert_eq!(call("try",json!({"recipe":"r","watch":true})).code,"argument.cliOnly");
+        assert_eq!(call("motion",json!({"action":"samples","glb":"a","out":"b"})).code,"command.cliOnly");
+        assert_eq!(to_argv("surface", &json!({"recipe":"r","x":2.0,"y":-0.5,"z":0})).unwrap(),["surface","r","2","-0.5","0"]);
+        assert_eq!(call("nothing",json!({})).code,"command.unknown");
     }
 
     /// Exercised against every row of the command table, including optional
@@ -1216,12 +1263,11 @@ mod tests {
             for x in action.args().filter(|x| !x.placed()) {
                 let mut cli: Vec<String> = action.name.split(' ').map(String::from).collect();
                 cli.push(format!("--{}", x.name));
-                let message = if x.form == Form::Flag {
-                    cli.push("true".into());
-                    "takes no value"
-                } else { "needs a value" };
-                let e = accept(&cli).unwrap_err().to_string();
-                assert!(e.contains(&format!("--{}", x.name)) && e.contains(message), "{cli:?}: {e}");
+                let received=if x.form==Form::Flag{cli.push("true".into());Some(json!("true"))}else{None};
+                let d=diag(accept(&cli).unwrap_err());
+                assert_eq!(d.code,"argument.invalidValue","{cli:?}");
+                assert_eq!(d.path,format!("--{}",x.name)," {cli:?}");
+                assert_eq!(d.received,received,"{cli:?}");
             }
         }
         for (run, setting) in [
@@ -1237,8 +1283,8 @@ mod tests {
             ("find --ao-rays 1", "--ao-rays"),
             ("new --out --name name", "--out"),
         ] {
-            let e = accept(&argv(run)).unwrap_err().to_string();
-            assert!(e.contains(setting), "{run}: {e}");
+            let d=diag(accept(&argv(run)).unwrap_err());
+            assert_eq!(d.path,setting,"{run}");
         }
         for run in ["build true --out d --dense --ao-rays 1", "keep r --ao-rays 1",
             "build false --out d --voxel 1e-2", "surface r -1.5 0 1e-4",
@@ -1269,14 +1315,15 @@ mod tests {
             for bad in ["-1", "0.9", "1.7", "nan", "inf", "1e-999", "not-a-level"] {
                 let mut words = cli.clone();
                 words.push(bad.into());
-                let e = accept(&words).unwrap_err().to_string();
-                assert!(e.contains("--lod") && e.contains("nonnegative whole number"), "{words:?}: {e}");
+                let d=diag(accept(&words).unwrap_err());
+                assert_eq!((d.code,d.path.as_str()),("argument.invalidValue","--lod"),"{words:?}");
             }
             for bad in [json!(-1), json!(0.9), json!(1.7), json!("nan"), json!("not-a-level"), json!(true), json!([])] {
                 let mut args = json!({"lod": bad});
                 if let Some(act) = action.act() { args["action"] = json!(act); }
-                let e = to_argv(action.command(), &args).unwrap_err().to_string();
-                assert!(e.contains("lod") && e.contains("nonnegative whole number"), "{args}: {e}");
+                let d=diag(to_argv(action.command(),&args).unwrap_err());
+                assert_eq!((d.code,d.path.as_str()),("argument.invalidValue","/lod"),"{args}");
+                assert_eq!(d.received.as_ref(),args.get("lod"));
             }
             for good in [json!(0), json!(1.0), json!("2e0")] {
                 let mut args = json!({"lod": good});
@@ -1303,15 +1350,17 @@ mod tests {
             assert_eq!(a.iter().any(|s| s == "--dense"), v == true);
         }
         for v in [json!("true"), json!("false"), json!(1), json!([]), json!({})] {
-            let e = to_argv("build", &json!({"recipe": "r", "out": "d", "dense": v})).unwrap_err().to_string();
-            assert!(e.contains("dense must be true or false"), "{v}: {e}");
+            let d=diag(to_argv("build",&json!({"recipe":"r","out":"d","dense":v})).unwrap_err());
+            assert_eq!((d.code,d.path.as_str()),("argument.invalidValue","/dense"));
+            assert_eq!(d.received,Some(v));assert_eq!(d.allowed,json!({"type":"boolean"}));
         }
         for bad in ["NaN", "nan", "inf", "1e999", "not-a-number"] {
-            let e = accept(&argv(&format!("build r --out d --voxel {bad}"))).unwrap_err().to_string();
-            assert!(e.contains("--voxel") && e.contains("a number"), "{bad}: {e}");
+            let d=diag(accept(&argv(&format!("build r --out d --voxel {bad}"))).unwrap_err());
+            assert_eq!((d.code,d.path.as_str()),("argument.invalidValue","--voxel"));
+            assert_eq!(d.received,Some(json!(bad)));assert_eq!(d.allowed,json!({"type":"number"}));
             assert!(to_argv("build", &json!({"recipe": "r", "out": "d", "voxel": bad})).is_err());
         }
-        assert!(accept(&argv("surface r NaN 0 0")).unwrap_err().to_string().contains("X needs a number"));
+        assert_eq!(diag(accept(&argv("surface r NaN 0 0")).unwrap_err()).received,Some(json!("NaN")));
         assert!(to_argv("surface", &json!({"recipe": "r", "x": -1.5, "y": 0, "z": "1e-4"})).is_ok());
     }
 
@@ -1438,12 +1487,18 @@ mod tests {
     /// A value can't become an option, and one of another type is refused before anything runs.
     #[test]
     fn a_value_stays_a_value() {
-        let no = |tool: &str, args: Value| complete(tool, &args).and_then(|_| to_argv(tool, &args)).unwrap_err().to_string();
-        assert!(no("kept", json!({"recipe": ["r.json", "--override"], "id": "0002", "note": "reason"})).contains("recipe must be text"));
-        assert!(no("kept", json!({"recipe": "r.json", "id": "0002", "note": "--override"})).contains("note must be a value, and not start with --"));
-        assert!(no("kept", json!({"recipe": "--override", "id": "0002"})).contains("not start with --"));
-        assert!(no("kept", json!({"recipe": "r.json", "restore": "yes"})).contains("restore must be true or false"));
-        assert!(no("motion", json!({"action": "clear", "recipe": "r", "clip": "walk", "between": ["A,B", "--force"]})).contains("not start with --"));
+        let no=|tool:&str,args:Value|diag(complete(tool,&args).and_then(|_|to_argv(tool,&args)).unwrap_err());
+        for (tool,args,path,value) in [
+            ("kept",json!({"recipe":["r.json","--override"],"id":"0002","note":"reason"}),"/recipe",json!(["r.json","--override"])),
+            ("kept",json!({"recipe":"r.json","id":"0002","note":"--override"}),"/note",json!("--override")),
+            ("kept",json!({"recipe":"--override","id":"0002"}),"/recipe",json!("--override")),
+            ("kept",json!({"recipe":"r.json","restore":"yes"}),"/restore",json!("yes")),
+            ("motion",json!({"action":"clear","recipe":"r","clip":"walk","between":["A,B","--force"]}),"/between",json!(["A,B","--force"]))
+        ] {
+            let d=no(tool,args);
+            assert_eq!((d.code,d.path.as_str()),("argument.invalidValue",path));
+            assert_eq!(d.received,Some(value));
+        }
         // Every argument of every action, given an option for a value.
         for a in ACTIONS.iter().filter(|a| a.user_only.is_empty()) {
             for x in a.args().filter(|x| x.cli_only.is_empty()) {

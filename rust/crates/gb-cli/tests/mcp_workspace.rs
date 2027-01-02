@@ -49,8 +49,13 @@ impl Server {
     fn refused(&mut self, name: &str, args: Value) {
         let reply = self.call(name, args);
         assert_eq!(reply["isError"], true, "{name}: {reply}");
-        let text = reply["content"][0]["text"].as_str().unwrap();
-        assert!(text.contains("MCP file access refused") && text.contains("GLOBBERATOR_PROJECT"), "{text}");
+        let v=data(&reply);
+        let d=&v["diagnostic"];
+        assert_eq!(d["code"],"file.scopeRefusal","{v}");
+        assert_eq!(d["path"],"/fileAccess");
+        assert!(d["received"]["path"].is_string());
+        assert!(matches!(d["received"]["access"].as_str(),Some("read"|"write")));
+        assert_eq!(d["allowed"]["regularFileOrDirectory"],true);
     }
 }
 impl Drop for Server { fn drop(&mut self) { let _ = self.child.kill(); let _ = self.child.wait(); } }
@@ -190,7 +195,9 @@ fn kept_reference_scope_survives_restart() {
     // The new session does not inherit the former session's read grant.
     let mut s = Server::run(&p, &[], None);
     let err=mcp_error(&mut s,"keep",json!({"recipe":"model.json","out":"saved","references":"reference.lock.json","dense":true,"no_anim":true}));
-    assert!(err.contains("MCP file access refused"),"{err}");
+    let d=diagnostic(&err,"file.scopeRefusal","/fileAccess");
+    assert_eq!(d["received"]["access"],"read");
+    assert_eq!(d["allowed"]["readRoots"],json!([]));
     // The explicit comparison was refused under this session's scope; the
     // immutable native export itself is still intact and deliverable.
     let art=data(&s.ok("kept",json!({"recipe":"model.json","out":"saved","id":"0001"})));
@@ -210,7 +217,9 @@ fn invalid_explicit_launch_folder_explains_the_problem() {
             .stdin(Stdio::null()).output().unwrap();
         assert!(!command.status.success());
         let error = String::from_utf8_lossy(&command.stderr);
-        assert!(error.contains("missing") && error.contains("GLOBBERATOR_PROJECT"), "{error}");
+        let d=diagnostic(&error,"file.launchDirectory",flag);
+        assert_eq!(d["received"],json!(missing));
+        assert_eq!(d["allowed"],json!({"directory":true,"mustExist":true}));
     }
 }
 
@@ -477,6 +486,13 @@ fn mcp_error(s:&mut Server,tool:&str,args:Value)->String {
     assert_eq!(v["isError"],true,"{tool}: {v}");
     v["content"][0]["text"].as_str().unwrap().to_owned()
 }
+fn diagnostic(text:&str,code:&str,path:&str)->Value {
+    let v:Value=serde_json::from_str(text).unwrap();
+    let d=&v["diagnostic"];
+    assert_eq!(d["code"],code,"{v}");
+    assert_eq!(d["path"],path,"{v}");
+    d.clone()
+}
 fn exact_report(p:&Path,v:&Value)->Value {
     serde_json::from_slice(&fs::read(p.join(v["report"].as_str().unwrap())).unwrap()).unwrap()
 }
@@ -488,21 +504,21 @@ fn camera_typos_are_refused_before_cli_or_mcp_output() {
     let mut s=Server::run(&p,&[],None);
     for (cmd,flag,out) in [("render","--views","bad-render"),("video","--view","bad-video.mp4")] {
         let err=cli_error(&p,&[cmd,"model.json",flag,"sidee","--out",out]);
-        let msg:Value=serde_json::from_str(&err).unwrap();
-        let text=msg["error"].as_str().unwrap();
-        assert!(text.contains(&format!("unknown {cmd} view"))&&text.contains("sidee"),"{text}");
+        let d=diagnostic(&err,"render.view",flag);
+        assert_eq!(d["received"],"sidee");
         let mut args=json!({"recipe":"model.json","out":out});
         args[flag.trim_start_matches("--")]=json!("sidee");
         let mcp=mcp_error(&mut s,cmd,args);
-        for view in ["side","front","three_quarter","top","bottom","rear","head","paw","paw_side","low_side","part:UID","joint:BONE"] {
-            assert!(text.contains(view)&&mcp.contains(view),"{cmd}: {text}; {mcp}");
-        }
-        assert!(mcp.contains(&format!("unknown {cmd} view"))&&mcp.contains("sidee"),"{mcp}");
+        assert_eq!(diagnostic(&mcp,"render.view",flag),d);
+        let allowed=&d["allowed"]["anyOf"];
+        assert_eq!(allowed[0]["enum"],json!(["side","front","three_quarter","top","bottom","rear","head","paw","paw_side","low_side"]));
+        assert_eq!(allowed[1]["pattern"],"^part:.+$");
+        assert_eq!(allowed[2]["pattern"],"^joint:.+$");
         assert!(!p.join(out).exists(),"{cmd} created output on refusal");
     }
     // Multiple views are checked before any first picture is saved.
     let err=cli_error(&p,&["render","model.json","--views","side,sidee","--out","mixed"]);
-    assert!(err.contains("sidee"));assert!(!p.join("mixed").exists());
+    assert_eq!(diagnostic(&err,"render.view","--views")["received"],"sidee");assert!(!p.join("mixed").exists());
     let help=run_cli(&p,&["help"]);
     assert!(help.status.success());
     assert!(String::from_utf8_lossy(&help.stdout).contains("top bottom rear"));
@@ -543,9 +559,16 @@ fn scene_actions_require_their_actual_arguments_and_ao_rays_stays_private() {
             if *key!=missing {args.extend([flag,*value]);map[*key]=if *key=="time"{json!(0)}else{json!(*value)};}
         }
         let err=cli_error(&p,&args);
-        assert!(err.contains("motion scene-query needs")&&err.contains(&format!("--{missing}")),"{err}");
+        let flag=format!("--{missing}");
+        let d=diagnostic(&err,"argument.missing",&flag);
+        assert_eq!(d["id"],"motion scene-query");
+        assert_eq!(d["allowed"]["required"],json!([flag]));
+        assert!(d.get("received").is_none());
         let err=mcp_error(&mut s,"motion",map);
-        assert!(err.contains("scene-query")&&err.contains(missing),"{err}");
+        let d=diagnostic(&err,"argument.missing",&format!("/{missing}"));
+        assert_eq!(d["id"],"motion scene-query");
+        assert_eq!(d["allowed"]["required"],json!([missing]));
+        assert!(d.get("received").is_none());
     }
     // A real, valid GLB is reused below. Missing flags must be named before
     // attempting scene or GLB processing, including output creation.
@@ -562,20 +585,29 @@ fn scene_actions_require_their_actual_arguments_and_ao_rays_stays_private() {
         (vec!["motion","scene-audit",glb,"--recipe","model.json","--out","bad-audit.json"],json!({"action":"scene-audit","glb":glb,"recipe":"model.json","out":"bad-audit.json"}),"clip")
     ] {
         let err=cli_error(&p,&args);
-        assert!(err.contains("scene-audit needs")&&err.contains(&format!("--{missing}")),"{err}");
+        let flag=format!("--{missing}");
+        let d=diagnostic(&err,"argument.missing",&flag);
+        assert_eq!(d["id"],"motion scene-audit");
+        assert_eq!(d["allowed"]["required"],json!([flag]));
+        assert!(d.get("received").is_none());
         let err=mcp_error(&mut s,"motion",map);
-        assert!(err.contains("scene-audit")&&err.contains(missing),"{err}");
+        let d=diagnostic(&err,"argument.missing",&format!("/{missing}"));
+        assert_eq!(d["id"],"motion scene-audit");
+        assert_eq!(d["allowed"]["required"],json!([missing]));
+        assert!(d.get("received").is_none());
         assert!(!p.join("bad-audit.json").exists());
     }
     for cmd in ["build","keep"] {
         let args=vec![cmd,"model.json","--ao-rays","0","--out","invalid-ao"];
         let err=cli_error(&p,&args);
-        assert!(err.contains("--ao-rays")&&err.contains("at least 1"),"{err}");
+        let d=diagnostic(&err,"argument.invalidValue","--ao-rays");
+        assert_eq!(d["received"],"0");
+        assert_eq!(d["allowed"]["minimum"],1);
         assert!(!p.join("invalid-ao").exists());
     }
     // The legacy positive CLI value is still accepted but not an MCP knob.
     let err=mcp_error(&mut s,"build",json!({"recipe":"model.json","ao_rays":1,"dense":true,"out":"mcp-ao"}));
-    assert!(err.contains("ao_rays"),"{err}");assert!(!p.join("mcp-ao").exists());
+    assert_eq!(diagnostic(&err,"argument.unknown","/ao_rays")["received"],"ao_rays");assert!(!p.join("mcp-ao").exists());
     let help=run_cli(&p,&["help","build"]);
     assert!(!String::from_utf8_lossy(&help.stdout).contains("--ao-rays"));
 }
@@ -585,10 +617,13 @@ fn retired_quality_routes_refuse_before_work_and_explicit_tools_match() {
     let d=Folders::new("visual-discovery");let p=d.project();recipe(&p.join("model.json"));
     let mut s=Server::run(&p,&[],None);
     for args in [vec!["check"],vec!["check","model.json","--out","should-not-exist"],vec!["build","model.json","--check","--out","should-not-exist"]] {
-        let err=cli_error(&p,&args);assert!(err.contains("check")&&(err.contains("validate")||err.contains("--show")),"{err}");
+        let err=cli_error(&p,&args);
+        let d=if args[0]=="check" { diagnostic(&err,"command.retired","command") } else { diagnostic(&err,"argument.retired","--check") };
+        assert_eq!(d["received"],if args[0]=="check"{json!("check")}else{json!(true)});
+        assert_eq!(d["allowed"],json!({"not":{}}));
     }
     let err=mcp_error(&mut s,"check",json!({"recipe":"model.json","out":"should-not-exist"}));
-    assert!(err.contains("check")&&(err.contains("validate")||err.contains("show")),"{err}");
+    assert_eq!(diagnostic(&err,"command.retired","command")["received"],"check");
     assert!(!p.join("should-not-exist").exists());assert!(!p.join(".globberator/checks").exists());
     let built=cli_ok(&p,&["build","model.json","--dense","--no-anim","--out","built"]);
     let report=exact_report(&p,&built);let glb=built["glb"].as_str().unwrap();
@@ -628,17 +663,23 @@ fn external_file_validation_and_visual_requests_select_actual_data() {
     assert_eq!(data(&measured)["show"]["measurement"],cli["show"]["measurement"]);
     for unsupported in ["nonsense","bend","rebuild"] {
         let err=cli_error(&p,&["render","--glb",glb,"--show",unsupported,"--out","refused"]);
-        assert!(err.contains(unsupported),"{err}");
+        let d=diagnostic(&err,"show.mode","--show");
+        assert_eq!(d["received"],unsupported);
+        assert_eq!(d["allowed"]["enum"],json!(["stretch","overlap","floor","pieces"]));
         let err=mcp_error(&mut s,"render",json!({"glb":glb,"show":unsupported,"out":"refused"}));
-        assert!(err.contains(unsupported),"{err}");assert!(!p.join("refused").exists());
+        let d=diagnostic(&err,"argument.invalidValue","/show");
+        assert_eq!(d["received"],unsupported);
+        assert_eq!(d["allowed"]["enum"],json!(["stretch","overlap","floor","pieces"]));
+        assert!(!p.join("refused").exists());
     }
     for extra in [vec!["--fresh"],vec!["--texture","64"],vec!["--lods","600"],vec!["--sculpt","bounded"],vec!["--voxel",".02"],vec!["--dense"],vec!["--no-anim"],vec!["--ao-rays","1"]] {
         let mut args=vec!["validate","--glb",glb];args.extend(extra.iter().copied());
-        assert!(cli_error(&p,&args).contains(extra[0]));
+        let d=diagnostic(&cli_error(&p,&args),"argument.unknown",extra[0]);
+        assert_eq!(d["received"],extra[0].trim_start_matches("--"));
     }
     for (key,value) in [("fresh",json!(true)),("texture",json!(64)),("lods",json!("600")),("sculpt",json!("bounded"))] {
         let mut args=json!({"glb":glb});args[key]=value;
-        assert!(mcp_error(&mut s,"validate",args).contains(key),"{key}");
+        assert_eq!(diagnostic(&mcp_error(&mut s,"validate",args),"argument.unknown",&format!("/{key}"))["received"],key);
     }
     assert_eq!(fs::read(p.join(glb)).unwrap(),before,"visual and validity tools must never edit the source GLB");
 }

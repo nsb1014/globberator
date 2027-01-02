@@ -179,8 +179,7 @@ fn without(given: &mut Value, ids: &[String], asked: &Value, most: usize) -> Res
     for id in ids { for n in std::iter::once(id.clone()).chain((1..=most).map(|k| format!("{id}_{k}"))) {
         let Some(v) = shapes.get(&n) else { continue };
         let of = &v["mend"];
-        if of.is_object() { bail!("/shapes/{n} was made for {} in {}, so it isn't replaced. Name this one with --id", of["bone"].as_str().or(of["between"].as_str()).unwrap_or("something else"), of["clip"].as_str().unwrap_or("another clip")); }
-        bail!("/shapes/{n} was not made by motion mend, so it isn't replaced. Name this one with --id");
+        bail!(Diagnostic::error("mend.shapeOccupied",&n,format!("/shapes/{}",gb_core::diagnostic::pointer(&n)),"name belongs to a shape not created for this request",Some(json!({"mend":of,"name":n})),json!({"requestedMend":asked,"availableIdRequired":true})));
     } }
     if shapes.is_empty() { given.as_object_mut().unwrap().remove("shapes"); }
     Ok(own)
@@ -340,11 +339,11 @@ fn write_in(given: &mut Value, a: &Args, f: &Found, scope: Scope, names: &[Strin
 
 pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let began = std::time::Instant::now();
-    ensure!(path.extension().is_none_or(|e| e != "glb"), "motion mend changes a recipe, and {} is an exported file", path.display());
-    ensure!(a.bone.is_some() != a.between.is_some(), "{USAGE}\nName the joint that bends, or the two parts that press together");
+    ensure!(path.extension().is_none_or(|e| e != "glb"), Diagnostic::error("mend.inputKind","motion mend","input","exported GLB is not an editable recipe",Some(json!(path.display().to_string())),json!({"fileKind":"recipe"})));
+    ensure!(a.bone.is_some() != a.between.is_some(), Diagnostic::error("mend.selection","motion mend","--bone/--between","exactly one selection required",Some(json!({"--bone":a.bone,"--between":a.between})),json!({"oneOf":[{"required":["--bone"]},{"required":["--between"]}]})));
     let source = Recipe::load(path)?;
     ensure!(a.between.is_none() || source.get("motion")["clips"][&a.clip].get("blend").is_none(),
-        "clip-specific correction cannot add tracks to a blend");
+        Diagnostic::error("mend.blendedClip",&a.clip,format!("/motion/clips/{}/blend",gb_core::diagnostic::pointer(&a.clip)),"clip-specific correction cannot add tracks to a blend",source.get("motion")["clips"][&a.clip].get("blend").cloned(),json!({"not":{}})));
     let what = a.bone.clone().unwrap_or_else(|| a.between.clone().unwrap());
     let asked = json!({"clip": a.clip, (if a.bone.is_some() { "bone" } else { "between" }): what});
     // A shape for both sides has the name of the joint without its side.
@@ -398,7 +397,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             ensure!(scope != Scope::Clip || given["motion"]["clips"][&a.clip].get("copy").is_none(),
                 "clip-specific correction cannot add tracks to a copy");
             ensure!(scope != Scope::Clip || given["motion"]["clips"][&a.clip].get("blend").is_none(),
-                "clip-specific correction cannot add tracks to a blend");
+                Diagnostic::error("mend.blendedClip",&a.clip,format!("/motion/clips/{}/blend",gb_core::diagnostic::pointer(&a.clip)),"clip-specific correction cannot add tracks to a blend",given["motion"]["clips"][&a.clip].get("blend").cloned(),json!({"not":{}})));
             write_in(&mut given, a, &f, scope, &names, &asked, &firm);
             let now = build(&Recipe::from_value(given.clone())?, a)?;
             let new: Vec<usize> = now.asset.layout.shapes.iter().enumerate().filter(|(_, s)| names.iter().any(|n| s.name == *n || other(&s.name).is_some() && plain(&s.name) == n)).map(|x| x.0).collect();
@@ -692,14 +691,14 @@ impl Case<'_> {
     /// The skin round a joint, from a little of its worst bend to all of it.
     fn bend(&self, name: &str, most: usize, spared: &[usize], report: &mut Value) -> Result<Option<Found>> {
         let (a, asset) = (self.a, self.asset);
-        let b = *asset.bone_index.get(name).with_context(|| format!("no bone is called {name:?}. There are {}", asset.bones.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", ")))?;
+        let b=*asset.bone_index.get(name).ok_or_else(||Diagnostic::error("mend.unknownBone",name,"--bone","unknown bone",Some(json!(name)),json!({"enum":asset.bones.iter().map(|b|b.name.as_str()).collect::<Vec<_>>() })))?;
         ensure!(asset.bones[b].parent.is_some(), "{name} is the root, which has no joint above it");
         report["bone"] = json!(name);
         let turns: Vec<V3> = self.times.iter().map(|t| turn(self.pose(*t).q[b])).collect();
         let far = (0..turns.len()).max_by(|x, y| len(turns[*x]).total_cmp(&len(turns[*y])).then(y.cmp(x))).unwrap();
         let (t, by) = (self.times[far], turns[far]);
         report["bends"] = json!({"deg": round_dp(len(by).to_degrees(), 2), "time": r(t)});
-        ensure!(len(by) >= 5f64.to_radians(), "{name} turns {:.1} degrees at most in {}; this correction requires at least 5 degrees", len(by).to_degrees(), a.clip);
+        ensure!(len(by) >= 5f64.to_radians(), Diagnostic::error("mend.insufficientBend",name,"--bone","maximum measured joint rotation below required bend",Some(json!({"bone":name,"clip":a.clip,"degrees":len(by).to_degrees(),"time":t})),json!({"properties":{"degrees":{"minimum":5}}})));
         let past = ranges(self.recipe, asset)?[b].past(self.pose(t).q[b]).into_iter().fold(0.0, f64::max);
         if past > 0.5 { report["first"] = json!(format!("{name} is bent {past:.1} degrees past its limit at {t:.3}s. Put the clip right first: a shape would only hide it.")); }
         let (mut free, two) = around_joint(asset, b);
@@ -841,7 +840,7 @@ let all = free.iter().sum::<f64>().max(1e-9);
         let shown = Shown { from: From::Clay(Box::new(asset.clone()), vec![self.clip.clone()]), built: Built { carriers: Default::default(), rows: rows(base), onto: Some(onto(&asset.layout, self.recipe).into_iter().map(|p| (asset.regions[p[0]].clone(), asset.regions[p[1]].clone())).collect()) }, bones: asset.bones.iter().map(|b| Bone { name: b.name.clone(), parent: b.parent }).collect(), unit: 1.0 };
         let l = shown.level(0)?;
         let found = pairs(&l, x.trim(), y.trim())?;
-        ensure!(found.len() == 1, "{names} is {} pairs; this command accepts one at a time: {}", found.len(), found.iter().map(|p| format!("{},{}", whole_name(&p[0]), whole_name(&p[1]))).collect::<Vec<_>>().join(" or "));
+        ensure!(found.len() == 1, Diagnostic::error("mend.pairCount","motion mend","--between","selection resolves to other than one pair",Some(json!({"selection":names,"pairs":found.iter().map(|p|[whole_name(&p[0]),whole_name(&p[1])]).collect::<Vec<_>>() })),json!({"pairCount":{"const":1}})));
         let [one, two] = &found[0];
         report["between"] = json!([whole_name(one), whole_name(two)]);
         let of = |v: usize| { let lead = lead(&l.joints[v], &l.weights[v]) as u32; let has = |s: &Side| s.parts.contains(&asset.region[v]) || s.bones.contains(&lead); if has(one) { 1u8 } else if has(two) { 2 } else { 0 } };

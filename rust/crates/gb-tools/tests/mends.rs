@@ -344,25 +344,35 @@ fn it_says_when_a_shape_is_not_the_answer() {
     let file=d.join("r.json");
     let out=d.join("out");
     std::fs::write(&file,r.to_string()).unwrap();
-    let e=format!("{:#}",cli(&["motion","mend",file.to_str().unwrap(),"--clip","press","--bone","fin_1_L","--out",out.to_str().unwrap()]).unwrap_err());
-    assert!(e.contains("motion.jointIntent") && e.contains("fin_1"),"{e}");
+    let e=cli(&["motion","mend",file.to_str().unwrap(),"--clip","press","--bone","fin_1_L","--out",out.to_str().unwrap()]).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.jointIntent");assert!(matches!(d.id.as_str(),"fin_1_L"|"fin_1_R"));assert!(d.received.is_some());assert!(!out.exists());
     let dir = scratch("mend-refused");
     let file = dir.join("r.json");
     std::fs::write(&file, elbow().to_string()).unwrap();
     let file = file.to_str().unwrap();
-    for (args, says) in [
-        (vec![file, "--clip", "press"], "Name the joint"),
-        (vec![file, "--clip", "press", "--bone", "fin_1_L", "--between", "fin_L,body"], "Name the joint"),
-        (vec![file, "--clip", "press", "--bone", "wing"], "no bone is called"),
-        (vec![file, "--clip", "press", "--bone", "fin_2_L"], "turns"),
-        (vec![file, "--clip", "press", "--bone", "fin_1_L", "--shapes", "9"], "1 to 6"),
-        (vec![file, "--clip", "press", "--between", "fin,body"], "one at a time"),
-        (vec!["a.glb", "--clip", "press", "--bone", "fin_1_L"], "exported file"),
+    for (args,code,path) in [
+        (vec![file,"--clip","press"],"mend.selection","--bone/--between"),
+        (vec![file,"--clip","press","--bone","fin_1_L","--between","fin_L,body"],"mend.selection","--bone/--between"),
+        (vec![file,"--clip","press","--bone","wing"],"mend.unknownBone","--bone"),
+        (vec![file,"--clip","press","--bone","fin_2_L"],"mend.insufficientBend","--bone"),
+        (vec![file,"--clip","press","--bone","fin_1_L","--shapes","9"],"mend.shapeCount","--shapes"),
+        (vec![file,"--clip","press","--between","fin,body"],"mend.pairCount","--between"),
+        (vec!["a.glb","--clip","press","--bone","fin_1_L"],"mend.inputKind","input"),
     ] {
-        let mut all = vec!["motion", "mend"];
-        all.extend(&args);
-        let e = format!("{:#}", cli(&all).unwrap_err());
-        assert!(e.contains(says), "{args:?}: {e}");
+        let mut all=vec!["motion","mend"];all.extend(&args);
+        let e=cli(&all).unwrap_err();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),(code,path));
+        let got=d.received.as_ref().unwrap();
+        match code {
+            "mend.selection"=>{assert_eq!(got["--bone"].is_null(),args.len()==3);assert_eq!(got["--between"].is_null(),args.len()==3);},
+            "mend.unknownBone"=>assert_eq!(got,"wing"),
+            "mend.insufficientBend"=>{assert_eq!(got["bone"],"fin_2_L");assert!(got["degrees"].as_f64().unwrap()<5.0);},
+            "mend.shapeCount"=>{assert_eq!(got,"9");assert_eq!(d.allowed["maximum"],6);},
+            "mend.pairCount"=>{assert_eq!(got["selection"],"fin,body");assert_eq!(got["pairs"].as_array().unwrap().len(),2);},
+            "mend.inputKind"=>assert_eq!(got,"a.glb"),
+            _=>unreachable!(),
+        }
     }
 }
 
@@ -499,15 +509,18 @@ fn it_replaces_only_its_own() {
     build(&made);
     // Yours, or one for another question.
     let file = scratch("mend-yours").join("r.json");
-    let refused = |r: &Value, args: &[&str]| { std::fs::write(&file, r.to_string()).unwrap(); let mut all = vec!["motion", "mend", file.to_str().unwrap()]; all.extend(args); format!("{:#}", cli(&all).unwrap_err()) };
+    let refused=|r:&Value,args:&[&str]| {
+        std::fs::write(&file,r.to_string()).unwrap();let mut all=vec!["motion","mend",file.to_str().unwrap()];all.extend(args);let e=cli(&all).unwrap_err();
+        e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap().clone()
+    };
     let mut yours = one.clone();
     for (_, s) in yours["shapes"].as_object_mut().unwrap() { s.as_object_mut().unwrap().remove("mend"); }
     let e = refused(&yours, &args);
-    assert!(e.contains("/shapes/mend_fin_L_body") && e.contains("--id"), "{e}");
+    assert_eq!((e.code,e.path.as_str()),("mend.shapeOccupied","/shapes/mend_fin_L_body"));assert!(e.received.as_ref().unwrap()["mend"].is_null());assert_eq!(e.allowed["availableIdRequired"],true);
     let mut other = one.clone();
     other["motion"]["clips"]["again"] = other["motion"]["clips"]["press"].clone();
     let e = refused(&other, &["--clip", "again", "--between", "fin_L,body"]);
-    assert!(e.contains("was made for fin_L,body in press") && e.contains("--id"), "{e}");
+    assert_eq!(e.code,"mend.shapeOccupied");assert_eq!(e.received.as_ref().unwrap()["mend"],json!({"between":"fin_L,body","clip":"press"}));assert_eq!(e.allowed["requestedMend"]["clip"],"again");
 }
 
 #[test]
@@ -518,7 +531,7 @@ fn mend_between_refuses_blended_destination() {
     let tmp=scratch("mend-blend"); let file=tmp.join("r.json"); common::write_json(&file,&r);
     let out=tmp.join("out");
     let e=cli(&["motion","mend",file.to_str().unwrap(),"--clip","mixed","--between","fin_L,body","--out",out.to_str().unwrap()]).unwrap_err();
-    assert!(format!("{e:#}").contains("clip-specific correction cannot add tracks to a blend"),"{e:#}");
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("mend.blendedClip","/motion/clips/mixed/blend"));assert_eq!(d.received,Some(json!(["press","second"])));
     assert!(!out.exists());
 }
 
@@ -532,15 +545,18 @@ fn places_are_a_shape_that_anyone_can_write() {
         let (l, r) = (s.moved(|p| p[0] > 0.02), s.moved(|p| p[0] < -0.02));
         assert!((l - 0.03).abs() < 0.002 && (l - r).abs() < 0.002 && s.moved(|p| p[2] > 0.17) < 1e-6, "lod {lod}: {l} {r}");
     }
-    let fails = |s: Value| gb_tools::build_asset(&Recipe::from_value(with(s)).unwrap(), &Default::default()).err().map(|e| format!("{e:#}")).unwrap_or_default();
-    for (s, says) in [
-        (json!({"moves": {"at": [[0, 0, 0, 0, 0, 0]]}}), "/shapes/x/moves/reach"),
-        (json!({"moves": {"reach": 0.1, "at": []}}), "/shapes/x/moves/at"),
-        (json!({"moves": {"reach": 0.1, "at": [[0, 0, 0, 1]]}}), "/shapes/x/moves/at/0"),
-        (json!({"moves": {"reach": 0.1, "at": vec![[0; 6]; 401]}}), "401 places"),
-        (json!({"moves": {"reach": 0.1, "at": [[3, 3, 3, 0.1, 0, 0]]}}), "moves nothing"),
-        (json!({"moves": {"reach": 0.1, "at": [[0.27, 0.45, 0.05, 0.03, 0, 0]]}, "follow": {"bones": ["head"], "by": [20, 0, 0], "from": 1.0}}), "/follow"),
-    ] { let e = fails(s.clone()); assert!(e.contains(says), "{s}: {e}"); }
+    let fails=|s:Value| {
+        let e=gb_tools::build_asset(&Recipe::from_value(with(s)).unwrap(),&Default::default()).err().unwrap();
+        e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap().clone()
+    };
+    for (s,code,path,received,key,bound) in [
+        (json!({"moves":{"at":[[0,0,0,0,0,0]]}}),"recipe.invalidField","/shapes/x/moves/reach",None,"minimum",json!(1e-6)),
+        (json!({"moves":{"reach":0.1,"at":[]}}),"recipe.invalidField","/shapes/x/moves/at",Some(json!([])),"minItems",json!(1)),
+        (json!({"moves":{"reach":0.1,"at":[[0,0,0,1]]}}),"recipe.invalidField","/shapes/x/moves/at/0",Some(json!([0,0,0,1])),"minItems",json!(6)),
+        (json!({"moves":{"reach":0.1,"at":vec![[0;6];401]}}),"recipe.invalidField","/shapes/x/moves/at",Some(json!(vec![[0;6];401])),"maxItems",json!(400)),
+        (json!({"moves":{"reach":0.1,"at":[[3,3,3,0.1,0,0]]}}),"shape.missesSkin","/shapes/x",Some(json!(0)),"minimum",json!(1)),
+        (json!({"moves":{"reach":0.1,"at":[[0.27,0.45,0.05,0.03,0,0]]},"follow":{"bones":["head"],"by":[20,0,0],"from":1.0}}),"recipe.invalidField","/shapes/x/follow/from",Some(json!(1.0)),"maximum",json!(0.95)),
+    ] {let d=fails(s);assert_eq!((d.code,d.path.as_str(),d.received.clone()),(code,path,received));assert_eq!(d.allowed[key],bound);}
 }
 
 /// An upright body whose arms are built this far out from hanging, and a four-legged one whose hind

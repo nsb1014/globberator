@@ -186,7 +186,13 @@ fn clips_that_cannot_be_played_are_named_and_never_pass_for_a_required_one() {
         let expected=if required {&["smile"][..]}else{&[][..]};
         let v=run("morph",&doc,&bin,expected).unwrap();
         if required {
-            assert_eq!(v["unplayableRequiredClips"],json!([{"clip":"smile","why":"it moves morph targets its mesh does not have"}]));
+            let u=v["unplayableRequiredClips"].as_array().unwrap();
+            assert_eq!(u.len(),1);
+            assert_eq!(u[0]["clip"],"smile");
+            assert_eq!(u[0]["diagnostic"]["code"],"glb.morphChannel");
+            assert_eq!(u[0]["diagnostic"]["path"],"/animations/1/channels/0/target/path");
+            assert_eq!(u[0]["diagnostic"]["received"]["targets"],0);
+            assert_eq!(u[0]["diagnostic"]["allowed"]["targets"]["minimum"],1);
             assert_eq!(v["requiredClipsReadable"],false);
         } else {assert_eq!(v["unplayableRequiredClips"],json!([]));}
         let validation=&v["validation"];
@@ -207,7 +213,13 @@ fn clips_that_cannot_be_played_are_named_and_never_pass_for_a_required_one() {
         }
     }
     let duplicate=run("duplicate",&doc,&bin,&["sink"]).unwrap();
-    assert_eq!(duplicate["unplayableRequiredClips"],json!([{"clip":"sink","why":"more than one animation has this name"}]));
+    let u=duplicate["unplayableRequiredClips"].as_array().unwrap();
+    assert_eq!(u.len(),1);
+    assert_eq!(u[0]["clip"],"sink");
+    assert_eq!(u[0]["diagnostic"]["code"],"glb.ambiguousClip");
+    assert_eq!(u[0]["diagnostic"]["path"],"/animations");
+    assert_eq!(u[0]["diagnostic"]["received"],json!({"name":"sink","count":2}));
+    assert_eq!(u[0]["diagnostic"]["allowed"]["count"]["const"],1);
     assert_eq!(duplicate["requiredClipsReadable"],false);
 
 }

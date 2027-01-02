@@ -44,7 +44,7 @@ impl Direct {
                         "{path}: spineless rest clips support bone rotation and translation; slides and glides are not supported yet");
                     bones.push(BoneTrack::parse(bone, v, &names, &parents, field == "overlay", &ways,&format!("/motion/clips/{}/{field}/{}",pointer(name),pointer(key))).context(path)?);
                 } else if let Some(shape) = key.strip_prefix("shape:") {
-                    bones.push(BoneTrack::shape(shape, v, &shape_names, field == "overlay").context(path)?);
+                    bones.push(BoneTrack::shape(shape, v, &shape_names, field == "overlay",&format!("/motion/clips/{}/{field}/{}",pointer(name),pointer(key))).context(path)?);
                 } else { bail!("{path}: spineless rest clips use bone:NAME.rotation, bone:NAME.translation or shape:NAME"); }
             }
         }
@@ -72,17 +72,14 @@ impl Direct {
         let ops = if let Some(rows) = spec.get("ops") {
             let rows = rows.as_array().with_context(|| format!("{at}.ops: expected an array"))?;
             for (i, op) in rows.iter().enumerate() {
-                ensure!(j::s(op, "op") != Some("follow"),
-                    "{at}.ops[{i}].op: spineless clips currently support hold, plant and release, not follow; use authored bone rotation or translation keys with chain and delay to pass the movement down the chain");
-                ensure!(matches!(j::s(op, "op"), Some("hold" | "plant" | "release")),
-                    "{at}.ops[{i}].op: spineless clips currently support hold, plant and release; use direct bone tracks for other authored motion");
+                ensure!(matches!(j::s(op,"op"),Some("hold"|"plant"|"release")),Diagnostic::error("motion.spinelessOp",name,format!("/motion/clips/{}/ops/{i}/op",pointer(name)),"unsupported spineless op",op.get("op").cloned(),json!({"enum":["hold","plant","release"]})));
             }
             let table = gb_rig::joint_limits::JointTable::new(asset, recipe)?;
             let rig = AnimRig::authored_context(asset, recipe, table)?;
             for (i, op) in rows.iter().enumerate().filter(|(_, o)| matches!(j::s(o, "op"), Some("plant" | "release"))) {
                 let key = j::s(op, "limb").unwrap_or("");
                 ensure!(rig.limbs.iter().any(|l| l.key == key && l.role == "leg" && l.contacts.is_some()),
-                    "{at}.ops[{i}].limb: {key:?} is not a declared ground support with heel and toe contacts; use hold for other limbs");
+                    Diagnostic::error("motion.spinelessSupport",name,format!("/motion/clips/{}/ops/{i}/limb",pointer(name)),"not a declared ground support",op.get("limb").cloned(),json!({"enum":rig.limbs.iter().filter(|l|l.role=="leg"&&l.contacts.is_some()).map(|l|&l.key).collect::<Vec<_>>() })));
             }
             super::super::ops::compile_checked(&rig, &parents, name, spec, false, duration, looped)?.map(|ops| (rig, ops))
         } else { None };
@@ -158,10 +155,10 @@ impl Direct {
                 super::super::hold::prepare_loop_paths(&mut ops, &rig, sub(trans[self.frames][0], trans[0][0]));
             }
             let felt = rig.felt.get(&name).map_or(&[][..], |f| f);
-            let solved = super::super::hold::apply(&rig, parents, &ops, duration, self.looped, &mut quats, &mut trans, &scales, &shapes, felt)
+            let solved = super::super::hold::apply(&rig, parents, &ops, duration, self.looped, &mut quats, &mut trans, &scales, &shapes, felt,&name)
                 .with_context(|| format!("clip {name}"))?;
             rig.links.apply(&mut quats, &mut trans, &scales);
-            let holds = super::super::hold::report(&rig, parents, &ops, &solved, duration, self.looped, &quats, &trans, &scales, &shapes, felt);
+            let holds = super::super::hold::report(&rig, parents, &ops, &solved, duration, self.looped, &quats, &trans, &scales, &shapes, felt,&name);
             if !holds.is_empty() { report["holds"] = json!(holds); }
 
             let supports: Vec<_> = rig.limbs.iter().filter(|l| l.role == "leg" && l.contacts.is_some()).collect();

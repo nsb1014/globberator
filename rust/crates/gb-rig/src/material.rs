@@ -280,12 +280,16 @@ mod field_fact_tests {
         let p = c.patches.as_ref().unwrap();
         assert_eq!((p.size,p.length,p.share,p.seed),(0.2,0.3,0.4,1));
         layer["patches"]["unknown"] = j!(1);
-        let e = resolved(layer.clone()).err().unwrap().to_string();
-        assert!(e.contains("unknown"), "{e}");
+        let e = resolved(layer.clone()).err().unwrap();
+        let d = e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str(),d.received.as_ref()),("recipe.unknownField","/material/test/patches/unknown",Some(&j!("unknown"))));
+        assert_eq!(d.allowed,j!({"enum":["size","share","edge","along","length","seed"]}));
         layer["patches"].as_object_mut().unwrap().shift_remove("unknown");
         layer["metallic"] = j!(0.5);
-        let e = resolved(layer).err().unwrap().to_string();
-        assert!(e.contains("metallic"), "{e}");
+        let e = resolved(layer).err().unwrap();
+        let d = e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str(),d.received.as_ref()),("recipe.unknownField","/material/test/metallic",Some(&j!("metallic"))));
+        assert_eq!(d.allowed,j!({"enum":["on","frame","mask","protect","radius","falloff","pair","color","roughness","aoStrength","vary","pattern","size","length","depth","flow","strength","patches","note"]}));
     }
 
     #[test]

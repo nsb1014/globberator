@@ -62,7 +62,7 @@ pub(super) fn compile(rig: &AnimRig, parents: &[Option<usize>], ways: &Ways, nam
                     turns.push(BoneTrack::parse(&format!("{bone}.{channel}"), &mirrored(&keys, channel, side), &rig.names, parents, true, ways,&source_path).with_context(at)?);
                 }
             } else if let Some(shape) = key.strip_prefix("shape:") {
-                turns.push(BoneTrack::shape(&format!("{shape}{side}"), v, &rig.shapes, true).with_context(at)?);
+                turns.push(BoneTrack::shape(&format!("{shape}{side}"), v, &rig.shapes, true,&source_path).with_context(at)?);
             } else { bail!("{}: expected bone:NAME.CHANNEL, row:UID.CHANNEL, pose:LIMB or shape:NAME", at()); }
             for t in turns[first..].iter().filter(|t|!t.shapes()) { ensure!(t.starts_from_nothing(), Diagnostic::error("motion.driverRestMove",name,&source_path,"driver moves rest at zero",Some(v.clone()),json!({"relation":"nonshape move starts at zero"}))); }
         }

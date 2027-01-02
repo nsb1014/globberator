@@ -743,8 +743,7 @@ fn native_loose_contract_measures_actual_parent_scale_and_radial_bound(){
         assert!(rows.iter().any(|r|r["bone"]=="loose_belly"&&r["channel"]==path&&r["blocking"]==true),"{faults}");
     }
     let mut short=r.clone();short["motion"]["fps"]=json!(1);
-    let err=pipeline::build_asset(&Recipe::from_value(short.clone()).unwrap(),&opts).err().unwrap().to_string();
-    assert!(err.contains("at least four baked keys"),"{err}");
+    let err=pipeline::build_asset(&Recipe::from_value(short.clone()).unwrap(),&opts).err().unwrap();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.looseKeys");let rcv=d.received.as_ref().unwrap();assert!(rcv["keyCount"].as_u64().unwrap()<4&&rcv["peakDisplacement"].as_f64().unwrap()>1e-6);assert_eq!(d.allowed["properties"]["keyCount"]["minimum"],4);
     short["motion"]["clips"]["act"]["tracks"]["bone:loose_belly.translation"]=json!([[0,0,0,0],[1,0,0,0]]);
     let short_recipe=Recipe::from_value(short).unwrap();
     let short_build=pipeline::build_asset(&short_recipe,&opts).unwrap();
@@ -752,8 +751,7 @@ fn native_loose_contract_measures_actual_parent_scale_and_radial_bound(){
     assert_eq!(row(&short_check)["status"],"nativeLooseUnsimulated","{short_check}");
     assert_eq!(short_check["blocking"],false);
     r["motion"]["clips"]["act"]["tracks"]["bone:loose_belly.translation"]=json!([[0,0.18,0,0],[1,0.18,0,0]]);
-    let err=pipeline::build_asset(&Recipe::from_value(r.clone()).unwrap(),&opts).err().unwrap().to_string();
-    assert!(err.contains("native loose")&&err.contains("/loose/belly/max"),"{err}");
+    let err=pipeline::build_asset(&Recipe::from_value(r.clone()).unwrap(),&opts).err().unwrap();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("motion.jointIntent","/loose/belly/max"));assert!(d.received.as_ref().unwrap()["displacement"].as_f64().unwrap()>d.allowed["maximum"].as_f64().unwrap());
     r["motion"]["clips"]["act"]["tracks"]["bone:loose_belly.translation"]=json!([[0,0,0,0],[1,0,0,0]]);
     r["motion"]["clips"]["act"]["tracks"]["bone:loose_belly.rotation"]=json!([[0,10,0,0],[1,10,0,0]]);
     assert!(pipeline::build_asset(&Recipe::from_value(r).unwrap(),&opts).is_err());

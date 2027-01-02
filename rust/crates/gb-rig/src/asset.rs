@@ -438,14 +438,15 @@ pub(crate) fn fit_contacts(lay: &Layout, bones: &[Bone], bone_index: &HashMap<St
 pub const MAX_SMOOTHING: usize = 100;
 
 pub fn validate_smoothing(value: f64, path: &str) -> Result<usize> {
-    ensure!(value.is_finite() && value >= 0.0 && value.fract() == 0.0 && value <= MAX_SMOOTHING as f64,
-        "{path} requested {value} smoothing rounds; limit is {MAX_SMOOTHING} whole rounds (minimum 0)");
+    if !(value.is_finite()&&value>=0.0&&value.fract()==0.0&&value<=MAX_SMOOTHING as f64){
+        return Err(gb_core::diagnostic::Diagnostic::error("rig.smoothingLimit","smoothing",path,"smoothing rounds outside supported whole count",Some(if value.is_finite(){serde_json::json!(value)}else{serde_json::json!(value.to_string())}),serde_json::json!({"type":"integer","minimum":0,"maximum":MAX_SMOOTHING})).into());
+    }
     Ok(value as usize)
 }
 
 fn smoothing_rounds(recipe: &Recipe, opts: &AssembleOptions) -> Result<usize> {
     if let Some(n) = opts.smoothing {
-        ensure!(n <= MAX_SMOOTHING, "--smoothing requested {n} rounds; limit is {MAX_SMOOTHING} (minimum 0)");
+        if n>MAX_SMOOTHING {return Err(gb_core::diagnostic::Diagnostic::error("rig.smoothingLimit","smoothing","--smoothing","smoothing rounds outside supported whole count",Some(serde_json::json!(n)),serde_json::json!({"type":"integer","minimum":0,"maximum":MAX_SMOOTHING})).into());}
         return Ok(n);
     }
     let clay = recipe.get("clay");

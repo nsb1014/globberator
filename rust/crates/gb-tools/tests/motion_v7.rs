@@ -159,8 +159,9 @@ fn plan_discovery_and_bake_share_one_route() {
         let list=cli(&["motion","list",file.to_str().unwrap()]).unwrap();
         for old in ["gallop","sniff"]{
             assert!(!list["available"].as_array().unwrap().contains(&json!(old)),"{name} {old}: {list}");
-            let err=cli(&["motion","plan",file.to_str().unwrap(),"--clips",old]).unwrap_err().to_string();
-            assert!(err.contains("motion.unavailable"),"{err}");
+            let err=cli(&["motion","plan",file.to_str().unwrap(),"--clips",old]).unwrap_err();
+            let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+            assert_eq!(d.code,"motion.unavailable");assert_eq!(d.path,format!("/motion/clips/{old}"));assert_eq!(d.received,Some(json!(old)));assert!(!d.allowed["enum"].as_array().unwrap().contains(&json!(old)));
         }
     }
 }
@@ -319,8 +320,9 @@ fn typed_ops_validate_units_order_contacts_and_conflicts() {
     let e = with(json!([
         {"id": "a", "op": "compress", "limb": "middle_L", "amount": 0.5, "start": 0.2, "end": 0.6},
         {"id": "b", "op": "oscillate", "chain": "middle_L", "axis": "bend", "amp": 10, "start": 0.4, "end": 0.9}
-    ]), json!({})).unwrap_err().to_string();
-    assert!(e.contains("motion.conflict") && e.contains("chain middle_L") && e.contains("middle_lower_L") && e.contains("0.4–0.6 s"), "{e}");
+    ]),json!({})).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("motion.conflict","/motion/clips/sway/ops"));
+    let got=d.received.as_ref().unwrap();assert_eq!(got["chain"],"middle_L");assert_eq!(got["bone"],"middle_lower_L");assert_eq!(got["interval"],json!([0.4,0.6]));assert_eq!(got["ops"],json!(["a","b"]));
     // add or a higher-priority override resolves it; equal overrides do not.
     for resolve in [json!({"blend": "add"}), json!({"blend": "override", "priority": 1})] {
         let mut b = json!({"id": "b", "op": "oscillate", "chain": "middle_L", "axis": "bend", "amp": 10, "start": 0.4, "end": 0.9});
@@ -329,22 +331,21 @@ fn typed_ops_validate_units_order_contacts_and_conflicts() {
     }
     // A hand-authored bone track counts as a write too.
     let e = with(json!([{"id": "a", "op": "compress", "limb": "middle_L", "start": 0.2, "end": 0.6}]),
-        json!({"tracks": {"bone:middle_lower_L.rotation": [[0.0, 0, 0, 0], [1.0, 10, 0, 0]]}})).unwrap_err().to_string();
-    assert!(e.contains("tracks.bone:middle_lower_L.rotation") && e.contains("0.2–0.6 s"), "{e}");
+        json!({"tracks":{"bone:middle_lower_L.rotation":[[0.0,0,0,0],[1.0,10,0,0]]}})).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("motion.conflict","/motion/clips/sway/ops"));
+    let got=d.received.as_ref().unwrap();assert_eq!(got["bone"],"middle_lower_L");assert_eq!(got["ops"],json!(["a","tracks.bone:middle_lower_L.rotation"]));assert_eq!(got["interval"],json!([0.2,0.6]));
     // Dependency order, cycles, contact alternation, units and fields.
-    for (ops, msg) in [
-        (json!([{"id": "a", "op": "grip", "limb": "fore_R", "start": 0.0, "end": 0.5},
-                {"id": "b", "op": "grip", "limb": "fore_L", "start": 0.3, "end": 0.6, "after": "a"}]), "before \"a\" ends"),
-        (json!([{"id": "a", "op": "follow", "chain": "tail", "source": "b"},
-                {"id": "b", "op": "follow", "chain": "spine", "source": "a"}]), "dependency cycle"),
-        (json!([{"id": "p1", "op": "plant", "limb": "fore_L", "at": 0.2}, {"id": "p2", "op": "plant", "limb": "fore_L", "at": 0.4}]), "two footdown events in a row"),
-        (json!([{"op": "oscillate", "chain": "tail", "period": 0.5, "cycles": 2}]), "give cycles or period"),
-        (json!([{"op": "grip", "limb": "fore_R", "end": 2.0}]), "after the clip length"),
-        (json!([{"op": "grip", "limb": "fore_R", "speed": 2}]), "unknown field for grip"),
-        (json!([{"op": "balance", "swings": ["x"]}]), "no op \"x\""),
+    for (ops,code,path,received) in [
+        (json!([{"id":"a","op":"grip","limb":"fore_R","start":0.0,"end":0.5},{"id":"b","op":"grip","limb":"fore_L","start":0.3,"end":0.6,"after":"a"}]),"motion.opDependencyTime","1/start",json!({"start":0.3,"dependency":"a","dependencyEnd":0.5})),
+        (json!([{"id":"a","op":"follow","chain":"tail","source":"b"},{"id":"b","op":"follow","chain":"spine","source":"a"}]),"motion.opCycle","0",json!({"op":"a","active":["a","b"]})),
+        (json!([{"id":"p1","op":"plant","limb":"fore_L","at":0.2},{"id":"p2","op":"plant","limb":"fore_L","at":0.4}]),"motion.contactAlternation","1/op",json!({"limb":"fore_L","event":"footdown","previousOp":"p1","time":0.4})),
+        (json!([{"op":"oscillate","chain":"tail","period":0.5,"cycles":2}]),"motion.opCycleChoice","0",json!({"cycles":2.0,"period":0.5})),
+        (json!([{"op":"grip","limb":"fore_R","end":2.0}]),"motion.opEnd","0/end",json!(2.0)),
+        (json!([{"op":"grip","limb":"fore_R","speed":2}]),"motion.opField","0/speed",json!("speed")),
+        (json!([{"op":"balance","swings":["x"]}]),"motion.opUnknownSwing","0/swings",json!("x")),
     ] {
-        let e = with(ops, json!({})).unwrap_err().to_string();
-        assert!(e.contains(msg), "{msg}: {e}");
+        let e=with(ops,json!({})).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!(d.code,code);assert_eq!(d.path,format!("/motion/clips/sway/ops/{path}"));assert_eq!(d.received,Some(received));
     }
 
 }
@@ -504,8 +505,11 @@ fn seeded_faults_name_the_chain_and_interval() {
     invalid["motion"]["include"]=json!(["reversed"]);
     let invalid_path=tmp.join("invalid-hinge.json");
     write_json(&invalid_path,&invalid);
-    let err=cli(&["build",invalid_path.to_str().unwrap(),"--out",tmp.join("refused").to_str().unwrap(),"--lods","6000,3000,1200","--texture","128"]).unwrap_err().to_string();
-    assert!(err.contains("motion.jointIntent")&&err.contains("middle_lower_L"),"{err}");
+    let err=cli(&["build",invalid_path.to_str().unwrap(),"--out",tmp.join("refused").to_str().unwrap(),"--lods","6000,3000,1200","--texture","128"]).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.id.as_str()),("motion.jointIntent","middle_lower_L"));
+    assert_eq!(d.received.as_ref().unwrap()["clip"],"reversed");
+    assert!(d.received.as_ref().unwrap()["excessDegrees"].as_f64().unwrap()>d.allowed["excessDegrees"]["maximum"].as_f64().unwrap());
     v["motion"]["clips"]["reversed"]=clean;
     v["motion"]["include"]=json!(["stride_short","slip","doubled","reversed"]);
     let r = tmp.join("faults.json");
@@ -583,8 +587,9 @@ fn seeded_faults_name_the_chain_and_interval() {
     clash["motion"]["include"] = json!(["clash"]);
     let rc = tmp.join("clash.json");
     write_json(&rc, &clash);
-    let e = cli(&["build", rc.to_str().unwrap(), "--out", tmp.join("c").to_str().unwrap()]).unwrap_err().to_string();
-    assert!(e.contains("motion.conflict") && e.contains("middle_L"), "{e}");
+    let e=cli(&["build",rc.to_str().unwrap(),"--out",tmp.join("c").to_str().unwrap()]).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("motion.conflict","/motion/clips/clash/ops"));
+    assert_eq!(d.received.as_ref().unwrap()["chain"],"middle_L");
     let glb = game(&tmp.join("h.json"), &tmp.join("h"), false);
     let c = audit(&glb, &rc);
     let conflict = findings(&c, "clash");
@@ -1026,14 +1031,19 @@ fn typed_contacts_are_checked_against_the_baked_pose() {
     let audit = audit(&glb, &tmp.join("keep.json"));
     assert!(findings(&audit, "g").is_empty(), "{}", audit["findings"]);
     // A plant while the base clip swings the foot is refused, with the reason.
-    let e = format!("{:#}", build("swing", json!([{"id": "late", "op": "plant", "limb": "fore_L", "at": 0.7},
-        {"id": "up", "op": "release", "limb": "fore_L", "at": 0.9}])).unwrap_err());
-    assert!(e.contains("motion.typedContact") && e.contains("plant \"late\" holds fore_L") && e.contains("not planted"), "{e}");
+    let e=build("swing",json!([{"id":"late","op":"plant","limb":"fore_L","at":0.7},{"id":"up","op":"release","limb":"fore_L","at":0.9}])).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.id.as_str(),d.path.as_str()),("motion.plantNotPlanted","late","/motion/clips/g/ops/0"));
+    let got=d.received.as_ref().unwrap();assert_eq!(got["limb"],"fore_L");assert_eq!(got["stance"],false);assert_eq!(d.allowed["properties"]["stance"]["const"],true);
+    assert!((0.7..0.9).contains(&got["time"].as_f64().unwrap()));
     // A body edit that lifts the planted foot is refused and named.
     let mut ops = hold.as_array().unwrap().clone();
     ops.push(json!({"id": "rear", "op": "oscillate", "chain": "spine", "axis": "pitch", "amp": 25, "cycles": 1}));
-    let e = format!("{:#}", build("lift", json!(ops)).unwrap_err());
-    assert!(e.contains("motion.typedContact")&&e.contains("fore_L"),"{e}");
+    let e=build("lift",json!(ops)).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert!(matches!(d.code,"motion.plantNotPlanted"|"motion.plantDrift"));
+    assert_eq!((d.id.as_str(),d.path.as_str()),("hold","/motion/clips/g/ops/0"));
+    assert_eq!(d.received.as_ref().unwrap()["limb"],"fore_L");
 }
 
 /// The hexapod whose mounts follow the trunk frame,

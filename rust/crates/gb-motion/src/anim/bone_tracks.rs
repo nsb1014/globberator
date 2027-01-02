@@ -79,6 +79,7 @@ pub(super) struct BoneTrack {
     /// Opt-in continuity; stores the authored channel name for diagnostics.
     continuous: Option<String>,
     rotation: Option<RotationKeys>,
+    source: Option<String>,
 }
 
 impl BoneTrack {
@@ -110,15 +111,15 @@ impl BoneTrack {
                     return Err(wrong("motion.glideRange",format!("{source}/{i}/{}",j+1),"glide value is outside its range",json!(d),json!({"type":"number","minimum":least-1e-9,"maximum":most+1e-9})).into());
                 }
             } }
-            return Ok(Self { bones: vec![glide], channel: Channel::Glide, keys: rows.iter().map(|r| [r[0], r[1], r.get(2).copied().unwrap_or(0.), 0.]).collect(), delay: 0., phase, turn: QID, under: vec![], by: None, continuous: None, rotation: None });
+            return Ok(Self { bones: vec![glide], channel: Channel::Glide, keys: rows.iter().map(|r| [r[0], r[1], r.get(2).copied().unwrap_or(0.), 0.]).collect(), delay: 0., phase, turn: QID, under: vec![], by: None, continuous: None, rotation: None, source:Some(source.into()) });
         }
         if channel == Channel::Slide {
             let b = names.iter().position(|s| s == bone).ok_or_else(||wrong("motion.unknownBone",source.into(),"unknown bone",json!(bone),json!({"enum":names})))?;
             let (_, axis, [least, most]) = ways.slides.iter().find(|s| s.0 == b)
                 .with_context(|| format!("{bone} does not slide; give its part params.slide {{axis, range}}"))?;
             let keys: Vec<[f64; 2]> = serde_json::from_value(value.clone()).context("expected [[t, distance], ...]")?;
-            for [t, d] in &keys {
-                ensure!((least - 1e-9..=most + 1e-9).contains(d), "{d} at {t} is past the slide's limits, {least} to {most}");
+            for (i,[_t,d]) in keys.iter().enumerate() {
+                ensure!((least - 1e-9..=most + 1e-9).contains(d),wrong("motion.slideRange",format!("{source}/{i}/1"),"slide value outside range",json!(d),json!({"minimum":least-1e-9,"maximum":most+1e-9})));
             }
             let keys: Vec<[f64; 4]> = keys.iter().map(|[t, d]| [*t, axis[0] * d, axis[1] * d, axis[2] * d]).collect();
             let mut track=Self::parse(&format!("{bone}.translation"),&serde_json::json!(keys),names,parents,phase,ways,source)?;
@@ -143,7 +144,7 @@ impl BoneTrack {
                     "unknown bone track option {field:?}"
                 );
             }
-            if continuous_mode(value)? {
+            if continuous_mode(value,source)? {
                 continuous=Some(format!("bone:{name}"));
             }
             if let Some(chain) = obj.get("chain") {
@@ -182,7 +183,7 @@ impl BoneTrack {
             "bone track values and delay must fit glTF numbers"
         );
         if continuous.is_some() { numeric_times(&keys)?; }
-        let rotation = if continuous.is_some() && channel==Channel::Rotation {Some(RotationKeys::new(&keys)?)} else {None};
+        let rotation = if continuous.is_some() && channel==Channel::Rotation {Some(RotationKeys::new(&keys,source)?)} else {None};
         Ok(Self {
             bones,
             channel,
@@ -193,7 +194,7 @@ impl BoneTrack {
             under: vec![],
             by: None,
             continuous,
-            rotation,
+            rotation, source:Some(source.into()),
         })
     }
 
@@ -202,26 +203,26 @@ impl BoneTrack {
     /// `under` are the bones just above it that the pose leaves alone, from the top.
     pub(super) fn pose(bone: usize, turn: Quat, under: Vec<usize>, range: [f64; 2]) -> Self {
         let keys = vec![[range[0], 0., 0., 0.], [range[1], 1., 0., 0.]];
-        Self { bones: vec![bone], channel: Channel::Pose, keys, delay: 0., phase: true, turn, under, by: None, continuous: None, rotation: None }
+        Self { bones: vec![bone], channel: Channel::Pose, keys, delay: 0., phase: true, turn, under, by: None, continuous: None, rotation: None, source:None }
     }
 
     /// `shape:NAME`, or both sides of a paired shape written without its side.
-    pub(super) fn shape(name: &str, value: &Value, shapes: &[String], phase: bool) -> Result<Self> {
+    pub(super) fn shape(name: &str, value: &Value, shapes: &[String], phase: bool,source:&str) -> Result<Self> {
         let named = |n: String| shapes.iter().position(|s| *s == n);
         let bones: Vec<usize> = match named(name.into()) { Some(i) => vec![i], None => ["_L", "_R"].iter().filter_map(|s| named(format!("{name}{s}"))).collect() };
-        ensure!(!bones.is_empty(), "no shape {name:?}; shapes: {}", if shapes.is_empty() { "none (add them under the recipe's shapes)".into() } else { shapes.join(", ") });
+        ensure!(!bones.is_empty(),Diagnostic::error("motion.unknownShape",name,source,"unknown shape",Some(json!(name)),json!({"enum":shapes})));
         let mut continuous=None;
         let values=if let Some(obj)=value.as_object() {
             for k in obj.keys() { ensure!(SHAPE_OPTIONS.iter().any(|f| f.key == k.as_str()), "unknown shape track option {k:?}"); }
-            if continuous_mode(value)? { continuous=Some(format!("shape:{name}")); }
+            if continuous_mode(value,source)? { continuous=Some(format!("shape:{name}")); }
             obj.get("keys").context("missing shape keys")?
         } else { value };
         let rows: Vec<[f64; 2]> = serde_json::from_value(values.clone()).context("expected [[t, how far on], ...]")?;
         ensure!(!rows.is_empty() && rows[0][0] >= 0. && rows.windows(2).all(|w| w[0][0] < w[1][0]) && (!phase || rows.last().unwrap()[0] <= 1.), "expected keys in strictly increasing order, starting at or after zero{}", if phase { " and ending by 1" } else { "" });
-        ensure!(rows.iter().all(|r| (0. ..=1.).contains(&r[1])), "a shape goes from 0 to 1");
+        if let Some((i,r))=rows.iter().enumerate().find(|(_,r)|!(0. ..=1.).contains(&r[1])){return Err(Diagnostic::error("motion.shapeTrackRange",name,format!("{source}{}/{i}/1",if value.is_object(){"/keys"}else{""}),"shape weight outside range",Some(json!(r[1])),json!({"minimum":0,"maximum":1})).into());}
         let keys:Vec<_> = rows.iter().map(|r| [r[0], r[1], 0., 0.]).collect();
         if continuous.is_some() { numeric_times(&keys)?; }
-        Ok(Self { bones, channel: Channel::Shape, keys, delay: 0., phase, turn: QID, under: vec![], by: None, continuous, rotation: None })
+        Ok(Self { bones, channel: Channel::Shape, keys, delay: 0., phase, turn: QID, under: vec![], by: None, continuous, rotation: None, source:Some(source.into()) })
     }
 
     pub(super) fn shapes(&self) -> bool { self.channel == Channel::Shape }
@@ -268,9 +269,9 @@ impl BoneTrack {
         if let Some(name)=&self.continuous {
             if looped {
                 let period=if self.phase {1.} else {duration};
-                ensure!(self.keys.last().unwrap()[0] <= period, "{name}: continuous loop keys must fit its period {period}");
-                ensure!(self.rotation.as_ref().map_or_else(||self.keys[0][1..] == self.keys.last().unwrap()[1..],RotationKeys::closed),
-                    "{name}: continuous local loop first and last values must match (physical orientations for rotations); close the track or use a one-shot");
+                let source=self.source.as_deref().unwrap_or("/motion/clips");
+                ensure!(self.keys.last().unwrap()[0] <= period,Diagnostic::error("motion.continuousPeriod",name,format!("{source}/keys/{}/0",self.keys.len()-1),"continuous loop key exceeds period",Some(json!(self.keys.last().unwrap()[0])),json!({"maximum":period})));
+                ensure!(self.rotation.as_ref().map_or_else(||self.keys[0][1..] == self.keys.last().unwrap()[1..],RotationKeys::closed),Diagnostic::error("motion.continuousClosure",name,source,"continuous local loop endpoints do not match",Some(json!({"first":self.keys[0],"last":self.keys.last().unwrap()})),json!({"description":"Equal endpoint values or physical orientations"})));
             }
         }
         Ok(())
@@ -339,7 +340,7 @@ impl BoneTrack {
             }
         }
 
-        if let Some(c)=&curve { c.check_sampling(period/frames as f64).with_context(||self.continuous.clone().unwrap_or_else(||"rotation".into()))?; }
+        if let Some(c)=&curve { c.check_sampling(period/frames as f64,self.source.as_deref().unwrap_or("/motion/clips")).with_context(||self.continuous.clone().unwrap_or_else(||"rotation".into()))?; }
 
         for (i, (rot, pos)) in q.iter_mut().zip(t).enumerate() {
             for (k, &b) in self.bones.iter().enumerate() {
@@ -387,12 +388,12 @@ impl BoneTrack {
 
 /// No ambiguity at the authoring boundary: implicit/explicit eased tracks
 /// retain the old pose-blocking sampler; continuous tracks explicitly opt in.
-fn continuous_mode(value: &Value) -> Result<bool> {
+fn continuous_mode(value: &Value,source:&str) -> Result<bool> {
     match value.get("interpolation") {
         None => Ok(false),
         Some(v) if v=="eased" => Ok(false),
         Some(v) if v=="continuous" => Ok(true),
-        _ => anyhow::bail!("interpolation must be eased or continuous"),
+        Some(v) => anyhow::bail!(Diagnostic::error("motion.interpolation","track",format!("{source}/interpolation"),"interpolation must be eased or continuous",Some(v.clone()),json!({"enum":["eased","continuous"]}))),
     }
 }
 

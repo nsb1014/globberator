@@ -77,8 +77,7 @@ impl Budget {
 }
 
 pub(crate) fn count(n:f64,name:&str)->Result<u64>{
-    ensure!(n.is_finite()&&n>=0.&&n<=MAX_KEYS as f64,
-        "motion.clips.{name}: estimated {n} keys exceeds aggregate limit {MAX_KEYS}; lower fps or shorten the clip");
+    ensure!(n.is_finite()&&n>=0.&&n<=MAX_KEYS as f64,Diagnostic::error("motion.keyBudget",name,format!("/motion/clips/{}",pointer(name)),"estimated key count outside budget",Some(json!(n)),json!({"type":"number","minimum":0,"maximum":MAX_KEYS})));
     Ok(n.ceil() as u64)
 }
 

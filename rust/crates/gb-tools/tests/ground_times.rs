@@ -105,8 +105,13 @@ fn only_a_plant_says_it_stands_on_the_ground() {
     let report = said(plant.clone(), Value::Null, 0.).unwrap();
     assert_eq!(report["grounded"], true);
     assert_eq!(report["typedContacts"][0]["verified"], true);
-    let err = said(plant, Value::Null, 0.15).unwrap_err().to_string();
-    assert!(err.contains("not planted") && err.contains("Plant and release check the baked contact; they do not hold the foot"), "{err}");
+    let err=said(plant,Value::Null,0.15).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("motion.plantNotPlanted","/motion/clips/act/ops/0","down"));
+    let got=d.received.as_ref().unwrap();
+    assert_eq!(got["limb"],"fore_L");assert_eq!(got["stance"],false);
+    assert!((0.1..=1.0).contains(&got["time"].as_f64().unwrap()));
+    assert_eq!(d.allowed["properties"]["stance"]["const"],true);
 }
 
 #[test]
@@ -116,17 +121,24 @@ fn mistakes_are_named() {
     let e = Recipe::from_value(malformed).unwrap_err();
     let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
     assert_eq!((d.code,d.path.as_str()),("recipe.invalidField","/motion/clips/haul/ground"));
-    assert!(d.message.contains("\"ice\""),"{d:?}");
-    for (ground,code,path,values) in [
-        (json!([]),"motion.groundEmpty","/motion/clips/haul/ground",vec![]),
-        (json!([[1,3]]),"motion.groundIntervalBounds","/motion/clips/haul/ground/0",vec!["[1, 3]","2"]),
-        (json!([[1,0.5]]),"motion.groundIntervalOrder","/motion/clips/haul/ground/0",vec!["[1, 0.5]"]),
-        (json!([[0,1],[0.5,2]]),"motion.groundIntervalOverlap","/motion/clips/haul/ground/1",vec!["[0.5, 2]","1"]),
+    assert_eq!(d.received,Some(json!("ice")));assert!(d.allowed.is_object());
+    for (ground,code,path,received) in [
+        (json!([]),"motion.groundEmpty","/motion/clips/haul/ground",json!([])),
+        (json!([[1,3]]),"motion.groundIntervalBounds","/motion/clips/haul/ground/0",json!([1.0,3.0])),
+        (json!([[1,0.5]]),"motion.groundIntervalOrder","/motion/clips/haul/ground/0",json!([1.0,0.5])),
+        (json!([[0,1],[0.5,2]]),"motion.groundIntervalOverlap","/motion/clips/haul/ground/1",json!([0.5,2.0])),
     ]{
         let err=judged(&named(ground.clone())).err().unwrap_or_else(||panic!("{ground} built"));
         let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{ground}: {err:#}"));
         assert_eq!((d.code,d.path.as_str(),d.id.as_str()),(code,path,"haul"),"{ground}: {err:#}");
-        for value in values {assert!(d.message.contains(value),"{ground}: {d:?}");}
+        assert_eq!(d.received,Some(received));
+        match code {
+            "motion.groundEmpty"=>assert_eq!(d.allowed["anyOf"][1]["minItems"],1),
+            "motion.groundIntervalBounds"=>assert!((d.allowed["prefixItems"][1]["maximum"].as_f64().unwrap()-2.0).abs()<1e-5),
+            "motion.groundIntervalOrder"=>assert_eq!(d.allowed["prefixItems"][1]["exclusiveMinimum"],1.0),
+            "motion.groundIntervalOverlap"=>assert_eq!(d.allowed["prefixItems"][0]["exclusiveMinimum"],1.0),
+            _=>unreachable!(),
+        }
     }
 }
 

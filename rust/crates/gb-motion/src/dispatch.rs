@@ -79,7 +79,7 @@ pub(crate) fn validate_spec(name: &str, raw: &Value) -> Result<()> {
     ensure!(crate::capability::authored(raw), "motion.unavailable: {at} has no authored motion; supported declaration fields: tracks, ops, copy, blend, drift, rootMotion");
     if let Some(length)=raw.get("length") { ensure!(length.as_f64().is_some_and(|x|x.is_finite()&&x>0.), "{at}.length: expected positive seconds"); }
     if let Some(looped)=raw.get("loop") { ensure!(looped.is_boolean(), "{at}.loop: expected true or false"); }
-    if let Some(tracks)=raw.get("tracks") { ensure!(tracks.is_object(), "{at}.tracks: expected an object"); }
+    if let Some(tracks)=raw.get("tracks") { ensure!(tracks.is_object(),Diagnostic::error("motion.tracksType",name,format!("/motion/clips/{}/tracks",pointer(name)),"expected an object",Some(tracks.clone()),json!({"type":"object"}))); }
     Ok(())
 }
 

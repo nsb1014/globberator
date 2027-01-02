@@ -3,15 +3,23 @@
 //! OS sandbox: it does not defend against concurrent changes to the filesystem.
 use std::{ffi::OsString, fs, io, path::{Component, Path, PathBuf}, sync::{Mutex, OnceLock}};
 
+use crate::diagnostic::Diagnostic;
+use serde_json::json;
+
 struct Scope {
     project: Option<PathBuf>,
     read_roots: Vec<PathBuf>,
-    denied: Mutex<Option<String>>,
+    denied: Mutex<Option<Diagnostic>>,
 }
 static SCOPE: OnceLock<Scope> = OnceLock::new();
 const PROJECT_HINT: &str = "Set GLOBBERATOR_PROJECT to the absolute project folder (or launch globberator mcp --project DIR). Extra read-only folders can be configured at launch with --read-root DIR or GLOBBERATOR_READ_ROOTS.";
 
 fn invalid(message: impl Into<String>) -> io::Error { io::Error::new(io::ErrorKind::InvalidInput, message.into()) }
+fn launch_directory(option: &str, path: &Path, e: io::Error) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, Diagnostic::error("file.launchDirectory", "mcp", option,
+        format!("MCP directory {}: {e}. {PROJECT_HINT}", path.display()), Some(json!(path.to_string_lossy())),
+        json!({"directory":true,"mustExist":true})))
+}
 fn directory(path: &Path) -> io::Result<PathBuf> {
     let path = fs::canonicalize(path)?;
     if !path.is_dir() { return Err(invalid(format!("{} is not a directory", path.display()))); }
@@ -44,10 +52,10 @@ pub fn initialize_mcp(args: &[String]) -> io::Result<()> {
     }
     let cwd = directory(&std::env::current_dir()?)?;
     let project = match project.or_else(|| std::env::var_os("GLOBBERATOR_PROJECT").map(PathBuf::from)) {
-        Some(p) => Some(directory(&p).map_err(|e| invalid(format!("MCP project {}: {e}. {PROJECT_HINT}", p.display())))?),
+        Some(p) => Some(directory(&p).map_err(|e| launch_directory("--project", &p, e))?),
         None => implicit_project(cwd, ["HOME", "USERPROFILE"].into_iter().filter_map(std::env::var_os).map(PathBuf::from).chain(std::env::home_dir())),
     };
-    let read_roots = extra.iter().map(|p| directory(p).map_err(|e| invalid(format!("MCP read-only folder {}: {e}. {PROJECT_HINT}", p.display())))).collect::<io::Result<Vec<_>>>()?;
+    let read_roots = extra.iter().map(|p| directory(p).map_err(|e| launch_directory("--read-root", p, e))).collect::<io::Result<Vec<_>>>()?;
     install(project, read_roots)
 }
 
@@ -123,18 +131,25 @@ pub fn begin_call() {
         // A poisoned authorization state is not a new, empty permission set.
     }
 }
-pub fn denied() -> Option<String> {
+fn poisoned_scope() -> Diagnostic {
+    Diagnostic::error("file.scopePoisoned", "mcp", "/fileAccess", POISONED_SCOPE,
+        Some(json!("poisoned")), json!({"const":"healthy"}))
+}
+pub fn denied() -> Option<Diagnostic> {
     SCOPE.get().and_then(|s| match s.denied.lock() {
         Ok(denied) => denied.clone(),
-        Err(_) => Some(POISONED_SCOPE.into()),
+        Err(_) => Some(poisoned_scope()),
     })
 }
 fn refusal(scope: &Scope, path: &Path, write: bool, why: &str) -> io::Error {
     let project = scope.project.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "not configured".into());
     let message = format!("MCP file access refused ({} {}): {why}. Project: {project}. {PROJECT_HINT}", if write { "write" } else { "read" }, path.display());
-    let Ok(mut first) = scope.denied.lock() else { return io::Error::new(io::ErrorKind::PermissionDenied, POISONED_SCOPE); };
-    if first.is_none() { *first = Some(message.clone()); }
-    io::Error::new(io::ErrorKind::PermissionDenied, message)
+    let Ok(mut first) = scope.denied.lock() else { return io::Error::new(io::ErrorKind::PermissionDenied, poisoned_scope()); };
+    let diagnostic = Diagnostic::error("file.scopeRefusal", "mcp", "/fileAccess", message,
+        Some(json!({"path":path.to_string_lossy(),"access":if write {"write"} else {"read"}})),
+        json!({"project":scope.project.as_ref().map(|p|p.to_string_lossy()),"readRoots":scope.read_roots.iter().map(|p|p.to_string_lossy()).collect::<Vec<_>>(),"regularFileOrDirectory":true}));
+    if first.is_none() { *first = Some(diagnostic.clone()); }
+    io::Error::new(io::ErrorKind::PermissionDenied, diagnostic)
 }
 
 /// Resolve existing path links, or a new path under its nearest real parent.
@@ -204,7 +219,7 @@ fn resolve(path: &Path) -> io::Result<PathBuf> {
 pub fn path(path: impl AsRef<Path>, write: bool) -> io::Result<PathBuf> {
     let path = path.as_ref();
     let Some(scope) = SCOPE.get() else { return Ok(path.to_path_buf()) };
-    if scope.denied.is_poisoned() { return Err(io::Error::new(io::ErrorKind::PermissionDenied, POISONED_SCOPE)); }
+    if scope.denied.is_poisoned() { return Err(io::Error::new(io::ErrorKind::PermissionDenied, poisoned_scope())); }
     let Some(project) = scope.project.as_ref() else { return Err(refusal(scope, path, write, "configure a project before using file tools")) };
     let real = resolve(path).map_err(|e| refusal(scope, path, write, &e.to_string()))?;
     if !real.starts_with(project) && (write || !scope.read_roots.iter().any(|p| real.starts_with(p))) {
@@ -718,7 +733,7 @@ mod tests {
         });
         assert!(stopped.is_err());
         begin_call();
-        assert_eq!(denied().as_deref(), Some(POISONED_SCOPE));
+        assert_eq!(denied().unwrap().code, "file.scopePoisoned");
         for write in [false, true] {
             assert_eq!(path(root.join("allowed.json"), write).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
         }

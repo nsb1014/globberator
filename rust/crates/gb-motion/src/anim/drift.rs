@@ -146,13 +146,13 @@ pub fn laid<'a>(clip: &str, spec: &'a Value) -> Result<Cow<'a, Value>> {
     for (name, d) in all {
         let at = || format!("{root}.{name}");
         let ptr= format!("/motion/clips/{}/drift/{}",gb_core::diagnostic::pointer(clip),gb_core::diagnostic::pointer(name));
-        for k in d.as_object().with_context(|| format!("{}: expected {{by, every, seed, chain}}", at()))?.keys() { ensure!(FIELDS.iter().any(|f| f.key == k.as_str()), "{}: unknown field {k:?} (valid: {})", at(), FIELDS.iter().map(|f| f.key).collect::<Vec<_>>().join(", ")); }
+        for k in d.as_object().with_context(|| format!("{}: expected {{by, every, seed, chain}}", at()))?.keys() { ensure!(FIELDS.iter().any(|f| f.key == k.as_str()),gb_core::diagnostic::Diagnostic::error("motion.driftField",clip,format!("{ptr}/{}",gb_core::diagnostic::pointer(k)),"unknown drift field",Some(json!(k)),json!({"enum":FIELDS.iter().map(|f|f.key).collect::<Vec<_>>() }))); }
         let by: Vec<f64> = match &d["by"] { Value::Number(n) => n.as_f64().into_iter().collect(), v => serde_json::from_value(v.clone()).unwrap_or_default() };
         let bone = name.strip_prefix("bone:").and_then(|n| n.rsplit_once('.'));
         let wide = match bone { Some((_, "rotation" | "translation")) => 3, _ if name.ends_with(".hand") => 3, _ => 1 };
-        ensure!(by.len() == wide && by.iter().all(|x| x.is_finite()), "{}: by is the most it moves{}", at(), if wide == 3 { ", [x, y, z]" } else { ", one number" });
-        let every = d["every"].as_f64().filter(|e| e.is_finite() && *e > 0.0).with_context(|| format!("{}: every is about how long it takes to change its mind, in {}", at(), if phase { "shares of the cycle" } else { "seconds" }))?;
-        ensure!(every <= 0.5 * length + 1e-9, "{}: every {every} is too long for a clip of {length}; use at most half of it", at());
+        ensure!(by.len() == wide && by.iter().all(|x| x.is_finite()),gb_core::diagnostic::Diagnostic::error("motion.driftBy",clip,format!("{ptr}/by"),"drift amplitude channel width mismatch",d.get("by").cloned(),if wide==1{json!({"anyOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":1,"items":{"type":"number"}}]})}else{json!({"type":"array","minItems":wide,"maxItems":wide,"items":{"type":"number"}})}));
+        let every = d["every"].as_f64().filter(|e| e.is_finite() && *e > 0.0).ok_or_else(||gb_core::diagnostic::Diagnostic::error("motion.driftEvery",clip,format!("{ptr}/every"),"expected positive drift interval",d.get("every").cloned(),json!({"type":"number","exclusiveMinimum":0})))?;
+        ensure!(every <= 0.5 * length + 1e-9,gb_core::diagnostic::Diagnostic::error("motion.driftEvery",clip,format!("{ptr}/every"),"drift interval exceeds half clip duration",Some(json!(every)),json!({"maximum":0.5*length+1e-9})));
         if every*8.0<length/steps as f64*64.0 {return Err(gb_core::diagnostic::Diagnostic::error("motion.driftEvery",clip,format!("{ptr}/every"),"drift interval is shorter than sample spacing permits",Some(json!(every)),json!({"type":"number","minimum":length/steps as f64*8.0})).into());}
         let cells = (length / every).round().max(2.0) as usize;
         let own = d.get("seed").map_or(Ok(0), |s| s.as_u64().with_context(|| format!("{}: seed is a whole number", at())))?;

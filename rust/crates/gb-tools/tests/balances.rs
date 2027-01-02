@@ -220,9 +220,11 @@ fn what_is_held_carries_the_rest() {
     }
     let part = balance(&dir, &r, &["--clip", "cruise", "--held", &format!("fin@0-{}", length / 2.0)]).unwrap();
     near(n(&part["heldUpBy"]["held"]), 0.5, 0.03, "half the time");
-    for (held, says) in [("wing", "nothing is called"), ("fin@2-1", "NAME@FROM-TO"), ("fin@0-99", "seconds up to")] {
-        let e = format!("{:#}", balance(&dir, &r, &["--clip", "cruise", "--held", held]).unwrap_err());
-        assert!(e.contains("--held") && e.contains(says), "{e}");
+    for (held,code) in [("wing","swing.unknownSelection"),("fin@2-1","balance.heldInterval"),("fin@0-99","balance.heldInterval")] {
+        let e=balance(&dir,&r,&["--clip","cruise","--held",held]).unwrap_err();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str(),d.received.clone()),(code,"--held",Some(json!(held))));
+        if code=="balance.heldInterval"{assert!((n(&d.allowed["maximumTime"])-length).abs()<1e-5);assert_eq!(d.allowed["increasing"],true);}
     }
 }
 

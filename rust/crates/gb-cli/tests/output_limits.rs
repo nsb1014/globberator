@@ -23,18 +23,37 @@ fn refuses_output_resource_requests_before_writing() {
     let mut stdin=child.stdin.take().unwrap();
     let mut stdout=BufReader::new(child.stdout.take().unwrap());
     let cases=[
-        (vec!["build","model.json","--out","oversized","--texture","16384"],"build",json!({"recipe":"model.json","out":"oversized","texture":16384}),["--texture","16384","8192"],"oversized"),
-        (vec!["build","model.json","--out","too-smooth","--smoothing","1000000000"],"build",json!({"recipe":"model.json","out":"too-smooth","smoothing":1000000000}),["--smoothing","1000000000","100"],"too-smooth"),
-        (vec!["build","model.json","--out","too-many-rays","--ao-rays","1000000000"],"build",json!({"recipe":"model.json","out":"too-many-rays","ao_rays":1000000000}),["--ao-rays","1000000000","1024"],"too-many-rays"),
-        (vec!["build","model.json","--out","fractional-rays","--ao-rays","1.5"],"build",json!({"recipe":"model.json","out":"fractional-rays","ao_rays":1.5}),["--ao-rays","1.5","1024"],"fractional-rays"),
-        (vec!["video","model.json","--out","huge.mp4","--seconds","1000000"],"video",json!({"recipe":"model.json","out":"huge.mp4","seconds":1000000}),["--seconds","30000000","18000"],"huge.mp4"),
-        (vec!["video","model.json","--out","many.mp4","--seconds","400","--clips","a,b"],"video",json!({"recipe":"model.json","out":"many.mp4","seconds":400,"clips":"a,b"}),["--seconds","24000","18000"],"many.mp4"),
+        (vec!["build","model.json","--out","oversized","--texture","16384"],"build",json!({"recipe":"model.json","out":"oversized","texture":16384}),"oversized"),
+        (vec!["build","model.json","--out","too-smooth","--smoothing","1000000000"],"build",json!({"recipe":"model.json","out":"too-smooth","smoothing":1000000000}),"too-smooth"),
+        (vec!["build","model.json","--out","too-many-rays","--ao-rays","1000000000"],"build",json!({"recipe":"model.json","out":"too-many-rays","ao_rays":1000000000}),"too-many-rays"),
+        (vec!["build","model.json","--out","fractional-rays","--ao-rays","1.5"],"build",json!({"recipe":"model.json","out":"fractional-rays","ao_rays":1.5}),"fractional-rays"),
+        (vec!["video","model.json","--out","huge.mp4","--seconds","1000000"],"video",json!({"recipe":"model.json","out":"huge.mp4","seconds":1000000}),"huge.mp4"),
+        (vec!["video","model.json","--out","many.mp4","--seconds","400","--clips","a,b"],"video",json!({"recipe":"model.json","out":"many.mp4","seconds":400,"clips":"a,b"}),"many.mp4"),
     ];
-    for (i,(args,action,mcp,expected,file)) in cases.into_iter().enumerate() {
+    for (i,(args,action,mcp,file)) in cases.into_iter().enumerate() {
         let result=Command::new(BIN).current_dir(p).args(args).output().unwrap();
         assert!(!result.status.success(),"{action} accepted unsafe request");
         let error=format!("{}{}",String::from_utf8_lossy(&result.stdout),String::from_utf8_lossy(&result.stderr));
-        for key in expected { assert!(error.contains(key),"{key}: {error}"); }
+        let v:Value=serde_json::from_str(&error).unwrap();
+        let diagnostic=&v["diagnostic"];
+        let (code,path,actual,maximum)=match i {
+            0=>("build.textureRange","--texture",16384.,8192.),
+            1=>("rig.smoothingLimit","--smoothing",1000000000.,100.),
+            2=>("build.aoRaysRange","--ao-rays",1000000000.,1024.),
+            3=>("build.aoRaysRange","--ao-rays",1.5,1024.),
+            4=>("video.frameBudget","--seconds",30000000.,18000.),
+            5=>("video.frameBudget","--seconds",24000.,18000.),
+            _=>unreachable!(),
+        };
+        assert_eq!(diagnostic["code"],code,"{v}");
+        assert_eq!(diagnostic["path"],path);
+        if i>=4 {
+            assert_eq!(diagnostic["received"]["frames"].as_f64(),Some(actual));
+            assert_eq!(diagnostic["allowed"]["frames"]["maximum"].as_f64(),Some(maximum));
+        } else {
+            assert_eq!(diagnostic["received"].as_f64(),Some(actual));
+            assert_eq!(diagnostic["allowed"]["maximum"].as_f64(),Some(maximum));
+        }
         assert!(!p.join(file).exists(),"CLI created output for unsafe request");
         writeln!(stdin,"{}",json!({"jsonrpc":"2.0","id":i+1,"method":"tools/call","params":{"name":action,"arguments":mcp}})).unwrap();
         stdin.flush().unwrap();
@@ -42,9 +61,15 @@ fn refuses_output_resource_requests_before_writing() {
         let reply: Value=serde_json::from_str(&line).unwrap();
         assert_eq!(reply["result"]["isError"],true,"{reply}");
         let error=reply["result"]["content"][0]["text"].as_str().unwrap();
+        let mcp:Value=serde_json::from_str(error).unwrap();
+        let d=&mcp["diagnostic"];
         // AO rays is a CLI-only setting, so the server refuses the key itself.
-        if expected[0]=="--ao-rays" { assert!(error.contains("ao_rays"),"{error}"); }
-        else { for key in expected { assert!(error.contains(key),"{key}: {error}"); } }
+        if path=="--ao-rays" {
+            assert_eq!(d["code"],"argument.unknown","{mcp}");
+            assert_eq!(d["path"],"/ao_rays");
+            assert_eq!(d["received"],"ao_rays");
+            assert!(!d["allowed"]["enum"].as_array().unwrap().contains(&json!("ao_rays")));
+        } else { assert_eq!(d,diagnostic,"{mcp}"); }
         assert!(!p.join(file).exists(),"MCP created output for unsafe request");
     }
     drop(stdin);

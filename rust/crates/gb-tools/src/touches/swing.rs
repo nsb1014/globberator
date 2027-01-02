@@ -50,7 +50,7 @@ const TWISTS: f64 = 1.0;
 pub(super) fn named(asset: &Asset, recipe: &Recipe, name: &str) -> Result<Vec<usize>> {
     named_at(asset,recipe,name,"--part")
 }
-fn named_at(asset: &Asset, recipe: &Recipe, name: &str, option:&str) -> Result<Vec<usize>> {
+pub(super) fn named_at(asset: &Asset, recipe: &Recipe, name: &str, option:&str) -> Result<Vec<usize>> {
     let mut out = vec![];
     for part in recipe.parts() {
         let uid = j::s(part, "uid").unwrap_or("");
@@ -136,7 +136,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     let hangs = !a.held.is_empty();
     let parts = if hangs { "the body".to_string() } else { a.parts.join(", ") };
     // Skin that can't be weighed counts as nothing, and would be left out without a word.
-    if hangs { for b in 0..asset.bones.len() { weights.known(&asset, b).map_err(|why| anyhow!("{why}; all of the body has to be weighed for --held"))?; } }
+    if hangs { for b in 0..asset.bones.len() { weights.known(&asset,b).map_err(|why|Diagnostic::error("swing.massRequired",name(b),"--held",why.to_string(),Some(json!(name(b))),json!({"massKnown":true})))?; } }
     let mut bones: Vec<usize> = if hangs { (0..asset.bones.len()).filter(|b| weights.bones[*b].mass != 0.0).collect() } else { vec![] };
     for p in &a.parts { bones.extend(named(&asset, &recipe, p)?); }
     bones.sort_unstable();
@@ -538,7 +538,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             let [far, turned, skin] = [0, 1, 2].map(|a| (0..looks.len()).map(|k| (seen[k][h][a], looks[k])).fold((0.0, 0.0), |m, x| if x.0 > m.0 { x } else { m }));
             // The file blends from one frame to the next, which cuts the corners of a quick clip.
             let at_frames = (0..looks.len()).step_by(2).all(|k| seen[k][h][0] <= within && seen[k][h][1] <= TWISTS);
-            ensure!(far.0 <= within && turned.0 <= TWISTS, "{} would be {} m from where the clip has it at {} s, and turned {} degrees at {} s. It may be {} m and {TWISTS} degrees. {}{}", name(b), round_sig(far.0, 3), r(far.1, 3), round_sig(turned.0, 3), r(turned.1, 3), round_sig(within, 3), if at_frames { "All frame samples are within both limits; a between-frame sample exceeds a limit." } else { "At least one frame sample exceeds a limit." }, if a.within.is_some() { " Position allowance is from --within." } else { "" });
+            ensure!(far.0 <= within && turned.0 <= TWISTS, Diagnostic::error("swing.heldPoseLimit",name(b),if a.within.is_some(){"--within"}else{"--held"},"held pose exceeds requested position or orientation tolerance",Some(json!({"straysM":far.0,"time":far.1,"straysDeg":turned.0,"turnTime":turned.1,"allFrameSamplesWithin":at_frames})),json!({"properties":{"straysM":{"maximum":within},"straysDeg":{"maximum":TWISTS}}})));
             Ok(json!({"bone": name(b), "straysM": round_sig(far.0, 2), "time": r(far.1, 4), "straysDeg": r(turned.0, 2), "turnTime": r(turned.1, 4), "skinMovesM": round_sig(skin.0, 2), "skinTime": r(skin.1, 4)}))
         }).collect::<Result<_>>()?;
         report["heldWithin"] = json!({"m": round_sig(within, 3), "deg": TWISTS});

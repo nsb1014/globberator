@@ -28,6 +28,7 @@ fn fit(r:&Value,o:&Value,label:&str)->anyhow::Result<(Value,std::path::PathBuf)>
     let dig=common::digest(&rp);
     let result=common::cli(&["motion","fit",rp.to_str().unwrap(),"--observations",op.to_str().unwrap(),"--out",out.to_str().unwrap()]);
     assert_eq!(common::digest(&rp),dig);
+    if result.is_err(){assert!(!out.join("recipe.json").exists() && !out.join("landmark_fit.json").exists());}
     result.map(|v|(v,out))
 }
 
@@ -138,16 +139,28 @@ fn actual_ordinary_tips_and_raised_contact_targets() {
         if name=="paw" {
             let mut bad=r.clone();
             bad["sockets"]=json!([{"name":"socket_fore_L","bone":"fore_paw_L","at":[0.,0.,0.]}]);
-            let e=fit(&bad,&o,"terminal-contact-override").unwrap_err().to_string();
-            assert!(e.contains("marker does not match recorder contact point"),"{e}");
+            let e=fit(&bad,&o,"terminal-contact-override").unwrap_err();
+            let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+            assert_eq!((d.code,d.path.as_str()),("fit.contactMarker","/contactAnchors/plant"));
+            assert_eq!(d.received.as_ref().unwrap()["marker"],"socket_fore_L");
+            assert_eq!(d.allowed["parent"]["const"],"fore_paw_L");
+            let actual:V3=serde_json::from_value(d.received.as_ref().unwrap()["position"].clone()).unwrap();
+            let expected:V3=serde_json::from_value(d.allowed["position"]["reference"].clone()).unwrap();
+            assert!(len(sub(actual,expected))*0.8>1e-7);
             let mut below=o.clone();below["contactAnchors"]["plant"]["heelM"][1]=json!(-floor-0.01);
-            let e=fit(&r,&below,"terminal-contact-below").unwrap_err().to_string();
-            assert!(e.contains("at or above recipeWorld floor"),"{e}");
+            let e=fit(&r,&below,"terminal-contact-below").unwrap_err();
+            let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+            assert_eq!((d.code,d.path.as_str()),("fit.anchorMarkerHeight","/contactAnchors/plant/heelM/1"));
+            assert_eq!(d.received,Some(below["contactAnchors"]["plant"]["heelM"][1].clone()));
+            assert!((d.allowed["minimum"].as_f64().unwrap()+floor+1e-6).abs()<1e-9);
             let mut bare=r.clone();bare["limbs"][0].as_object_mut().unwrap().remove("tip");
             let bare_asset=gb_rig::assemble(&Recipe::from_value(bare.clone()).unwrap(),&Default::default()).unwrap();
             assert_eq!(bare_asset.report["fittedContacts"]["fore_L"]["state"],"unavailable");
-            let e=fit(&bare,&o,"terminal-contact-bare").unwrap_err().to_string();
-            assert!(e.contains("measured mesh contact patch"),"{e}");
+            let e=fit(&bare,&o,"terminal-contact-bare").unwrap_err();
+            let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+            assert_eq!((d.code,d.path.as_str()),("fit.unmeasuredSupport","/contactAnchors/plant"));
+            assert_eq!(d.received,Some(json!({"support":"fore_L","state":"unavailable"})));
+            assert_eq!(d.allowed["properties"]["state"]["const"],"measured");
         }
     }
     assert!(midpoint_mismatch,"ordinary-tip parity fixture did not reproduce the archived discrepancy");

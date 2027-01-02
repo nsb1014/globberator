@@ -252,12 +252,11 @@ mod tests {
         gb_core::file_access::remove_file(src.join("test.report.json"))?;
         assert!(promote(&root, &src, "v1").is_err(), "the report's file is gone");
         gb_core::file_access::write(src.join("test.report.json"), "{}")?;
-        for (path, why) in [("/files/report", "no report"), ("/format", "not a delivery")] {
+        for (path, code) in [("/files/report", "project.deliveryFile"), ("/format", "project.deliveryFormat")] {
             let mut bad = made("passed");
             *bad.pointer_mut(path).unwrap() = Value::Null;
             gb_core::file_access::write(src.join("delivery.json"), bad.to_string())?;
-            let e = promote(&root, &src, "v1").unwrap_err().to_string();
-            assert!(e.contains(why), "{path}: {e}");
+            let e=promote(&root,&src,"v1").unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),(code,path));assert_eq!(d.received.as_ref(),Some(&Value::Null));assert!(!root.join("references/v1").exists());
         }
         state("passed")?;
         promote(&root, &src, "v1")?;

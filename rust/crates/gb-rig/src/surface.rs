@@ -1,7 +1,7 @@
 //! Keep surface connectivity independent of skeletal parenting. Even an
 //! unboned part can be meshed separately while following its host bone.
-use anyhow::{bail, Result};
-use gb_core::{json, math::V3};
+use anyhow::Result;
+use gb_core::{diagnostic::Diagnostic, json, math::V3};
 use serde_json::Value;
 use std::{
     collections::{HashMap, HashSet},
@@ -23,7 +23,7 @@ pub(crate) struct Surfaces {
 impl Surfaces {
     /// Record a boundary before a generator runs, so it includes its tips,
     /// subtractive primitives and everything else generated in this instance.
-    pub fn begin(&mut self, item: &Value, suffix: &str, start: usize) -> Result<()> {
+    pub fn begin(&mut self, item: &Value, suffix: &str, start: usize, list: &str, index: usize) -> Result<()> {
         let uid = json::s(item, "uid").unwrap();
         let host = json::s(item, "on").or_else(|| json::s(item, "onLimb"));
         let inherited = host
@@ -45,7 +45,9 @@ impl Surfaces {
                 self.names.push(format!("{uid}{suffix}"));
                 self.names.len()
             }
-            Some(_) => bail!("{uid}.surface must be joined, continuous, independent or separate"),
+            Some(v) => return Err(Diagnostic::error("recipe.invalidField", uid, format!("/{list}/{index}/surface"),
+                "surface must be joined, continuous, independent or separate", Some(v.clone()),
+                serde_json::json!({"enum":["joined","continuous","independent","separate"]})).into()),
         };
         let key = (uid.into(), suffix.into());
         if let Some(previous) = self.previous.replace(key.clone()) {

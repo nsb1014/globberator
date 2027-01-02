@@ -137,12 +137,13 @@ fn a_limp_body_with_a_narrow_carrier_refuses_a_false_held_orientation() {
     let mut r=lifted("hang-paw-narrow-carrier");
     carried(&mut r,&["fore_paw_L"],&[0,1,2]);
     let e=run(&dir,&r,&["--clip", "lift", "--held", "fore_L", "--limp", "--most", "170", "--damping", "0.05"])
-        .unwrap_err().to_string();
-    let number_after=|label:&str| e.split_once(label).unwrap_or_else(||panic!("{e}")).1
-        .split_whitespace().next().unwrap().parse::<f64>().unwrap_or_else(|_|panic!("{e}"));
-    let (far,turn,within)=(number_after("fore_paw_L would be "),number_after("and turned "),number_after("It may be "));
-    assert!(far<=within && turn>1., "the refusal must concern the actual held basis, even when the point is within range: {e}");
-    assert!(e.contains("degrees at") && e.contains("m and 1 degrees"),"{e}");
+        .unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("swing.heldPoseLimit","--held","fore_paw_L"));
+    let got=d.received.as_ref().unwrap();
+    let (far,turn,within)=(n(&got["straysM"]),n(&got["straysDeg"]),n(&d.allowed["properties"]["straysM"]["maximum"]));
+    assert!(far<=within && turn>1., "the refusal must concern the actual held basis, even when the point is within range: {d:?}");
+    assert_eq!(d.allowed["properties"]["straysDeg"]["maximum"],1.0);
     assert!(!dir.join("recipe.json").exists(),"refused motion must not save a candidate");
 }
 
@@ -207,19 +208,23 @@ fn hands_that_stray_are_refused_with_what_would_help() {
     for h in v["held"].as_array().unwrap() { assert!(n(&h["straysM"]) <= n(&v["heldWithin"]["m"]) && n(&h["straysDeg"]) <= 1.0, "{v}"); }
     assert_eq!((&v["loop"]["settled"], n(&v["loop"]["savedSeam"]["m"]) < 1e-5), (&json!(true), true), "{v}");
     let strict = scratch("hang-strays-strict");
-    let e = run(&strict, &r, &["--clip", "flap", "--held", "hindwing", "--within", "0.00001"]).unwrap_err().to_string();
-    assert!(e.contains("0.00001 m") && e.contains("--within"), "{e}");
+    let e=run(&strict,&r,&["--clip","flap","--held","hindwing","--within","0.00001"]).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("swing.heldPoseLimit","--within"));
+    assert_eq!(d.allowed["properties"]["straysM"]["maximum"],0.00001);
+    assert!(n(&d.received.as_ref().unwrap()["straysM"])>0.00001 || n(&d.received.as_ref().unwrap()["straysDeg"])>1.0);
     assert!(!strict.join("recipe.json").exists(), "an unsafe correction must not be saved");
     // A compound carrier turn (inside its authored rotation cone)
     // requires preserving both moving wing frames, not just their points.
     r["motion"]["clips"]["flap"]["tracks"]["bone:pelvis.rotation"] =
         json!([[0,0,0,0],[0.5,25,0,20],[1.5,-25,0,-20],[2,0,0,0]]);
     let blocked = scratch("hang-strays-carrier");
-    let e = run(&blocked, &r, &["--clip", "flap", "--held", "hindwing"]).unwrap_err().to_string();
-    let number_after=|label:&str| e.split_once(label).unwrap_or_else(||panic!("{e}")).1
-        .split_whitespace().next().unwrap().parse::<f64>().unwrap_or_else(|_|panic!("{e}"));
-    assert!(e.contains("hindwing_1_") && number_after("and turned ")>1.
-        && e.contains("frame sample exceeds a limit") && !e.contains("raise --most"), "{e}");
+    let e=run(&blocked,&r,&["--clip","flap","--held","hindwing"]).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("swing.heldPoseLimit","--held"));
+    assert!(matches!(d.id.as_str(),"hindwing_1_L"|"hindwing_1_R"));
+    assert!(n(&d.received.as_ref().unwrap()["straysDeg"])>1.);
+    assert_eq!(d.received.as_ref().unwrap()["allFrameSamplesWithin"],false);
     assert!(!blocked.join("recipe.json").exists(), "an unsafe correction must not be saved");
 }
 
@@ -229,8 +234,9 @@ fn skin_that_cannot_be_weighed_is_not_left_out() {
     let mut r = lifted("hang-open");
     r["parts"].as_array_mut().unwrap().push(json!({"uid": "flag", "part": "prims", "orient": "native", "mirror": false, "mount": {"bind": ["r1", "r2", 0.5], "theta": 90}, "params": {"chain": [[0, 0.1, 0], [0, 0.4, 0]],
         "shapes": [{"type": "mesh", "keep": true, "bone": 0, "mesh": gb_parts::mesh_shape::MeshShape { verts: vec![[0.0, 0.1, 0.0], [0.1, 0.4, 0.0], [-0.1, 0.4, 0.0]], tris: vec![[0, 1, 2]] }.to_json()}]}}));
-    let e = run(&scratch("hang-open"), &r, &["--clip", "lift", "--held", "fore_L"]).unwrap_err().to_string();
-    assert!(e.contains("flag") && e.contains("has to be weighed") && e.contains("--held") && !e.contains("Close its skin"), "{e}");
+    let e=run(&scratch("hang-open"),&r,&["--clip","lift","--held","fore_L"]).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.received.clone()),("swing.massRequired","--held",Some(json!("flag"))));assert_eq!(d.allowed["massKnown"],true);
 }
 
 /// Four feet on something that is jerked aside keep to it, and the body comes after.
@@ -268,11 +274,16 @@ fn a_row_moves_a_bone_and_says_what_is_wrong_with_it() {
     let s = n(&cli(&["rig", "mass", dir.join("r.json").to_str().unwrap()]).unwrap()["metersPerUnit"]);
     let by = sub(at(&glb[0], "lift", 1.5, "pelvis").1, at(&glb[1], "lift", 1.5, "pelvis").1);
     assert!(len(sub(by, scale([0.1, 0.0, -0.05], s))) < 1e-4, "{by:?} {s}");
-    for (moves, says) in [(json!({"nobody": [[0, 0, 0, 0]]}), "/moves/nobody"), (json!({"pelvis": [[0, 0, 0]]}), "/moves/pelvis"), (json!({"pelvis": [[0, 0, 0, 0], [9, 0, 0, 0]]}), "past the end"), (json!([]), "/moves")] {
-        r["motion"]["corrections"] = row(moves);
-        write_json(&dir.join("bad.json"), &r);
-        let e = cli(&["build", dir.join("bad.json").to_str().unwrap(), "--out", dir.join("bad").to_str().unwrap()]).unwrap_err().to_string();
-        assert!(e.contains(says), "{e}");
+    for (moves,code,path,received) in [
+        (json!({"nobody":[[0,0,0,0]]}),"rig.orphanBinding","/motion/corrections/0/moves/nobody",json!("nobody")),
+        (json!({"pelvis":[[0,0,0]]}),"motion.correctionRows","/motion/corrections/0/moves/pelvis",json!([[0,0,0]])),
+        (json!({"pelvis":[[0,0,0,0],[9,0,0,0]]}),"motion.correctionTime","/motion/corrections/0/moves/pelvis/1/0",json!(9.0)),
+        (json!([]),"motion.correctionMoves","/motion/corrections/0/moves",json!([])),
+    ] {
+        r["motion"]["corrections"]=row(moves);write_json(&dir.join("bad.json"),&r);
+        let e=cli(&["build",dir.join("bad.json").to_str().unwrap(),"--out",dir.join("bad").to_str().unwrap()]).unwrap_err();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str(),d.received.clone()),(code,path,Some(received)));
     }
 }
 
@@ -292,10 +303,15 @@ fn it_says_what_it_cannot_hold() {
         let err=run(&dir,&r,&all).unwrap_err();
         let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{all:?}: {err:#}"));
         assert_eq!((d.code,d.path.as_str(),d.id.as_str()),(code,path,id),"{all:?}: {err:#}");
-        if code=="swing.selection"{
-            let reported:Vec<_>=d.message.split_whitespace().filter_map(|word|word.trim_matches(|c:char|!c.is_ascii_digit()).parse::<usize>().ok()).collect();
-            assert_eq!(reported,values.iter().map(|v|v.parse::<usize>().unwrap()).collect::<Vec<_>>());
-        }else{for value in values{assert!(d.message.contains(value),"{all:?}: {d:?}");}}
+        match code {
+            "swing.selection"=>{
+                let got=d.received.as_ref().unwrap();
+                assert_eq!(got["--part"].as_array().unwrap().len(),values[0].parse::<usize>().unwrap());
+                assert_eq!(got["--held"].as_array().unwrap().len(),values[1].parse::<usize>().unwrap());
+            },
+            "swing.heldHits"=>assert_eq!(d.received,Some(json!(["ground"]))),
+            _=>assert_eq!(d.received,Some(json!(id))),
+        }
         assert!(!dir.join("recipe.json").exists()&&!dir.join("report.json").exists(),"refused swing wrote output");
         assert_eq!(std::fs::read(dir.join("r.json")).unwrap(),(gb_tools::jsfmt::pretty(&r)+"\n").into_bytes());
     }

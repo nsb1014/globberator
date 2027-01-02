@@ -118,7 +118,7 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
         vec3(&s["axis"], "slide.axis")?;
         if len(json::v3k(s, "axis").unwrap()) < 1e-9 { anyhow::bail!("part {uid}: slide.axis has no direction"); }
         let r = json::nums(&s["range"]);
-        if !(r.len() == 2 && r[0] < r[1] && r[0] <= 0.0 && r[1] >= 0.0) { anyhow::bail!("part {uid}: slide.range must be [least, most] distances with 0, where the part is built, between them"); }
+        if !(r.len() == 2 && r[0] < r[1] && r[0] <= 0.0 && r[1] >= 0.0) { return Err(gb_core::diagnostic::Diagnostic::error("prims.slideRange",uid,"/params/slide/range","slide travel endpoints must be ordered with zero in the interval",s.get("range").cloned(),serde_json::json!({"type":"array","minItems":2,"maxItems":2,"prefixItems":[{"type":"number","maximum":0},{"type":"number","minimum":0}],"relation":"first < second"})).into()); }
     }
     if let Some(c) = o.get("contacts") {
         let c = c.as_object().ok_or_else(|| anyhow::anyhow!("part {uid}: contacts must be {{name: [x, y, z]}}"))?;

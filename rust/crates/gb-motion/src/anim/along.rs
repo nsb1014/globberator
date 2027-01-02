@@ -4,7 +4,8 @@ use super::m3::smooth;
 use anyhow::{ensure, Context, Result};
 use gb_core::json as j;
 use gb_core::math::*;
-use serde_json::Value;
+use serde_json::{json,Value};
+use gb_core::diagnostic::Diagnostic;
 use std::sync::{Arc, Mutex};
 
 /// Straight pieces between two path points.
@@ -88,33 +89,33 @@ pub struct Fit {
     pub over: Option<f64>,
 }
 
-fn read_path(v: &Value, at: &str) -> Result<Vec<V3>> {
+fn read_path(v: &Value, at: &str,source:&str) -> Result<Vec<V3>> {
     let p: Vec<V3> = serde_json::from_value(v.clone()).with_context(|| format!("{at}: expected two or more [x, y, z] points"))?;
-    ensure!(p.len() >= 2 && p.iter().flatten().all(|x| x.is_finite()), "{at}: expected two or more [x, y, z] points");
-    ensure!(p.windows(2).all(|w| len(sub(w[1], w[0])) > 1e-9), "{at}: two points in a row are the same");
+    ensure!(p.len() >= 2 && p.iter().flatten().all(|x| x.is_finite()),Diagnostic::error("motion.alongPathPoints","along",source,"expected at least two finite path points",Some(v.clone()),json!({"type":"array","minItems":2,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}})));
+    if let Some((i,w))=p.windows(2).enumerate().find(|(_,w)|len(sub(w[1],w[0]))<=1e-9){return Err(Diagnostic::error("motion.alongDuplicatePoint","along",format!("{source}/{}",i+1),"consecutive points coincide",Some(json!({"previous":w[0],"current":w[1],"distance":len(sub(w[1],w[0]))})),json!({"properties":{"distance":{"exclusiveMinimum":1e-9}}})).into());}
     Ok(p)
 }
 
 impl Along {
     /// `span` is the op's window. Times in `keys` are on the clip, like `start`.
-    pub fn new(r: &Value, path: &str, steps: Vec<V3>, mirror: bool, span: (f64, f64)) -> Result<Self> {
+    pub fn new(r: &Value, path: &str, steps: Vec<V3>, mirror: bool, span: (f64, f64),source:&str) -> Result<Self> {
         let mut keys = match (r.get("path"), r.get("keys")) {
-            (Some(p), None) => vec![(span.0, read_path(p, &format!("{path}.path"))?)],
+            (Some(p), None) => vec![(span.0, read_path(p, &format!("{path}.path"),&format!("{source}/path"))?)],
             (None, Some(k)) => {
                 let rows = k.as_array().filter(|k| !k.is_empty()).with_context(|| format!("{path}.keys: expected [[time, [[x, y, z], ...]], ...]"))?;
                 rows.iter().enumerate().map(|(i, k)| {
                     let at = format!("{path}.keys[{i}]");
                     let t = k[0].as_f64().filter(|t| t.is_finite()).with_context(|| format!("{at}: expected [time, [[x, y, z], ...]]"))?;
-                    Ok((t, read_path(&k[1], &at)?))
+                    Ok((t, read_path(&k[1], &at,&format!("{source}/keys/{i}/1"))?))
                 }).collect::<Result<Vec<_>>>()?
             }
-            _ => anyhow::bail!("{path}: give a path, or keys that change it over time"),
+            _ => anyhow::bail!(Diagnostic::error("motion.alongPathChoice","along",source,"exactly one path or keys field is required",Some(json!({"path":r.get("path").is_some(),"keys":r.get("keys").is_some()})),json!({"oneOf":[{"properties":{"path":{"const":true},"keys":{"const":false}}},{"properties":{"path":{"const":false},"keys":{"const":true}}}]}))),
         };
-        ensure!(keys.windows(2).all(|w| w[1].0 > w[0].0), "{path}.keys: times must go up");
+        if let Some((i,w))=keys.windows(2).enumerate().find(|(_,w)|w[1].0<=w[0].0){return Err(Diagnostic::error("motion.alongKeyOrder","along",format!("{source}/keys/{}/0",i+1),"along keys must increase in time",Some(json!(w[1].0)),json!({"exclusiveMinimum":w[0].0})).into());}
         let repeat = j::b(r, "repeat").unwrap_or(false);
         let cycles = j::f(r, "cycles", 0.);
-        ensure!(cycles == 0. || repeat, "{path}.cycles: a path runs down the chain only when it repeats; add \"repeat\": true");
-        if repeat { ensure!(keys.iter().all(|k| len(sub(*k.1.last().unwrap(), k.1[0])) > 1e-9), "{path}.repeat: the path ends where it starts, so it has nowhere to go on to"); }
+        ensure!(cycles == 0. || repeat,Diagnostic::error("motion.alongCycles","along",format!("{source}/cycles"),"nonzero cycles require repeating path",Some(json!(cycles)),json!({"const":0})));
+        if repeat { if let Some((i,k))=keys.iter().enumerate().find(|(_,k)|len(sub(*k.1.last().unwrap(),k.1[0]))<=1e-9){return Err(Diagnostic::error("motion.alongRepeatDisplacement","along",format!("{source}/repeat"),"repeating path has no endpoint displacement",Some(json!({"key":i,"displacement":len(sub(*k.1.last().unwrap(),k.1[0]))})),json!({"properties":{"displacement":{"exclusiveMinimum":1e-9}}})).into());} }
         if mirror { for p in keys.iter_mut().flat_map(|k| &mut k.1) { p[0] = -p[0]; } }
         let reach: f64 = steps.iter().map(|s| len(*s)).sum();
         let keys: Vec<(f64, Drawn)> = keys.into_iter().map(|(t, p)| (t, Drawn::new(p, repeat))).collect();
@@ -124,7 +125,7 @@ impl Along {
             let wide = d.fine.iter().map(|p| len(sub(*p, d.fine[0]))).fold(0., f64::max);
             let times = (reach + wide * steps.len() as f64) / len(on);
             ensure!(times * (d.fine.len() - 1) as f64 <= PIECES,
-                "{path}.repeat: this path moves on only {:.4} each time, so the chain, {reach:.4} long, would need up to {times:.0} repeats. Draw a longer repeat, or one with fewer points", len(on));
+                Diagnostic::error("motion.alongRepeatBudget","along",format!("{source}/repeat"),"repeating path exceeds piece budget",Some(json!({"displacement":len(on),"reach":reach,"repeats":times,"pieces":times*(d.fine.len()-1) as f64})),json!({"properties":{"pieces":{"maximum":PIECES}}})));
         }
         Ok(Along { keys, cycles, steps, recent: Mutex::new(vec![]) })
     }

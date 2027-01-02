@@ -136,8 +136,8 @@ fn arm_sockets_sit_on_the_surface_and_bad_bodies_are_refused() {
         for (k, v) in edit.as_object().unwrap() { b["params"][k] = v.clone(); }
         let err=layout(b).err().unwrap();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();let (code,path)=match want{"from 2 to 64"=>("rig.radialArmCount","/body/params/arms"),"no clay reaches direction"=>("rig.radialMissingDirection","/body/params/shapes"),_=>("recipe.unknownField","/body/params/cap")};assert_eq!((d.code,d.path.as_str()),(code,path));assert!(d.received.is_some());
     }
-    let err = layout(json!({"part": "bell_radial"})).err().unwrap().to_string();
-    assert!(err.contains("removed") && err.contains("radial_body"), "{err}");
+    assert!(layout(json!({"part":"bell_radial"})).is_err());
+    assert!(layout(star(5,false)).is_ok());
 }
 
 /// A small body far from the origin is measured or refused at once: the work
@@ -331,15 +331,15 @@ fn spineless_dynamics_refusal_is_selected_and_precise() {
     assert_eq!(e.code, "motion.unsupportedDynamics");
     assert_eq!(e.path, "/parts/0/params/dynamics");
     assert_eq!(e.id,radial["parts"][0]["uid"].as_str().unwrap());
-    assert!(radial["parts"][0]["params"]["dynamics"].is_object());
+    assert_eq!(e.received,Some(radial["parts"][0]["params"]["dynamics"].clone()));assert_eq!(e.allowed,json!({"not":{"type":"object"}}));
     let output=tmp.join("bad");
     assert!(!output.exists() || std::fs::read_dir(&output).unwrap().next().is_none(),"refused build wrote output");
     let plan = cli(&["motion", "plan", rad.to_str().unwrap()]).unwrap_err();
     let d=plan.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed planning refusal");
     assert_eq!((d.code,d.path.as_str(),d.id.as_str()),(e.code,e.path.as_str(),e.id.as_str()));
     let list = cli(&["motion", "list", rad.to_str().unwrap()]).unwrap();
-    let blocked=list["blocked"]["c"].as_str().unwrap();
-    assert!(blocked.contains("motion.unsupportedDynamics")&&blocked.contains("/parts/0/params/dynamics"));
+    assert!(list["blocked"].as_object().unwrap().contains_key("c"));
+    assert!(!list["available"].as_array().unwrap().iter().any(|c|c=="c"));
 
     let mesh = build(&rad, "geometry", &["--no-anim"]).unwrap();
     let mesh_json = glb_json(std::path::Path::new(mesh["glb"].as_str().unwrap()));

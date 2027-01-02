@@ -68,11 +68,15 @@ fn describe_field_is_exact_short_and_discoverable() {
     ] {
         let o=run(&["describe","--field",written]);
         assert!(!o.status.success(),"{written}");
-        assert!(String::from_utf8_lossy(&o.stderr).contains(hint),"{written}: {}",String::from_utf8_lossy(&o.stderr));
+        let e:Value=serde_json::from_slice(&o.stderr).unwrap();
+        let allowed=&e["diagnostic"]["allowed"];
+        assert_eq!(e["diagnostic"]["received"],written);
+        assert!(allowed["enum"].as_array().is_some_and(|v|v.contains(&json!(hint)))||allowed["suggestions"].as_array().is_some_and(|v|v.contains(&json!(hint)))||allowed["pattern"]==hint,"{e}");
     }
     let unrelated=run(&["describe","--field","unmigrated.radii"]);
     assert!(!unrelated.status.success());
-    assert!(!String::from_utf8_lossy(&unrelated.stderr).contains("; try "));
+    let e:Value=serde_json::from_slice(&unrelated.stderr).unwrap();
+    assert_eq!(e["diagnostic"]["allowed"]["suggestions"],json!([]));
     for args in [
         vec!["describe","missing.json","--field",leaf],
         vec!["describe","--field",leaf,"--part","prims"],
@@ -135,17 +139,20 @@ fn field_mcp_matches_cli_and_refuses_mixed_modes_before_path_checks() {
     assert_eq!(value,expected);
     let wrong=call(2,json!({"field":"motion.clips.rootMoton"}));
     assert_eq!(wrong["isError"],true);
-    assert!(wrong["content"][0]["text"].as_str().unwrap().contains(leaf),"{wrong}");
+    let e:Value=serde_json::from_str(wrong["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert!(e["diagnostic"]["allowed"]["suggestions"].as_array().unwrap().contains(&json!(leaf)));
     let mixed=call(3,json!({"field":leaf,"recipe":"../not-authorized.json"}));
     assert_eq!(mixed["isError"],true);
-    assert!(mixed["content"][0]["text"].as_str().unwrap().contains("--field PATH on its own"),"{mixed}");
+    let e:Value=serde_json::from_str(mixed["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(e["diagnostic"]["code"],"field.exclusive");
     let concrete=call(4,json!({"field":"/motion/clips/a/rootMotion"}));
     assert_eq!(concrete["isError"],false,"{concrete}");
     let value:Value=serde_json::from_str(concrete["content"][0]["text"].as_str().unwrap()).unwrap();
     assert_eq!(value,expected);
     let indexed=call(5,json!({"field":"motion.clips.sway.ops[0].limb"}));
     assert_eq!(indexed["isError"],true);
-    assert!(indexed["content"][0]["text"].as_str().unwrap().contains("motion.clips.ops.KIND.limb"),"{indexed}");
+    let e:Value=serde_json::from_str(indexed["content"][0]["text"].as_str().unwrap()).unwrap();
+    assert_eq!(e["diagnostic"]["allowed"]["pattern"],"motion.clips.ops.KIND.limb");
     for (id, part, path) in [(6, "prims", "parts.params.prims.shapes.cone.r"),
         (7, "chain", "limbs.tip.params.prims.hinges")] {
         let o = Command::new(BIN).current_dir(root.path()).args(["describe","--part",part]).output().unwrap();

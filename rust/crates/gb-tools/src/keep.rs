@@ -384,7 +384,7 @@ fn review(dir:&Path, want_reference:bool, want_standard:bool)->Result<()> {
         }
         out["standard"]=standard;
     }
-    if let Some(message)=gb_core::file_access::denied(){bail!("{message}");}
+    if let Some(diagnostic)=gb_core::file_access::denied(){return Err(diagnostic.into());}
     hash_files(dir,&mut out)?;
     ensure!(artifact_damage(dir,&version,&artifact).is_none(),"saved artifact changed during comparison");
     write(&dir.join("review.json"),&out)

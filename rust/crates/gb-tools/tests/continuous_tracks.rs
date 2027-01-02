@@ -153,7 +153,7 @@ fn continuous_local_tracks_refuse_ambiguous_loop_or_half_turn() {
         ] {
             let mut r=r.clone();r.0["motion"]["clips"]["bad"]=bad;
             let err=gb_motion::build_clips(&asset,&r,Some(&["bad".into()])).err().expect("invalid authoring accepted");
-            assert!(format!("{err:#}").contains(reason),"{err:#}");
+            let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,match reason{"first and last values must match"=>"motion.continuousClosure","fit its period"=>"motion.continuousPeriod","ambiguous 180-degree key pair"=>"motion.continuousHalfTurn","interpolation must be eased or continuous"=>"motion.interpolation",_=>"motion.shapeTrackRange"});assert!(d.received.is_some());assert!(d.allowed.is_object());assert!(d.path.starts_with("/motion/clips/bad/tracks/"));
         }
     }
 }
@@ -268,7 +268,7 @@ fn continuous_rotation_requires_enough_baked_samples_for_fast_turns() {
         let r=Recipe::from_value(v).unwrap();
         let asset=gb_rig::assemble(&r,&Default::default()).unwrap();
         let e=gb_motion::build_clips(&asset,&r,Some(&["fast".into()])).err().unwrap();
-        assert!(format!("{e:#}").contains("increase fps or spread the orientation keys"),"{e:#}");
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.continuousSampling");assert_eq!(d.path,format!("/motion/clips/fast/tracks/bone:{bone}.rotation"));assert!(d.received.as_ref().unwrap()["angleDegrees"].as_f64().unwrap()>=179.);assert_eq!(d.allowed["properties"]["angleDegrees"]["exclusiveMaximum"],179);
     }
 }
 

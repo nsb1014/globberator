@@ -518,7 +518,7 @@ mod tests {
         assert_eq!(diagnostic.code, "rig.unknownTip");
         assert_eq!(diagnostic.id, "fore");
         assert_eq!(diagnostic.path, "/limbs/0/tip/part");
-        assert_eq!(format!("{bad:#}").matches("rig.unknownTip").count(), 1);
+        assert_eq!(diagnostic.received.as_ref(),Some(&json!("hand_pincer")));assert_eq!(diagnostic.allowed["const"],"prims");assert_eq!(bad.chain().filter(|cause|cause.downcast_ref::<Diagnostic>().is_some()).count(),1);
         let u = r.limbs()[0]["radii"].as_array().unwrap().last().unwrap().as_f64().unwrap();
         let tip = json!({"part":"prims","params":{"shapes":[{"type":"cone","a":([0.0,0.2,0.0].map(|x|x*u)),"b":([0.0,-0.9,0.25].map(|x|x*u)),"r":([1.0,1.25].map(|x|x*u))}],
             "contacts":{"heel":([0.0,-2.0,-0.35].map(|x|x*u)),"toe":([0.0,-2.0,0.85].map(|x|x*u))}}});
@@ -535,10 +535,7 @@ mod tests {
         );
         assert_ne!(result["revision"], rev);
         r.0["name"] = json!("different");
-        assert!(resolve(&r, Some(("fore", &tip, &rev)))
-            .unwrap_err()
-            .to_string()
-            .contains("rig.stale"));
+        let e=resolve(&r,Some(("fore",&tip,&rev))).unwrap_err();let d=e.downcast_ref::<Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("rig.stale","--revision"));assert_eq!(d.received.as_ref(),Some(&json!(rev)));assert_eq!(d.allowed["const"],json!(revision(&r).unwrap()));
     }
 
     #[test]

@@ -84,7 +84,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
                 continue;
             }
             if let Some(name) = k.strip_prefix("shape:") {
-                bones.push(BoneTrack::shape(name, v, &rig.shapes, false).context(path)?);
+                bones.push(BoneTrack::shape(name, v, &rig.shapes, false,&source).context(path)?);
                 continue;
             }
             if let Some(name) = k.strip_prefix("driver:") {
@@ -173,7 +173,7 @@ fn read_ground(clip: &str, spec: &Value, length: f64) -> anyhow::Result<Ground> 
         Some(Value::Bool(true)) => Ground::Always,
         Some(Value::Bool(false)) => {
             if let Some(op) = settle {
-                anyhow::bail!("{at}: the settle op {} requires ground contact, but this clip says it is never on the ground (ground: false)", op["id"]);
+                return Err(Diagnostic::error("motion.settleGroundConflict",op["id"].as_str().unwrap_or(clip),&pointer,"settle requires ground contact",Some(json!(false)),json!({"not":{"const":false}})).into());
             }
             Ground::Never
         }
@@ -280,7 +280,7 @@ fn blend_shapes(name: &str, names: &[String], shape_names: &[String], gains: &[V
                 g[k]*(if k==1 {radial_weights.get(s).unwrap_or(*w)[i] as f64}else{w[i] as f64})).sum::<f64>());
             if long < LEAST_STRETCH || thick < LEAST_STRETCH {
                 let active: Vec<&str> = on.iter().filter(|o| o.2[i] > 0.0).map(|o| shape_names[o.0].as_str()).collect();
-                bail!("clip {name}: at {:.3} s, shapes {} together leave {} {long:.2} times as long and {thick:.2} times as thick; minimum allowed factor {LEAST_STRETCH}", duration * i as f64 / frames as f64, active.join(" and "), names[b]);
+                bail!(Diagnostic::error("motion.combinedStretch",&names[b],format!("/motion/clips/{}/tracks",pointer(name)),"combined shapes leave an invalid stretch factor",Some(json!({"shapes":active,"bone":names[b],"time":duration*i as f64/frames as f64,"lengthFactor":long,"thicknessFactor":thick})),json!({"properties":{"lengthFactor":{"minimum":LEAST_STRETCH},"thicknessFactor":{"minimum":LEAST_STRETCH}}})));
             }
         }
     }
@@ -549,7 +549,7 @@ pub(crate) fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usiz
     }
     let felt = an.rig.felt.get(name).map_or(&[][..], |f| f);
     let solved = match &compiled_ops {
-        Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes, felt).with_context(|| format!("clip {name}"))?,
+        Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes, felt,name).with_context(|| format!("clip {name}"))?,
         None => vec![],
     };
     // Layers move only pieces that no grip depends on.
@@ -566,7 +566,7 @@ pub(crate) fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usiz
     // A grip may have moved a driving bar. Close the loops first, so that the
     // grips are measured where the clip leaves them.
     an.rig.links.apply(&mut quats, &mut trans, &scales);
-    let holds = compiled_ops.as_ref().map(|ops| super::hold::report(&an.rig, parents, ops, &solved, duration, looped, &quats, &trans, &scales, &shapes, felt)).unwrap_or_default();
+    let holds = compiled_ops.as_ref().map(|ops| super::hold::report(&an.rig, parents, ops, &solved, duration, looped, &quats, &trans, &scales, &shapes, felt,name)).unwrap_or_default();
     // Stance on the final pose. Bone tracks and typed ops can lift a support
     // the base clip planted; they never plant one it did not. Typed plant and
     // release ops are checked against this measured stance, not added to it.

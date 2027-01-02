@@ -275,8 +275,7 @@ fn a_grip_on_a_following_bar_holds_and_one_that_the_loop_breaks_says_so() {
     // The detailed error preserves the named hold and unavailable authority.
     let mut r=jaw(40.);
     r["motion"]["clips"]["bite"]["ops"]=json!([{"id":"pull","op":"hold","bone":"beak","to":"scene","at":[0.3,0.9,0.9],"end":1}]);
-    let e=format!("{:#}",build(r).err().unwrap());
-    assert!(e.contains("pull")&&e.contains("beak")&&e.contains("translation")&&e.contains("declared local ranges"),"{e}");
+    let e=build(r).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.id.as_str()),("motion.jointIntent","beak"));let got=d.received.as_ref().unwrap();assert_eq!(got["hold"],"pull");assert_eq!(got["clip"],"bite");assert!(got["translation"].is_array());assert!(d.allowed["range"].is_array());
 }
 
 #[test]

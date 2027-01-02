@@ -2,7 +2,8 @@
 //! channels. It is not a naturalness gate, a species rule or an automatic
 //! clamp. The scene root's separate authored journey is exported afterwards.
 use anyhow::{ensure,Result};
-use gb_core::{math::*,Recipe};
+use gb_core::{diagnostic::Diagnostic,math::*,Recipe};
+use serde_json::{json,Value};
 use gb_rig::{Asset,joint_limits::{JointTable,JointRow,JointIntent,LinearSlide,NativeLoose,Limit,RotationIntent}};
 use crate::{Clip,Channel};
 use std::collections::BTreeMap;
@@ -60,21 +61,23 @@ pub(crate) fn rotation_path(row:&JointRow)->String{
 pub(crate) fn zero_rotation(row:&JointRow)->bool{
     matches!(row.intent.effective_rotation(),Limit::Zero|Limit::Fixed)
 }
-fn reason(row:&JointRow)->&str{
-    match &row.intent.rotation{
-        RotationIntent::Undeclared=>"undeclared (zero allowed rotation)",
-        RotationIntent::Unresolved{reason,..}=>reason,
-        RotationIntent::Declared{limit:Limit::Fixed,..}=>"explicit fixed rotation",
-        RotationIntent::Declared{..}=>"declared rotation range",
-    }
+pub(crate) fn refusal(row:&JointRow,path:String,message:&str,received:Value,allowed:Value)->Diagnostic {
+    Diagnostic::error("motion.jointIntent",&row.name,path,message,Some(received),allowed)
+}
+fn translation_path(row:&JointRow)->String {
+    row.intent.translation.source.clone().unwrap_or_else(||format!("/rig/constraints/{}",gb_core::diagnostic::pointer(&row.name)))
+}
+fn scale_path(row:&JointRow)->String {
+    row.intent.scale.source.clone().unwrap_or_else(||format!("/rig/constraints/{}",gb_core::diagnostic::pointer(&row.name)))
+}
+fn rotation_allowed(row:&JointRow,tolerance:f64)->Value {
+    json!({"rotation":row.intent.effective_rotation(),"rotationUnits":"radians","excessDegrees":{"maximum":tolerance}})
 }
 pub(crate) fn requested_rotation(row:&JointRow,q:Quat,clip:&str,t:f64)->Result<()>{
     if zero_rotation(row){
         let finite=q.iter().all(|v|v.is_finite());
         let turn=if finite{Limit::Zero.past(q)}else{f64::NAN};
-        ensure!(finite&&turn<=ZERO_TURN_DEG,
-            "motion.jointIntent {}: clip {clip} explicitly requests rotation of {} at {t:.6}s, but {}; requested quaternion {q:?}, {turn:.6} degrees from bind (allowed 0 degrees)",
-            rotation_path(row),row.name,reason(row));
+        ensure!(finite&&turn<=ZERO_TURN_DEG,refusal(row,rotation_path(row),"requested rotation exceeds zero authority",json!({"clip":clip,"time":t,"channel":"rotation","quaternion":q,"degrees":turn}),rotation_allowed(row,ZERO_TURN_DEG)));
     }
     Ok(())
 }
@@ -88,10 +91,7 @@ pub(crate) fn requested_translation(row:&JointRow,delta:V3,native_slide:bool,cli
     let frame=row.intent.translation.frame_rest_world;
     let d=frame.map(|axis|dot(axis,delta));
     let range=row.intent.translation.range;
-    ensure!(d.iter().all(|v|v.is_finite())&&(0..3).all(|k|range[k]!=[0.,0.]||d[k].abs()<=DELTA_TOL),
-        "motion.jointIntent {}: clip {clip} explicitly requests translation offset {:?} of {} at {t:.6}s on a zero-range coordinate; requested relative offset magnitude {:.6} recipe units; allowed translation ranges {:?} recipe-local units",
-        row.intent.translation.source.as_deref().map(str::to_owned).unwrap_or_else(||format!("/rig/constraints/{}",gb_core::diagnostic::pointer(&row.name))),
-        d,row.name,len(delta),range);
+    ensure!(d.iter().all(|v|v.is_finite())&&(0..3).all(|k|range[k]!=[0.,0.]||d[k].abs()<=DELTA_TOL),refusal(row,translation_path(row),"requested translation moves a zero-range coordinate",json!({"clip":clip,"time":t,"channel":"translation","translation":d,"magnitude":len(delta)}),json!({"range":range,"tolerance":DELTA_TOL})));
     Ok(())
 }
 fn final_rotation(row:&JointRow,q:Quat,clip:&str,t:f64,surface:bool)->Result<()>{
@@ -100,9 +100,7 @@ fn final_rotation(row:&JointRow,q:Quat,clip:&str,t:f64,surface:bool)->Result<()>
     if surface{return Ok(());} // range/provenance of derived carrier is checked separately
     let check=rotation_excess(&row.intent,q).unwrap();
     let excess=check.amount;
-    ensure!(check.passes(),
-        "motion.jointIntent {}: clip {clip} rotates {} at {t:.6}s beyond {} by {excess:.6} degrees",
-        rotation_path(row),row.name,reason(row));
+    ensure!(check.passes(),refusal(row,rotation_path(row),"baked rotation outside declared range",json!({"clip":clip,"time":t,"channel":"rotation","quaternion":q,"excessDegrees":excess}),rotation_allowed(row,check.tolerance)));
     Ok(())
 }
 fn final_translation(row:&JointRow,d:V3,clip:&str,t:f64,surface:bool)->Result<()>{
@@ -112,23 +110,17 @@ fn final_translation(row:&JointRow,d:V3,clip:&str,t:f64,surface:bool)->Result<()
     if let Some(slide)=&row.linear_slide{
         let along=dot(slide.axis_rest_world,d);
         let off=len(sub(d,scale(slide.axis_rest_world,along)));
-        ensure!(check.passes(),
-            "motion.jointIntent {}: clip {clip} moves {} at {t:.6}s outside its native linear slide [{},{}] (along {along:.6}, off-axis {off:.6} recipe units)",
-            slide.source,row.name,slide.range[0],slide.range[1]);
+        ensure!(check.passes(),refusal(row,slide.source.clone(),"baked translation outside native linear slide",json!({"clip":clip,"time":t,"channel":"translation","along":along,"offAxis":off}),json!({"range":slide.range,"offAxis":{"maximum":DELTA_TOL},"tolerance":DELTA_TOL})));
         return Ok(());
     }
     let d=row.intent.translation.frame_rest_world.map(|axis|dot(axis,d));
     let range=row.intent.translation.range;
-    ensure!(check.passes(),
-        "motion.jointIntent {}: clip {clip} translates {} at {t:.6}s by {:?}, outside {:?} recipe-local units",
-        row.intent.translation.source.as_deref().map(str::to_owned).unwrap_or_else(||format!("/rig/constraints/{}",gb_core::diagnostic::pointer(&row.name))),row.name,d,range);
+    ensure!(check.passes(),refusal(row,translation_path(row),"baked translation outside declared range",json!({"clip":clip,"time":t,"channel":"translation","translation":d,"excess":check.amount}),json!({"range":range,"tolerance":DELTA_TOL})));
     Ok(())
 }
 fn final_scale(row:&JointRow,s:V3,clip:&str,t:f64)->Result<()>{
     let r=row.intent.scale.range;
-    ensure!(scale_excess(&row.intent,s).is_some_and(Excess::passes),
-        "motion.jointIntent {}: clip {clip} scales {} at {t:.6}s by {:?}, outside {:?} local bind factors",
-        row.intent.scale.source.as_deref().map(str::to_owned).unwrap_or_else(||format!("/rig/constraints/{}",gb_core::diagnostic::pointer(&row.name))),row.name,s,r);
+    ensure!(scale_excess(&row.intent,s).is_some_and(Excess::passes),refusal(row,scale_path(row),"baked scale outside declared range",json!({"clip":clip,"time":t,"channel":"scale","scale":s}),json!({"range":r,"tolerance":SCALE_TOL})));
     Ok(())
 }
 
@@ -148,9 +140,7 @@ pub(crate) fn require_loose(asset:&Asset,table:&JointTable,clip:&Clip)->Result<(
     if native.is_empty(){return Ok(());}
     let rest:Vec<_>=asset.bones.iter().map(|b|b.parent.map_or(b.rest,|p|sub(b.rest,asset.bones[p].rest)).map(|v|v as f32 as f64)).collect();
     let check=|spec:&NativeLoose,world:V3,t:f64|->Result<()>{
-        ensure!(loose_excess(spec,world).is_some_and(Excess::passes),
-            "motion.jointIntent {}: clip {} native loose carrier {} at {t:.6}s has skin-equivalent displacement {:.6} > {:.6} recipe units",
-            spec.source,clip.name,spec.carrier,spec.share*len(world),spec.max_skin);
+        ensure!(loose_excess(spec,world).is_some_and(Excess::passes),Diagnostic::error("motion.jointIntent",&spec.carrier,&spec.source,"native loose skin-equivalent displacement exceeds declared range",Some(json!({"clip":clip.name,"time":t,"carrier":spec.carrier,"displacement":spec.share*len(world),"worldDelta":world})),json!({"maximum":spec.max_skin,"tolerance":DELTA_TOL})));
         Ok(())
     };
     // With unit scales, rotations preserve radius and linear translation
@@ -186,9 +176,9 @@ pub(crate) fn require_loose(asset:&Asset,table:&JointTable,clip:&Clip)->Result<(
 /// pre-overwrite request checks still refuse immediately. One peak per
 /// actual clip/joint/channel, with no additional sampling or mesh work.
 #[derive(Default)]
-struct MissingBaked(BTreeMap<(usize,usize,u8),(f64,String)>);
+struct MissingBaked(BTreeMap<(usize,usize,u8),(f64,Value)>);
 impl MissingBaked {
-    fn note(&mut self,key:(usize,usize,u8),ex:Excess,describe:impl FnOnce()->String){
+    fn note(&mut self,key:(usize,usize,u8),ex:Excess,describe:impl FnOnce()->Value){
         if ex.passes(){return;}
         if self.0.get(&key).is_none_or(|(amount,_)|ex.amount>*amount){
             self.0.insert(key,(ex.amount,describe()));
@@ -197,7 +187,7 @@ impl MissingBaked {
     fn rotation(&mut self,key:(usize,usize,u8),row:&JointRow,q:Quat,clip:&str,t:f64,surface:bool)->Result<()>{
         if !surface&&!matches!(row.intent.rotation,RotationIntent::Declared{..}){
             if let Some(ex)=rotation_excess(&row.intent,q){
-                self.note(key,ex,||format!("{}: clip {clip} rotates {} at {t:.6}s beyond {} by {:.6} degrees",rotation_path(row),row.name,reason(row),ex.amount));
+                self.note(key,ex,||json!({"path":rotation_path(row),"clip":clip,"bone":row.name,"channel":"rotation","time":t,"quaternion":q,"excessDegrees":ex.amount,"allowed":rotation_allowed(row,ex.tolerance)}));
                 return Ok(());
             }
         }
@@ -206,7 +196,7 @@ impl MissingBaked {
     fn translation(&mut self,key:(usize,usize,u8),row:&JointRow,d:V3,clip:&str,t:f64,surface:bool)->Result<()>{
         if !surface&&row.native_loose.is_none()&&row.linear_slide.is_none()&&row.intent.translation.source.is_none(){
             if let Some(ex)=translation_excess(&row.intent,None,d){
-                self.note(key,ex,||format!("/rig/constraints/{}: clip {clip} translates {} at {t:.6}s by {:?}, outside {:?} recipe-local units",gb_core::diagnostic::pointer(&row.name),row.name,row.intent.translation.frame_rest_world.map(|a|dot(a,d)),row.intent.translation.range));
+                self.note(key,ex,||json!({"path":translation_path(row),"clip":clip,"bone":row.name,"channel":"translation","time":t,"translation":row.intent.translation.frame_rest_world.map(|a|dot(a,d)),"excess":ex.amount,"allowed":{"range":row.intent.translation.range,"tolerance":ex.tolerance}}));
                 return Ok(());
             }
         }
@@ -215,16 +205,14 @@ impl MissingBaked {
     fn scale(&mut self,key:(usize,usize,u8),row:&JointRow,s:V3,clip:&str,t:f64)->Result<()>{
         if row.intent.scale.source.is_none(){
             if let Some(ex)=scale_excess(&row.intent,s){
-                self.note(key,ex,||format!("/rig/constraints/{}: clip {clip} scales {} at {t:.6}s by {:?}, outside {:?} local bind factors",gb_core::diagnostic::pointer(&row.name),row.name,s,row.intent.scale.range));
+                self.note(key,ex,||json!({"path":scale_path(row),"clip":clip,"bone":row.name,"channel":"scale","time":t,"scale":s,"excess":ex.amount,"allowed":{"range":row.intent.scale.range,"tolerance":ex.tolerance}}));
                 return Ok(());
             }
         }
         final_scale(row,s,clip,t)
     }
     fn finish(self)->Result<()>{
-        ensure!(self.0.is_empty(),"motion.jointIntent: undeclared/unresolved baked motion (peak actual violations):
-{}",self.0.into_values().map(|(_,text)|text).collect::<Vec<_>>().join("
-"));
+        if !self.0.is_empty() {return Err(Diagnostic::error("motion.jointIntent","motion","/motion/clips","undeclared or unresolved baked joint motion",Some(json!(self.0.into_values().map(|(_,row)|row).collect::<Vec<_>>())),json!({"type":"array","maxItems":0})).into());}
         Ok(())
     }
 }

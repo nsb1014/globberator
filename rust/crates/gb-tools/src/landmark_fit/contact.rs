@@ -114,7 +114,7 @@ pub(super) fn prepare(recipe:&Recipe,spec:&Spec,asset:&Asset,meters:f64,marks:&m
         if let Some((_,limb))=asset.layout.limbs.iter().find(|(k,_)|k==&key) {
             if limb.tip_contacts!=gb_rig::TipContacts::Anatomical {
                 ensure!(asset.report["fittedContacts"][&key]["state"]=="measured",
-                    "motion fit: support {key} needs a measured mesh contact patch; no guessed terminal positions");
+                    gb_core::diagnostic::Diagnostic::error("fit.unmeasuredSupport",&id,format!("/contactAnchors/{}",gb_core::diagnostic::pointer(&id)),"support needs measured mesh contact patch",Some(json!({"support":key,"state":asset.report["fittedContacts"][&key]["state"]})),json!({"properties":{"state":{"const":"measured"}}})));
             }
         }
         let patch=support.contacts.as_ref().with_context(||format!("motion fit: support {key} needs resolved heel/toe contacts; no guessed terminal positions"))?;
@@ -140,7 +140,7 @@ pub(super) fn prepare(recipe:&Recipe,spec:&Spec,asset:&Asset,meters:f64,marks:&m
                 // sole even while genuinely planted. Preserve explicit
                 // measured heights; the sole remains within the near-floor plant bound.
                 ensure!(finite(position)&&position[1]>=floor-1e-6,
-                    "motion fit: anchor {id}.{kind} must be finite and at or above recipeWorld floor Y={floor:.9} m");
+                    gb_core::diagnostic::Diagnostic::error("fit.anchorMarkerHeight",&id,format!("/contactAnchors/{}/{}M/1",gb_core::diagnostic::pointer(&id),kind),"marker is below floor or outside finite coordinate domain",Some(json!(position[1])),json!({"type":"number","minimum":floor-1e-6,"maximum":1e4})));
             }
             let name=metadata[kind].as_str().with_context(||format!("motion fit: support {key} has no exported {kind} marker"))?;
             let (_,parent,at)=placements.iter().find(|(n,_,_)|n==name).with_context(||format!("motion fit: support {key} marker {name} missing"))?;

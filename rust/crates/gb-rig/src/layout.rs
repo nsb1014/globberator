@@ -550,7 +550,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             bones.extend(lo.out.bones.iter().cloned());
             meshes.extend(owned(lo.out.meshes.clone(), &format!("{uid}{suffix}")));
             let limb_prims_start = primitives.len();
-            surfaces.begin(limb, suffix, limb_prims_start)?;
+            surfaces.begin(limb, suffix, limb_prims_start, "limbs", limb_index)?;
             // `shapes`: the limb's clay authored along its chain (a flipper blade, a
             // wing, a fin) in the limb frame (x outward, y up, z forward from the
             // mount), weighted along its own bones; replaces the round tubes.
@@ -636,12 +636,13 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     let mut socketed = false;
 
     for part in ordered_parts {
+        let part_index = recipe.parts().iter().position(|p| p["uid"] == part["uid"]).unwrap();
         let id = json::s(part, "part").unwrap_or("");
         let uid = json::s(part, "uid").unwrap();
         // Membranes resolve their anchors once every joint is placed.
         if crate::features::LATE.contains(&id) { continue; }
         if id == "prims" && part["params"].get("joints").is_some() {
-            deferred.push((part, recipe.parts().iter().position(|p| p["uid"] == part["uid"]).unwrap()));
+            deferred.push((part, part_index));
             continue;
         }
         let on = json::s(part, "on");
@@ -659,7 +660,6 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             let mount = part.get("mount").cloned().unwrap_or(Value::Null);
             if mount.is_null() && on.is_none() && on_limb.is_none() { bail!("part {uid}: a seated part needs a mount, on or onLimb"); }
             let theta = json::f(&mount, "theta", 0.0).to_radians();
-            let part_index = recipe.parts().iter().position(|p| p["uid"] == part["uid"]).unwrap_or(0);
             // A socket on an authored joint (`skeleton.joints`), by its label.
             let joint_socket = match json::s(&mount, "socket") {
                 Some(n) if joint_sockets.iter().any(|s| s.base == n) => Some(n),
@@ -693,7 +693,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             // And its slope, as parts along the mount's normal, tangent and across.
             let mut local_slope: Option<V3> = None;
             for (side, suffix) in side_list {
-                surfaces.begin(part, suffix, primitives.len())?;
+                surfaces.begin(part, suffix, primitives.len(), "parts", part_index)?;
                 let core_socket = if joint_socket.is_none() && spine.is_none() && on.is_none() && on_limb.is_none() {
                     Some(crate::core_body::socket(&sockets,&mount,side)?)
                 } else { None };
@@ -851,7 +851,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             || (on_limb.is_none() && part.get("mirror") == Some(&Value::Bool(true)))
         { sides(part) } else { vec![(1.0, "")] };
         for (side, suffix) in side_list {
-            surfaces.begin(part, suffix, primitives.len())?;
+            surfaces.begin(part, suffix, primitives.len(), "parts", part_index)?;
             let mut socket = None;
             let mut turn_axes: Option<[V3; 3]> = None;
             let (origin, bone, host) = if let Some(on) = on {
@@ -955,7 +955,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     for (part, index) in deferred {
         let out = joined_prims(part, index, &bones, cell)?;
         let uid = json::s(part, "uid").unwrap();
-        surfaces.begin(part, "", primitives.len())?;
+        surfaces.begin(part, "", primitives.len(), "parts", index)?;
         anatomy.record(uid, Side::Center, "part", None, None, &out.2, &[])?;
         anatomy.set_direct_skin_supports(&out.1);
         primitives.extend(out.0);
@@ -986,7 +986,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     let first = &entry.anchors[0];
                     let host = anatomy.instances.iter().find(|i| i.kind != "body" && i.features.iter().any(|f| f.bone == first.bone)).map(|i| i.id.uid.clone());
                     anatomy.record(uid, Side::from_suffix(suffix), "part", host.as_deref(), None, &first.bone, &[])?;
-                    surfaces.begin(part, suffix, primitives.len())?;
+                    surfaces.begin(part, suffix, primitives.len(), "parts", index)?;
                     primitives.push(prim);
                     surfaces.close(primitives.len());
                     volumes.push(entry);

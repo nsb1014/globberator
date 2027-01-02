@@ -258,19 +258,21 @@ fn spineless_plant_release_needs_a_real_support_and_cannot_manufacture_stance() 
     let v=radial();
     let r=Recipe::from_value(v).unwrap();
     let asset=gb_rig::assemble(&r,&Default::default()).unwrap();
-    for (op,field,reason) in [
-        (json!({"op":"plant","limb":"grab","at":0.}),"limb","not a declared ground support"),
-        (json!({"op":"release","limb":"probe","at":0.5}),"limb","not a declared ground support"),
-        (json!({"op":"plant","limb":"arm_0","at":0.}),"limb","not a declared ground support"),
-        (json!({"op":"oscillate","chain":"grab","axis":"yaw","amp":5,"cycles":1}),"op","spineless clips currently support hold, plant and release"),
-        (json!({"op":"follow","source":"missing","chain":"grab","delay":0.1}),"op","with chain and delay"),
+    for (op,field,code) in [
+        (json!({"op":"plant","limb":"grab","at":0.}),"limb","motion.spinelessSupport"),
+        (json!({"op":"release","limb":"probe","at":0.5}),"limb","motion.spinelessSupport"),
+        (json!({"op":"plant","limb":"arm_0","at":0.}),"limb","motion.spinelessSupport"),
+        (json!({"op":"oscillate","chain":"grab","axis":"yaw","amp":5,"cycles":1}),"op","motion.spinelessOp"),
+        (json!({"op":"follow","source":"missing","chain":"grab","delay":0.1}),"op","motion.spinelessOp"),
     ] {
         let mut bad=r.clone();
         bad.0["motion"]["clips"]["bad"]=json!({"from":"rest","length":1,"ops":[op]});
         let names=vec!["bad".into()];
         let err=gb_motion::core_body::plan(&asset,&bad,Some(&names),true).unwrap_err();
-        let msg=format!("{err:#}");
-        assert!(msg.contains(&format!("motion.clips.bad.ops[0].{field}")) && msg.contains(reason),"{msg}");
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!(d.code,code);assert_eq!(d.path,format!("/motion/clips/bad/ops/0/{field}"));
+        assert_eq!(d.received,Some(op[field].clone()));assert!(!d.allowed["enum"].as_array().unwrap().contains(&op[field]));
+        if field=="op"{assert_eq!(d.allowed["enum"],json!(["hold","plant","release"]));}
         assert!(gb_motion::build_clips(&asset,&bad,Some(&names)).is_err());
     }
     // A genuine support in mid-swing is not planted simply by naming it.
@@ -281,9 +283,9 @@ fn spineless_plant_release_needs_a_real_support_and_cannot_manufacture_stance() 
     authored["ops"][4]["at"]=json!(0.8);
     bad.0["motion"]["clips"]["bad"]=authored;
     let err=gb_motion::build_clips(&asset,&bad,Some(&["bad".into()])).unwrap_err();
-    let msg=format!("{err:#}");
-    assert!(msg.contains("motion.typedContact") && msg.contains("down_l")
-        && msg.contains("prop_foot_L") && msg.contains("not planted"),"{msg}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.id.as_str(),d.path.as_str()),("motion.plantNotPlanted","down_l","/motion/clips/bad/ops/3"));
+    assert_eq!(d.received.as_ref().unwrap()["limb"],"prop_foot_L");assert_eq!(d.received.as_ref().unwrap()["stance"],false);assert_eq!(d.allowed["properties"]["stance"]["const"],true);
 
     // No tracks/root path is needed merely to hold a limb at its existing
     // position: an explicit ops-only clip is legal.

@@ -75,11 +75,14 @@ fn a_range_longer_than_the_part_comes_off_and_a_key_past_the_limit_is_refused() 
     let detached=measured["connections"].as_array().unwrap().iter().filter(|c|c["declared"]==false)
         .filter_map(|c|c["faults"].as_array()?.iter().find(|f|f["code"]=="attachment.detached"&&f["clip"].is_string()).map(|f|(&c["name"],&f["clip"]))).collect::<Vec<_>>();
     assert_eq!(detached,[(&json!("outer_L"),&json!("out")),(&json!("outer_R"),&json!("out"))]);
-    let e = format!("{:#}", build(recipe(0.12, json!([[0, 0], [0.5, 0.2], [1, 0]]))).err().unwrap());
-    assert!(e.contains("0.2 at 0.5 is past the slide's limits, 0 to 0.12"), "{e}");
+    let e=build(recipe(0.12,json!([[0,0],[0.5,0.2],[1,0]]))).err().unwrap();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.slideRange");
+    assert_eq!(d.received,Some(json!(0.2)));assert!((d.allowed["maximum"].as_f64().unwrap()-0.12).abs()<1e-8);assert_eq!(d.path,"/motion/clips/out/tracks/bone:outer_L.slide/1/1");
     let mut r = recipe(0.12, json!([[0, 0]]));
     r["parts"][0]["params"]["slide"]["range"] = json!([0.05, 0.1]);
-    assert!(format!("{:#}", build(r).err().unwrap()).contains("slide.range"));
+    let e=build(r).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("prims.slideRange","/params/slide/range"));
+    assert_eq!(d.received,Some(json!([0.05,0.1])));assert_eq!(d.allowed["prefixItems"][0]["maximum"],0);assert_eq!(d.allowed["prefixItems"][1]["minimum"],0);
 }
 
 /// A flat tongue: a kept mesh along a chain that bends, on a root that slides.
@@ -140,8 +143,11 @@ fn a_part_taken_off_its_native_line_is_refused() {
     // direct XYZ request must no longer emit an invalid clip with a warning.
     let e = beside(json!([{"mode": "overlap", "to": "body"}]), slide.clone(),
         json!({"bone:dart.translation": [[0, 0, 0, 0], [0.5, 0, 0, 0.03], [1, 0, 0, 0]]}))
-        .unwrap_err().to_string();
-    assert!(e.contains("motion.jointIntent") && e.contains("dart") && e.contains("zero-range coordinate"), "{e}");
+        .unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.id.as_str()),("motion.jointIntent","dart"));
+    let got=d.received.as_ref().unwrap();assert_eq!(got["channel"],"translation");
+    assert!(got["magnitude"].as_f64().unwrap()>0.0);assert!(d.allowed["range"].is_array());
     let (_, clip) = beside(json!([{"mode": "overlap", "to": "body"}]), slide,
         json!({"bone:dart.slide": [[0, 0], [0.5, 0.1], [1, 0]]})).unwrap();
     assert!(clip["slides"]["dart"].get("offLine").is_none(), "{clip}");

@@ -88,7 +88,7 @@ const SWING: &[FieldFact] = &[
     FieldFact::new("lift", "Fraction of deeper bend; default 0.5."),
 ];
 const CONTACT: &[FieldFact] = &[
-    FieldFact::new("limb", "Required exact leg support key; spineless needs declared heel/toe contacts. Plant/release alternate. Plant verifies the baked support marker (lowest contacting skin for declared floor support): absolute height <1% of leg length and horizontal drift <=5% of leg length; violation or no sampled keys gives motion.typedContact. This is not a solver."),
+    FieldFact::new("limb", "Required exact leg support key; spineless needs declared heel/toe contacts. Plant/release alternate. Plant verifies the baked support marker (lowest contacting skin for declared floor support): absolute height <1% of leg length and horizontal drift <=5% of leg length; violation or no sampled keys gives motion.plantNotPlanted, motion.plantDrift or motion.plantNoSamples. This is not a solver."),
     FieldFact::new("at", "Required time seconds 0..clip length; replaces start/end. Plant lasts until release or clip end (may wrap a loop or cover a cycle). Only verified plant/release produce footdown/footup events; unmarked support is unknown."),
 ];
 const BALANCE: &[FieldFact] = &[
@@ -566,8 +566,7 @@ impl Compiled {
                     Value1::Pulse{angle,..}=>angle.abs()>1e-6,
                     _=>false,
                 };
-                ensure!(!sweep,"motion.jointIntent {}: clip {clip} typed op {} requests a nonzero sweep on {} with zero allowed rotation; per-bone rotation declarations are in rig.constraints.BONE",
-                    crate::intent::rotation_path(row),op.id,row.name);
+                ensure!(!sweep,crate::intent::refusal(row,crate::intent::rotation_path(row),"typed op requests nonzero sweep with zero allowed rotation",json!({"clip":clip,"op":op.id,"sweepDegrees":match &w.value{Value1::Wave{amp,..}=>*amp,Value1::Pulse{angle,..}=>*angle,_=>0.}}),json!({"properties":{"sweepDegrees":{"minimum":-1e-6,"maximum":1e-6}}})));
             }
         }
         for (i,rot) in q.iter_mut().enumerate(){
@@ -716,11 +715,13 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
     }
     for (i, r) in rows.iter().enumerate() {
         let path = format!("motion.clips.{clip}.ops[{i}]");
+        let source=format!("/motion/clips/{}/ops/{i}",gb_core::diagnostic::pointer(clip));
+        let bad=|code:&'static str,field:&str,message:&str,received:Value,allowed:Value|gb_core::diagnostic::Diagnostic::error(code,&ids[i],format!("{source}{field}"),message,Some(received),allowed);
         let kind = j::s(r, "op").with_context(|| format!("{path}.op: expected one of {}", KINDS.join(", ")))?;
         ensure!(KINDS.contains(&kind), "{path}.op: unknown op {kind:?}; ops: {}", KINDS.join(", "));
         let allowed = specific_fields(kind);
         for k in r.as_object().with_context(|| format!("{path}: expected an object"))?.keys() {
-            ensure!(COMMON.iter().chain(allowed).any(|f| f.key == k.as_str()), "{path}.{k}: unknown field for {kind}; fields: {}", COMMON.iter().chain(allowed).map(|f| f.key).collect::<Vec<_>>().join(", "));
+            ensure!(COMMON.iter().chain(allowed).any(|f| f.key == k.as_str()),bad("motion.opField",&format!("/{}",gb_core::diagnostic::pointer(k)),"unknown operation field",json!(k),json!({"enum":COMMON.iter().chain(allowed).map(|f|f.key).collect::<Vec<_>>() })));
         }
         let full = if phase { 1. } else { length };
         let mut start = j::f(r, "start", 0.);
@@ -733,7 +734,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
         ensure!(start.is_finite() && end.is_finite() && start >= 0., "{path}: start and end must be finite and nonnegative ({unit})");
         ensure!(phase || end >= start, "{path}: end {end} is before start {start}");
         ensure!(!phase || (start <= 1. && end <= 1.), "{path}: phase times must be in 0..1");
-        ensure!(phase || end <= length + 1e-9, "{path}: end {end} s is after the clip length {length} s");
+        ensure!(phase || end <= length + 1e-9,bad("motion.opEnd","/end","op ends after clip duration",json!(end),json!({"maximum":length+1e-9})));
         let ramp = j::f(r, "ramp", 0.);
         let weight = j::f(r, "weight", 1.);
         ensure!((0. ..=1.).contains(&weight), "{path}.weight: expected 0..1");
@@ -771,7 +772,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 let bias = j::f(r, "bias", 0.);
                 let span = if phase && end - start >= 1. - 1e-9 { 1. } else if phase { (end - start).rem_euclid(1.) } else { end - start };
                 let cycles = match (j::fo(r, "cycles"), j::fo(r, "period")) {
-                    (Some(_), Some(_)) => bail!("{path}: give cycles or period, not both"),
+                    (Some(c), Some(p)) => bail!(bad("motion.opCycleChoice","","cycles and period are mutually exclusive",json!({"cycles":c,"period":p}),json!({"not":{"required":["cycles","period"]}}))),
                     (Some(c), None) => c,
                     (None, Some(p)) => {
                         ensure!(!phase, "{path}.period: a base clip times ops in cycle phase; use cycles");
@@ -912,14 +913,14 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
             "hold" => {
                 let bone = |k: &str, v: &str| -> Result<usize> {
                     let n = v.strip_prefix("bone:").unwrap_or(v);
-                    let i = rig.names.iter().position(|s| s == n).with_context(|| format!("{path}.{k}: unknown bone {n:?}"))?;
+                    let i = rig.names.iter().position(|s| s == n).ok_or_else(||bad("motion.holdUnknownBone",&format!("/{k}"),"unknown hold bone",json!(v),json!({"enum":rig.names.iter().map(|name|if k=="to"{format!("bone:{name}")}else{name.clone()}).collect::<Vec<_>>() })))?;
                     ensure!(i != 0, "{path}.{k}: the scene root is reserved for root motion; use \"scene\"");
                     Ok(i)
                 };
                 let limb = |k: &str, v: &str| -> Result<usize> {
                     let found: Vec<usize> = (0..rig.limbs.len()).filter(|&i| rig.limbs[i].key == v || rig.limbs[i].uid == v).collect();
                     let sides: Vec<&str> = found.iter().map(|&i| rig.limbs[i].key.as_str()).collect();
-                    ensure!(found.len() < 2, "{path}.{k}: {v:?} has two sides; use {}", sides.join(" or "));
+                    ensure!(found.len() < 2,bad("motion.holdAmbiguousLimb",&format!("/{k}"),"ambiguous hold limb",json!(v),json!({"enum":sides})));
                     found.first().copied().with_context(|| format!("{path}.{k}: no limb {v:?}"))
                 };
                 let (li, bones) = match (j::s(r, "limb"), j::s(r, "bone")) {
@@ -935,24 +936,24 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 };
                 let mut up = to;
                 while let Some(b) = up {
-                    ensure!(!bones.contains(&b), "{path}.to: {:?} moves with what would hold it", rig.names[to.unwrap()]);
+                    ensure!(!bones.contains(&b),bad("motion.holdSelfTarget","/to","target moves with holder",r["to"].clone(),json!({"description":"Target must not be moved by the held chain"})));
                     up = parents[b];
                 }
                 let gap = r.get("gap").map(|v| v.as_f64().filter(|g| g.is_finite()).with_context(|| format!("{path}.gap: expected a distance in recipe units"))).transpose()?;
                 let skin = j::s(r, "to").filter(|s| *s == "skin" || s.starts_with("skin:"));
-                ensure!(gap.is_none() || skin.is_some(), "{path}.gap: only a hold to \"skin\" has a gap");
+                ensure!(gap.is_none() || skin.is_some(),bad("motion.holdGap","/gap","only skin hold accepts gap",r["gap"].clone(),json!({"not":{}})));
                 // A rig checked before it has a skin holds nothing.
                 let patch = match (skin, &rig.skin) {
-                    (Some(s), Some(k)) => Some(super::skin::Patch::new(k, s.strip_prefix("skin:").unwrap_or(""), &bones, parents, gap.unwrap_or(0.)).with_context(|| format!("{path}.to"))?),
+                    (Some(s), Some(k)) => Some(super::skin::Patch::new(k, s.strip_prefix("skin:").unwrap_or(""), &bones, parents, gap.unwrap_or(0.),&format!("{source}/to")).with_context(|| format!("{path}.to"))?),
                     _ => None,
                 };
                 let target=j::s(r,"to").and_then(|s|s.strip_prefix("scene:")).map(|id| {
                     ensure!(!phase,"{path}: a scene hold accepts direct timed syntax, not phase syntax");
-                    crate::environment::Target::new(scene.as_ref(),id,&r["at"],&path,rig.meters_per_unit)
+                    crate::environment::Target::new(scene.as_ref(),id,&r["at"],&path,rig.meters_per_unit,&source)
                 }).transpose()?;
                 let periodic = looped && start == 0. && end >= full && weight == 1.
                     && ramp == 0. && r.get("ease").is_none();
-                let at = r.get("at").filter(|_|target.is_none()).map(|v| super::hold::Way::new(v, linear, full, rig.reshape.clone().filter(|_| to.is_some() || skin.is_some()), periodic)).transpose().with_context(|| format!("{path}.at"))?;
+                let at = r.get("at").filter(|_|target.is_none()).map(|v| super::hold::Way::new(v, linear, full, rig.reshape.clone().filter(|_| to.is_some() || skin.is_some()), periodic,&format!("{source}/at"))).transpose().with_context(|| format!("{path}.at"))?;
                 let place = |k: &str| -> Result<Option<V3>> {
                     r.get(k).map(|v| serde_json::from_value(v.clone()).with_context(|| format!("{path}.{k}: expected [x, y, z] in rest-frame recipe units"))).transpose()
                 };
@@ -999,7 +1000,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 let chain = resolve_chain(rig, parents, r.get("chain").unwrap_or(&json!("spine")), &format!("{path}.chain"))?;
                 label = "spine".into();
                 for s in &swings {
-                    let si = ids.iter().position(|x| x == s).with_context(|| format!("{path}.swings: no op {s:?}"))?;
+                    let si = ids.iter().position(|x| x == s).ok_or_else(||bad("motion.opUnknownSwing","/swings","unknown swing op",json!(s),json!({"enum":ids.iter().zip(rows).filter(|(_,r)|r["op"]=="swing").map(|(id,_)|id).collect::<Vec<_>>() })))?;
                     ensure!(j::s(&rows[si], "op") == Some("swing"), "{path}.swings: {s:?} is not a swing op");
                     deps.push(s.clone());
                 }
@@ -1022,7 +1023,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
             }
             "along" => {
                 for (bones, li) in resolve_chain(rig, parents, r.get("chain").unwrap_or(&Value::Null), &format!("{path}.chain"))? {
-                    ensure!(bones.len() > 1, "{path}.chain: a chain that follows a path needs two or more bones");
+                    ensure!(bones.len() > 1,bad("motion.alongChainLength","/chain","along requires at least two resolved bones",json!({"chain":r["chain"],"bones":bones.len()}),json!({"properties":{"bones":{"minimum":2}}})));
                     label = li.map_or_else(|| j::s(r, "chain").unwrap_or("bones").to_owned(), |li| rig.limbs[li].uid.clone());
                     let mut steps: Vec<V3> = bones.windows(2).map(|b| sub(rig.rest[b[1]], rig.rest[b[0]])).collect();
                     ensure!(steps.iter().all(|s| len(*s) > 1e-9), "{path}.chain: two joints of the chain are in the same place");
@@ -1030,7 +1031,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                     let last = *bones.last().unwrap();
                     steps.push(scale(along(rig, parents, last), len(*steps.last().unwrap())));
                     let right = li.is_some_and(|li| rig.limbs[li].side < 0.) && li.is_some_and(|li| r["chain"] != rig.limbs[li].key.as_str());
-                    let on = Arc::new(super::along::Along::new(r, &path, steps, right, (start, end))?);
+                    let on = Arc::new(super::along::Along::new(r, &path, steps, right, (start, end),&source)?);
                     // How well it lies there, over the window.
                     let limits = li.map(|li| bends(rig, li)).unwrap_or_default();
                     let (mut bent, mut gap, mut over) = ((0f64, 0, 0.), 0f64, 0f64);
@@ -1096,7 +1097,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
         if state[i] == 2 {
             return Ok(());
         }
-        ensure!(state[i] == 0, "motion.clips.{clip}.ops: dependency cycle through {:?}", ops[i].id);
+        ensure!(state[i] == 0,gb_core::diagnostic::Diagnostic::error("motion.opCycle",&ops[i].id,format!("/motion/clips/{}/ops/{i}",gb_core::diagnostic::pointer(clip)),"op dependency cycle",Some(json!({"op":ops[i].id,"active":ops.iter().enumerate().filter(|(i,_)|state[*i]==1).map(|(_,op)|&op.id).collect::<Vec<_>>() })),json!({"description":"Dependency graph is acyclic"})));
         state[i] = 1;
         for d in ops[i].after.clone() {
             let k = ops.iter().position(|o| o.id == d).unwrap();
@@ -1113,7 +1114,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
     for (i, row) in rows.iter().enumerate() {
         for a in ops[i].after.iter().filter(|a| match row.get("after") { Some(Value::String(s)) => s == *a, Some(Value::Array(v)) => v.iter().any(|x| x == *a), _ => false }) {
             let d = ops.iter().find(|o| &o.id == a).unwrap();
-            ensure!(ops[i].start + 1e-9 >= d.end, "motion.clips.{clip}.ops[{i}]: {:?} starts at {} {unit}, before {:?} ends at {} {unit}", ops[i].id, ops[i].start, d.id, d.end);
+            ensure!(ops[i].start + 1e-9 >= d.end,gb_core::diagnostic::Diagnostic::error("motion.opDependencyTime",&ops[i].id,format!("/motion/clips/{}/ops/{i}/start",gb_core::diagnostic::pointer(clip)),"op starts before dependency ends",Some(json!({"start":ops[i].start,"dependency":d.id,"dependencyEnd":d.end})),json!({"properties":{"start":{"minimum":d.end-1e-9}}})));
         }
     }
     // Contact events alternate per limb.
@@ -1123,7 +1124,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
         let foot = e["foot"].as_str().unwrap().to_owned();
         let ty = e["type"].as_str().unwrap().to_owned();
         if let Some((prev, src)) = last.get(&foot) {
-            ensure!(*prev != ty, "motion.clips.{clip}.ops: {foot} has two {ty} events in a row ({src:?} then {:?} at {} {unit}); plant and release must alternate", e["source"].as_str().unwrap(), e["time"]);
+            if *prev==ty {let id=e["source"].as_str().unwrap();let i=ops.iter().position(|o|o.id==id).unwrap();return Err(gb_core::diagnostic::Diagnostic::error("motion.contactAlternation",id,format!("/motion/clips/{}/ops/{i}/op",gb_core::diagnostic::pointer(clip)),"consecutive contact events must alternate",Some(json!({"limb":foot,"event":ty,"previousOp":src,"time":e["time"]})),json!({"properties":{"event":{"not":{"const":prev}}}})).into());}
         }
         last.insert(foot, (ty, e["source"].as_str().unwrap().to_owned()));
     }
@@ -1155,7 +1156,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
         for b in a + 1..n {
             let (Some(x), Some(y)) = (&compiled.ops[a].hold, &compiled.ops[b].hold) else { continue };
             if let (Some(&bone), true) = (x.bones.iter().find(|b| y.bones.contains(b)), compiled.together(a, b)) {
-                bail!("motion.conflict: clip {clip}: {:?} and {:?} both hold {} at the same time; end one before the other starts", compiled.ops[a].id, compiled.ops[b].id, rig.names[bone]);
+                bail!(gb_core::diagnostic::Diagnostic::error("motion.conflict",clip,format!("/motion/clips/{}/ops",gb_core::diagnostic::pointer(clip)),"simultaneous holds act on same joint",Some(json!({"bone":rig.names[bone],"ops":[compiled.ops[a].id,compiled.ops[b].id]})),json!({"description":"Non-overlapping holds per joint"})));
             }
         }
     }
@@ -1200,12 +1201,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
 pub fn compile_checked(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Value, phase: bool, length: f64, looped: bool) -> Result<Option<Compiled>> {
     let c = compile(rig, parents, clip, spec, phase, length, looped)?;
     if let Some(first) = c.as_ref().and_then(|c| c.conflicts.first()) {
-        let w = &first["interval"];
-        bail!(
-            "motion.conflict: clip {clip}: chain {} bone {} is written by {} and {} during {}–{} {}; give one blend \"add\", or blend \"override\" with a higher priority",
-            first["chain"].as_str().unwrap_or(""), first["bone"].as_str().unwrap_or(""),
-            first["ops"][0], first["ops"][1], w[0], w[1], first["units"].as_str().unwrap_or("")
-        );
+        bail!(gb_core::diagnostic::Diagnostic::error("motion.conflict",clip,format!("/motion/clips/{}/ops",gb_core::diagnostic::pointer(clip)),"ambiguous simultaneous joint writes",Some(first.clone()),json!({"description":"Non-overlapping writes, additive blend or strictly higher override priority"})));
     }
     Ok(c)
 }

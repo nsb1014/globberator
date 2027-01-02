@@ -314,13 +314,21 @@ fn missing_authoritative_marker_is_unmeasured_but_other_results_survive() {
     assert!(audit["clips"][0]["speed"]["measured"].is_null() && audit["clips"][0]["stride"]["measured"].is_null());
     assert_eq!(audit["clips"][0]["supportClassification"]["unmeasuredSupports"].as_array().unwrap().len(),5);
     // Structurally malformed descriptors remain errors, not missing evidence.
-    for malformed in [json!({}),json!([{"key":"fore_L","sole":""}]),json!([{"key":"fore_L","sole":"socket_fore_L","heel":"contact_fore_L_heel"}]),
-        json!([{"key":"fore_L","sole":"socket_fore_L"},{"key":"fore_L","sole":"other"}])] {
+    for (malformed,code,suffix,received,allowed_key,allowed) in [
+        (json!({}),"support.descriptors","",json!({}),"type",json!("array")),
+        (json!([{"key":"fore_L","sole":""}]),"support.emptyMarker","/0/sole",json!(""),"minLength",json!(1)),
+        (json!([{"key":"fore_L","sole":"socket_fore_L","heel":"contact_fore_L_heel"}]),"support.markerPair","/0",json!({"key":"fore_L","sole":"socket_fore_L","heel":"contact_fore_L_heel"}),"required",json!(["sole"])),
+        (json!([{"key":"fore_L","sole":"socket_fore_L"},{"key":"fore_L","sole":"other"}]),"support.duplicateKey","/1/key",json!("fore_L"),"uniqueAcrossSupports",json!(true)),
+    ] {
         let mut js=original.glb.json.clone();
         js["scenes"][0]["extras"]["globberator"]["groundSupports"]=malformed;
         let bytes=bytes_with(&js);
         let g=GlbAsset::load(&bytes).unwrap();
-        assert!(support_measurements::measure(&g,Some(&r),None).unwrap_err().to_string().contains("groundSupports"));
-        assert!(motion_audit::audit(&g,None,None,&Tolerance::default()).unwrap_err().to_string().contains("groundSupports"));
+        // Both callers must expose the same structural refusal.
+        for err in [support_measurements::measure(&g,Some(&r),None).unwrap_err(),motion_audit::audit(&g,None,None,&Tolerance::default()).unwrap_err()] {
+            let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+            assert_eq!(d.code,code);assert_eq!(d.path,format!("/scenes/0/extras/globberator/groundSupports{suffix}"));
+            assert_eq!(d.received,Some(received.clone()));assert_eq!(d.allowed[allowed_key],allowed);
+        }
     }
 }

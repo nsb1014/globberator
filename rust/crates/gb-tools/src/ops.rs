@@ -1024,8 +1024,10 @@ fn remove_is_not_set_null_and_array_remove_shifts_only_the_named_element() {
     assert!(removed.get("probe").is_none());
     assert_eq!(r["probe"],true);
     let ambiguous=json!({"parts":[{"uid":"x","offset":[1,2,3]}],"spine":[{"id":"x","offset":[0,0,0]}]});
-    assert!(format!("{:#}",edit_ops(&ambiguous,&[json!({"op":"remove","uid":"x","path":"offset"})],false).unwrap_err()).contains("ambiguous uid"));
-    assert!(format!("{:#}",edit_ops(&ambiguous,&[json!({"op":"remove","uid":"x"})],false).unwrap_err()).contains("make the identifier unique"));
+    for op in [json!({"op":"remove","uid":"x","path":"offset"}),json!({"op":"remove","uid":"x"})] {
+        let error=edit_ops(&ambiguous,&[op],false).unwrap_err();let d=error.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("edit.ambiguousUid","/uid"));assert_eq!(d.received.as_ref(),Some(&json!({"uid":"x","matches":2})));assert_eq!(d.allowed["matches"]["maximum"],1);
+    }
     let (field,_)=edit_ops(&ambiguous,&[json!({"op":"remove","path":"/parts/0/offset"})],false).unwrap();
     assert!(field["parts"][0].get("offset").is_none());
     assert_eq!(field["spine"][0]["offset"],json!([0,0,0]));
@@ -1082,7 +1084,7 @@ fn limb_tip_edits_accept_only_authored_geometry_or_removal() {
             assert_eq!(diag.code, "rig.unknownTip");
             assert_eq!(diag.path, "/limbs/0/tip/part");
             assert_eq!(diag.id, "fore");
-            assert!(diag.message.contains(&json!(id).to_string()));
+            assert_eq!(diag.received.as_ref(),Some(&json!(id)));assert_eq!(diag.allowed["const"],"prims");
             assert_eq!(r, before, "invalid tip changed the recipe");
         }
     }
@@ -1090,7 +1092,7 @@ fn limb_tip_edits_accept_only_authored_geometry_or_removal() {
     let err = swap_tip(&mut r, "fore", &json!("prims")).unwrap_err();
     let diag = err.downcast_ref::<Diagnostic>().unwrap();
     assert_eq!((diag.code, diag.path.as_str(), diag.id.as_str()), ("rig.unknownTip","/limbs/0/tip/part","fore"));
-    assert!(diag.message.contains(&json!("prims").to_string()));
+    assert_eq!(diag.received.as_ref(),Some(&json!("prims")));assert_eq!(diag.allowed["const"],"prims");
     assert_eq!(r, before);
     assert_eq!(swap_tip(&mut r, "fore", &authored).unwrap(), Value::Null);
     assert_eq!(r["limbs"][0]["tip"], authored);

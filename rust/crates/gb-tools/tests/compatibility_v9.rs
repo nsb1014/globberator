@@ -230,9 +230,9 @@ fn package_cli_refuses_untargeted_or_mismatched_target_binary() {
         .output()
         .unwrap();
     assert!(!out.status.success(), "package_cli.py must fail when exact target binary is missing");
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("Missing exact target binary"), "{stderr}");
-    assert!(stderr.contains("x86_64-unknown-linux-musl"), "{stderr}");
+    assert!(!fake_target.join("x86_64-unknown-linux-musl/release/globberator").exists());
+    assert!(std::fs::read_dir(fake_target.join("dist")).unwrap().next().is_none());
+    assert_eq!(std::fs::read(fake_target.join("release/globberator")).unwrap(),b"untargeted");assert_eq!(std::fs::read(fake_target.join("x86_64-unknown-linux-gnu/release/globberator")).unwrap(),b"gnu");
 }
 
 #[test]
@@ -327,6 +327,8 @@ fn package_cli_excludes_untracked_files_and_rejects_external_symlinks() {
     // Negative control: external symlinks in the exact allowlist must be rejected.
     #[cfg(unix)]
     {
+        let archive_snapshot=|| {let mut entries:Vec<_>=std::fs::read_dir(target_dir.join("dist")).unwrap().map(|e|{let p=e.unwrap().path();(p.file_name().unwrap().to_owned(),std::fs::read(&p).unwrap())}).collect();entries.sort_by(|a,b|a.0.cmp(&b.0));entries};
+        let before=archive_snapshot();
         let outside = dir.join("outside-secret.json");
         std::fs::write(&outside, b"{\"secret\":true}").unwrap();
         let victim = fake_rust.join("viewer.html");
@@ -340,8 +342,7 @@ fn package_cli_excludes_untracked_files_and_rejects_external_symlinks() {
             .output()
             .unwrap();
         assert!(!out.status.success(), "package_cli.py must reject symlinks");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(stderr.contains("symlink"), "{stderr}");
+        assert_eq!(archive_snapshot(),before,"failed package modified existing archives");assert_eq!(std::fs::read_link(&victim).unwrap(),outside);assert_eq!(std::fs::read(&outside).unwrap(),b"{\"secret\":true}");
         std::fs::remove_file(&victim).unwrap();
         std::fs::write(&victim, b"viewer").unwrap();
         let skill = dir.join("plugins/globberator/skills/globberator-rig/SKILL.md");
@@ -354,7 +355,7 @@ fn package_cli_excludes_untracked_files_and_rejects_external_symlinks() {
             .env("CARGO_TARGET_DIR", &target_dir)
             .output().unwrap();
         assert!(!out.status.success(), "package_cli.py must reject a linked skill file");
-        assert!(String::from_utf8_lossy(&out.stderr).contains("symlink"), "{out:?}");
+        assert_eq!(archive_snapshot(),before,"failed package modified existing archives");assert_eq!(std::fs::read_link(&skill).unwrap(),outside);assert_eq!(std::fs::read(&outside).unwrap(),b"{\"secret\":true}");
     }
 }
 

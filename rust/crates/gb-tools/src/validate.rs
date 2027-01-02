@@ -349,7 +349,9 @@ mod tests {
         assert_eq!(bad["requiredClipsReadable"],false,"{bad}");
         assert_eq!(bad["validation"]["diagnostics"][0]["code"],"glb.magic");
         assert_eq!(bad["validation"]["errors"],1);
-        assert_eq!(bad["validation"]["messages"],json!(["GLB header: not a GLB file"]));
+        assert_eq!(bad["validation"]["diagnostics"][0]["path"],"/header/magic");
+        assert_eq!(bad["validation"]["diagnostics"][0]["received"],json!([110,111,116,32]));
+        assert_eq!(bad["validation"]["diagnostics"][0]["allowed"]["const"],json!([103,108,84,70]));
         assert_eq!(bad["readCompatibility"]["status"],"not assessed");
         assert_eq!(bad["unmeasuredRequiredClips"],json!(["missing"]));
         assert!(ensure_valid(&bad["validation"]).is_err());
@@ -573,10 +575,14 @@ pub(crate) fn readable(g: &Glb) -> Result<()> {
 }
 
 /// Why a clip cannot be played by native review, if it cannot.
-pub(crate) fn unplayable(doc: &Value, clip: &Value) -> Option<String> {
+fn unplayable(doc: &Value, clip: &Value, index: usize) -> Option<Diagnostic> {
+    let id=clip["name"].as_str().unwrap_or("animation");
+    let base=format!("/animations/{index}");
+    let reason=|code, path:String, message, received, allowed| Diagnostic::error(code,id,path,message,received,allowed);
     let (accessors, samplers) = (list(doc, "accessors"), list(clip, "samplers"));
-    if list(clip, "channels").is_empty() { return Some("it moves nothing".into()); }
-    for c in list(clip, "channels") {
+    if list(clip, "channels").is_empty() { return Some(reason("glb.emptyClip",format!("{base}/channels"),"it moves nothing",Some(json!([])),json!({"minItems":1}))); }
+    for (ci,c) in list(clip, "channels").iter().enumerate() {
+        let path=format!("{base}/channels/{ci}");
         match c["target"]["path"].as_str() {
             Some("translation" | "rotation" | "scale") => {}
             Some("weights") => {
@@ -585,18 +591,18 @@ pub(crate) fn unplayable(doc: &Value, clip: &Value) -> Option<String> {
                 let s = c["sampler"].as_u64().and_then(|i| samplers.get(i as usize));
                 let count = |k: &str| s.and_then(|s| s[k].as_u64()).and_then(|i| accessors.get(i as usize)).and_then(|a| a["count"].as_u64()).unwrap_or(0) as usize;
                 let each = if s.is_some_and(|s| s["interpolation"] == "CUBICSPLINE") { 3 } else { 1 };
-                if targets == 0 || count("input") == 0 || count("input").checked_mul(targets).and_then(|v|v.checked_mul(each)) != Some(count("output")) { return Some("it moves morph targets its mesh does not have".into()); }
+                if targets == 0 || count("input") == 0 || count("input").checked_mul(targets).and_then(|v|v.checked_mul(each)) != Some(count("output")) { return Some(reason("glb.morphChannel",format!("{path}/target/path"),"it moves morph targets its mesh does not have",Some(json!({"targets":targets,"inputCount":count("input"),"outputCount":count("output"),"interpolationMultiplier":each})),json!({"targets":{"minimum":1},"inputCount":{"minimum":1},"outputCount":{"equalsProduct":["inputCount","targets","interpolationMultiplier"]}}))); }
                 continue;
             }
-            _ => return Some("it animates something other than bones".into()),
+            _ => return Some(reason("glb.animationTarget",format!("{path}/target/path"),"it animates something other than bones",c["target"].get("path").cloned(),json!({"enum":["translation","rotation","scale","weights"]}))),
         }
         let node = c["target"]["node"].as_u64().map(|n| n as usize);
-        if node.is_none_or(|n| n >= list(doc, "nodes").len()) { return Some("it moves a node the file does not have".into()); }
-        if doc["nodes"][node.unwrap()].get("matrix").is_some() { return Some("it moves a node with a fixed matrix".into()); }
-        let Some(s) = c["sampler"].as_u64().and_then(|i| samplers.get(i as usize)) else { return Some("a track has no keys".into()) };
+        if node.is_none_or(|n| n >= list(doc, "nodes").len()) { return Some(reason("glb.animationNode",format!("{path}/target/node"),"it moves a node the file does not have",c["target"].get("node").cloned(),json!({"type":"integer","minimum":0,"exclusiveMaximum":list(doc,"nodes").len()}))); }
+        if doc["nodes"][node.unwrap()].get("matrix").is_some() { return Some(reason("glb.animationMatrix",format!("/nodes/{}/matrix",node.unwrap()),"it moves a node with a fixed matrix",doc["nodes"][node.unwrap()].get("matrix").cloned(),json!({"mustExist":false}))); }
+        let Some(s) = c["sampler"].as_u64().and_then(|i| samplers.get(i as usize)) else { return Some(reason("glb.animationSampler",format!("{path}/sampler"),"a track has no keys",c.get("sampler").cloned(),json!({"type":"integer","minimum":0,"exclusiveMaximum":samplers.len()}))) };
         let count = |k: &str| s[k].as_u64().and_then(|i| accessors.get(i as usize)).and_then(|a| a["count"].as_u64()).unwrap_or(0);
         let each = if s["interpolation"] == "CUBICSPLINE" { 3 } else { 1 };
-        if count("input") == 0 || count("input").checked_mul(each) != Some(count("output")) { return Some("a track's keys and values do not match".into()); }
+        if count("input") == 0 || count("input").checked_mul(each) != Some(count("output")) { return Some(reason("glb.animationKeyCount",format!("{path}/sampler"),"a track's keys and values do not match",Some(json!({"inputCount":count("input"),"outputCount":count("output"),"interpolationMultiplier":each})),json!({"inputCount":{"minimum":1},"outputCount":{"equalsProduct":["inputCount","interpolationMultiplier"]}}))); }
     }
     None
 }
@@ -638,12 +644,18 @@ fn required_clips(glb: &Glb, expected: &[String]) -> (Vec<String>, Vec<Value>, V
     let mut readable = vec![];
     let animations = crate::import::list(&glb.json,"animations");
     for name in expected {
-        let mut candidates = animations.iter().filter(|a| a["name"].as_str()==Some(name.as_str()));
-        let Some(clip) = candidates.next() else { missing.push(name.clone()); continue; };
-        let reason = if candidates.next().is_some() { Some("more than one animation has this name".into()) }
-            else { self::unplayable(&glb.json,clip).or_else(||glb.playback_clip(clip).err().map(|e|e.to_string())) };
-        if let Some(why) = reason {
-            unplayable.push(json!({"clip":name,"why":why}));
+        let mut candidates = animations.iter().enumerate().filter(|(_,a)| a["name"].as_str()==Some(name.as_str()));
+        let Some((index,clip)) = candidates.next() else { missing.push(name.clone()); continue; };
+        let count=1+candidates.count();
+        let reason = if count>1 {
+            Some(Diagnostic::error("glb.ambiguousClip",name,"/animations","more than one animation has this name",Some(json!({"name":name,"count":count})),json!({"count":{"const":1}})))
+        } else { self::unplayable(&glb.json,clip,index) };
+        if let Some(d) = reason {
+            unplayable.push(json!({"clip":name,"why":d.message,"diagnostic":d}));
+        } else if let Err(e)=glb.playback_clip(clip) {
+            let mut report=json!({"clip":name,"why":e.to_string()});
+            if let Some(d)=e.downcast_ref::<Diagnostic>() { report["diagnostic"]=json!(d); }
+            unplayable.push(report);
         } else { readable.push(name.clone()); }
     }
     (missing, unplayable, readable)

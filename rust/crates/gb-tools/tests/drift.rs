@@ -80,8 +80,8 @@ fn a_mistake_in_a_drift_is_named() {
         (json!({"shape:breath": {"by": 0.3, "every": 1, "chain": ["chest"]}}), "chain is for bone tracks"),
         (json!({"bone:nope.rotation": {"by": [3, 0, 0], "every": 1}}), "nope"),
     ] {
-        let e = format!("{:#}", build(json!({"length": 6, "loop": true, "drift": drift})).err().expect("it built"));
-        assert!(e.contains(says), "{e}");
+        let e=build(json!({"length":6,"loop":true,"drift":drift})).err().expect("it built");let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        let code=match says{"[x, y, z]"=>"motion.driftBy","every is about how long"|"too long"=>"motion.driftEvery","unknown field \"speed\""=>"motion.driftField","chain is for bone tracks"=>"motion.driftChain",_=>"motion.unknownBone"};assert_eq!(d.code,code);assert!(d.path.starts_with("/motion/clips/"));assert!(d.allowed.is_object());if says=="every is about how long"{assert!(d.received.is_none());}else{assert!(d.received.is_some());}
     }
 }
 
@@ -154,12 +154,11 @@ fn drift_leaves_mistakes_in_the_tracks_to_be_found() {
         (json!({"length": 1, "loop": false, "tracks": []}), "expected an object"),
         (json!({"length": 1, "loop": false, "tracks": {"bone:chest.rotation": [[-0.5, 0, 0, 0], [1, 9, 0, 0]]}}), "at or after zero"),
     ] {
-        let plain = format!("{:#}", clip(c.clone()).err().unwrap_or_else(|| panic!("{c} built")));
+        let plain=clip(c.clone()).err().unwrap_or_else(||panic!("{c} built"));let plain=plain.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(plain.code,if says=="expected an object"{"motion.tracksType"}else{"motion.boneTrackRows"});
         c["drift"] = json!({"bone:chest.rotation": {"by": [0, 0, 0], "every": 0.25}});
         for by in [0, 1] {
             c["drift"]["bone:chest.rotation"]["by"][0] = json!(by);
-            let e = format!("{:#}", clip(c.clone()).err().unwrap_or_else(|| panic!("{c} built, plain: {plain}")));
-            assert!(e.contains(says) && e == plain, "{e}\n{plain}");
+            let e=clip(c.clone()).err().unwrap_or_else(||panic!("{c} built"));let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,&d.path,&d.received,&d.allowed),(plain.code,&plain.path,&plain.received,&plain.allowed));
         }
     }
 }
@@ -169,12 +168,10 @@ fn drift_leaves_mistakes_in_the_tracks_to_be_found() {
 #[test]
 fn drift_cannot_override_an_invalid_continuous_loop() {
     let mut c = json!({"length":1,"loop":true,"tracks":{"bone:chest.rotation":{"interpolation":"continuous","keys":[[0,0,0,0],[1.5,9,0,0]]}}});
-    let error = |c: &Value| format!("{:#}", clip(c.clone()).err().unwrap_or_else(|| panic!("{c} built")));
-    let plain = error(&c);
-    assert!(plain.contains("continuous loop keys must fit its period 1"), "{plain}");
-    c["drift"] = json!({"bone:chest.rotation": {"by": [0, 0, 0], "every": 0.25}});
-    assert_eq!(error(&c), plain);
-    c["drift"]["bone:chest.rotation"]["by"][0] = json!(1);
-    let active = error(&c);
-    assert!(active.contains("bone:chest.rotation already moves by something other than plain keys"), "{active}");
+    let error=|c:&Value|clip(c.clone()).err().unwrap_or_else(||panic!("{c} built")).downcast::<gb_core::diagnostic::Diagnostic>().unwrap();
+    let plain=error(&c);assert_eq!(plain.code,"motion.continuousPeriod");assert_eq!(plain.received.as_ref().and_then(Value::as_f64),Some(1.5));assert_eq!(plain.allowed["maximum"].as_f64(),Some(1.));
+    c["drift"]=json!({"bone:chest.rotation":{"by":[0,0,0],"every":0.25}});
+    let zero=error(&c);assert_eq!((zero.code,zero.path,zero.received,zero.allowed),(plain.code,plain.path,plain.received,plain.allowed));
+    c["drift"]["bone:chest.rotation"]["by"][0]=json!(1);
+    let active=error(&c);assert_eq!(active.code,"motion.driftTrackKeys");assert!(active.path.ends_with("/tracks/bone:chest.rotation"));assert_eq!(active.received,Some(c["tracks"]["bone:chest.rotation"].clone()));
 }

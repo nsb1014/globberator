@@ -52,44 +52,54 @@ impl Args {
 
 /// Parse the opt-in visual measurement options before opening any source.
 pub(crate) fn show_args(command: &str, a: &Args) -> Result<Option<crate::show::ShowArgs>> {
+    let err=|code:&'static str,path:&str,message:&str,received:Option<Value>,allowed:Value| -> anyhow::Error {
+        gb_core::diagnostic::Diagnostic::error(code,command,path,message,received,allowed).into()
+    };
     let Some(mode) = a.get("show") else {
-        need(a.get("time").is_none() && a.get("between").is_none(), "--time and --between require --show")?;
+        if a.get("time").is_some()||a.get("between").is_some(){
+            return Err(err("show.required","--show","--time and --between require --show",None,json!({"enum":["stretch","overlap","floor","pieces"]})));
+        }
         return Ok(None);
     };
     for name in ["show", "time", "between", "clip", "frames"] {
-        need(a.kv.get(name).is_none_or(|v| v.len() <= 1), &format!("{command}: --{name} can be specified only once"))?;
+        if let Some(values)=a.kv.get(name).filter(|v|v.len()>1) {
+            return Err(err("show.optionCount",&format!("--{name}"),"option can be specified only once",Some(json!(values)),json!({"maxItems":1})));
+        }
     }
-    need(a.get("clip").is_none_or(|c| !c.is_empty()), "--clip needs a nonempty name")?;
-    need(["stretch", "overlap", "floor", "pieces"].contains(&mode), &format!("--show must be stretch, overlap, floor or pieces, got {mode}"))?;
-    let time = a.num("time")?;
-    if let Some(t) = time {
-        need(t.is_finite() && t >= 0.0, "--time must be a finite nonnegative number of seconds")?;
-        need(a.get("clip").is_some_and(|c| !c.is_empty()), "--time requires --clip NAME")?;
+    if a.get("clip")==Some(""){return Err(err("show.emptyClip","--clip","clip name must be nonempty",Some(json!("")),json!({"type":"string","minLength":1})));}
+    if !["stretch","overlap","floor","pieces"].contains(&mode){
+        return Err(err("show.mode","--show","unknown visual measurement",Some(json!(mode)),json!({"enum":["stretch","overlap","floor","pieces"]})));
     }
-    let between = a.get("between").map(|s| -> Result<[String;2]> {
-        need(mode == "overlap", "--between is only for --show overlap")?;
-        let mut names = s.split(',').map(str::trim);
-        let x = names.next().unwrap_or("");
-        let y = names.next().unwrap_or("");
-        need(!x.is_empty() && !y.is_empty() && names.next().is_none(), "--between needs two names, A,B (A,A selects self-overlap)")?;
-        Ok([x.to_owned(), y.to_owned()])
+    let time=a.num("time")?;
+    if let Some(t)=time {
+        if !t.is_finite()||t<0.0 {return Err(err("show.timeRange","--time","time must be finite and nonnegative",Some(crate::actions::numeric_token(a.get("time").unwrap())),json!({"type":"number","minimum":0})));}
+        if a.get("clip").is_none_or(str::is_empty){return Err(err("show.required","--clip","--time requires --clip",None,json!({"type":"string","minLength":1})));}
+    }
+    let between=a.get("between").map(|s| -> Result<[String;2]> {
+        if mode!="overlap" {return Err(err("show.incompatibleOption","--between","--between requires overlap",Some(json!(s)),json!({"when":{"--show":"overlap"}})));}
+        let mut names=s.split(',').map(str::trim);
+        let x=names.next().unwrap_or("");let y=names.next().unwrap_or("");
+        if x.is_empty()||y.is_empty()||names.next().is_some(){
+            return Err(err("show.pair","--between","expected exactly two names separated by a comma",Some(json!(s)),json!({"type":"string","format":"comma-separated-nonempty-pair"})));
+        }
+        Ok([x.to_owned(),y.to_owned()])
     }).transpose()?;
-    if a.frame_count()?.is_some() {
-        need(matches!(mode,"stretch"|"overlap"|"floor"), "--frames with --show supports stretch, overlap or floor")?;
-        need(a.get("clip").is_some(), "--show --frames requires --clip NAME")?;
-        need(time.is_none(), "--time and --frames are mutually exclusive")?;
+    if a.frame_count()?.is_some(){
+        if !matches!(mode,"stretch"|"overlap"|"floor"){return Err(err("show.incompatibleOption","--frames","moving measurement is unavailable for this mode",a.get("frames").map(crate::actions::numeric_token),json!({"when":{"--show":["stretch","overlap","floor"]}})));}
+        if a.get("clip").is_none(){return Err(err("show.required","--clip","--frames requires --clip",None,json!({"type":"string","minLength":1})));}
+        if time.is_some(){return Err(err("show.incompatibleOption","--time","--time and --frames are mutually exclusive",time.map(|t|json!(t)),json!({"when":{"--frames":false}})));}
     }
-    if command == "try" {
-        need(a.get("paths").is_none() && a.get("hold-still").is_none(), "--show cannot be combined with --paths or --hold-still")?;
-        need(!a.flag("compare") && a.get("against").is_none() && !a.flag("clock"),
-            "--show cannot be combined with --compare, --against or --clock; use the same explicit --time in separate views")?;
-    } else if command == "render" {
-        need(a.get("bone").is_none() && !a.flag("wire"), "--show is a distinct view mode; omit --bone and --wire")?;
-        need(a.get("glb").is_none() || a.pos.is_empty(), "--show takes a recipe or --glb, not both")?;
-        need(a.get("lod").is_none() || a.get("glb").is_some(), "--show --lod requires --glb")?;
-        need(a.get("voxel").is_none() || a.get("glb").is_none(), "--voxel is for a recipe preview, not --glb")?;
+    let incompatible=|k:&str| a.get(k).map(|v|json!(v)).or_else(||a.flag(k).then(||json!(true)));
+    let forbidden:&[&str]=if command=="try"{&["paths","hold-still","compare","against","clock"]}else{&["bone","wire"]};
+    for k in forbidden {
+        if let Some(v)=incompatible(k){return Err(err("show.incompatibleOption",&format!("--{k}"),"option is incompatible with --show",Some(v),json!({"not":{},"when":{"--show":true}})));}
     }
-    Ok(Some(crate::show::ShowArgs { mode: mode.to_owned(), time, between }))
+    if command=="render" {
+        if a.get("glb").is_some()&&!a.pos.is_empty(){return Err(err("show.source","--glb","--show takes a recipe or GLB, not both",a.get("glb").map(|v|json!(v)),json!({"oneOf":[{"required":["recipe"]},{"required":["--glb"]}]})));}
+        if a.get("lod").is_some()&&a.get("glb").is_none(){return Err(err("show.required","--glb","--lod requires --glb",None,json!({"type":"string"})));}
+        if a.get("voxel").is_some()&&a.get("glb").is_some(){return Err(err("show.incompatibleOption","--voxel","--voxel is available for recipe preview, not GLB",a.get("voxel").map(crate::actions::numeric_token),json!({"when":{"--glb":false}})));}
+    }
+    Ok(Some(crate::show::ShowArgs{mode:mode.to_owned(),time,between}))
 }
 
 fn need(cond: bool, msg: &str) -> Result<()> { if cond { Ok(()) } else { bail!("{msg}") } }
@@ -115,8 +125,9 @@ pub fn build_options(a: &Args) -> Result<BuildOptions> {
         o.lods_explicit = true;
     }
     if let Some(t) = a.num("texture")? {
-        need(t.is_finite() && t.fract()==0.0 && t >= 1.0 && t <= gb_game::lod::MAX_TEXTURE_SIZE as f64,
-            &format!("--texture requested {t} px per side; limit is {} whole px per side (at least 1)", gb_game::lod::MAX_TEXTURE_SIZE))?;
+        if !(t.is_finite()&&t.fract()==0.0&&t>=1.0&&t<=gb_game::lod::MAX_TEXTURE_SIZE as f64) {
+            return Err(gb_core::diagnostic::Diagnostic::error("build.textureRange","build","--texture","texture size outside whole pixel range",Some(json!(t)),json!({"type":"integer","minimum":1,"maximum":gb_game::lod::MAX_TEXTURE_SIZE})).into());
+        }
         o.texture = t as usize;
     }
     if let Some(p) = a.get("texture-padding") {
@@ -125,8 +136,9 @@ pub fn build_options(a: &Args) -> Result<BuildOptions> {
     }
     crate::pipeline::validate_texture_padding(&o)?;
     if let Some(r) = a.num("ao-rays")? {
-        need(r.is_finite() && r.fract()==0.0 && r >= 1.0 && r <= gb_game::bake::MAX_AO_RAYS as f64,
-            &format!("--ao-rays requested {r} rays per vertex; limit is {} whole rays (at least 1)", gb_game::bake::MAX_AO_RAYS))?;
+        if !(r.is_finite()&&r.fract()==0.0&&r>=1.0&&r<=gb_game::bake::MAX_AO_RAYS as f64) {
+            return Err(gb_core::diagnostic::Diagnostic::error("build.aoRaysRange","build","--ao-rays","AO ray count outside whole count range",Some(json!(r)),json!({"type":"integer","minimum":1,"maximum":gb_game::bake::MAX_AO_RAYS})).into());
+        }
         o.ao_rays = r as usize;
     }
     o.sculpt = match a.get("sculpt") {
@@ -628,7 +640,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.pos.first().map(String::as_str) == Some("mend") {
                 use crate::touches::mend::{command, Args as Mend, USAGE};
                 need(a.pos.len() == 2 && a.get("clip").is_some(), USAGE)?;
-                let shapes = a.get("shapes").map(|n| n.parse::<usize>().ok().filter(|n| (1..=6).contains(n)).ok_or_else(|| anyhow!("--shapes is 1 to 6, got {n}"))).transpose()?.unwrap_or(3);
+                let shapes = a.get("shapes").map(|n| n.parse::<usize>().ok().filter(|n| (1..=6).contains(n)).ok_or_else(|| gb_core::diagnostic::Diagnostic::error("mend.shapeCount","motion mend","--shapes","shape count outside supported range",Some(json!(n)),json!({"type":"integer","minimum":1,"maximum":6})))).transpose()?.unwrap_or(3);
                 let m = Mend { clip: a.get("clip").unwrap().into(), bone: a.get("bone").map(String::from), between: a.get("between").map(String::from), from: a.num("from")?, to: a.num("to")?, shapes, form: a.flag("form"), id: a.get("id").map(String::from), voxel: a.num("voxel")? };
                 return command(Path::new(&a.pos[1]), &m, a.get("out").map(Path::new));
             }

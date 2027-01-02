@@ -19,9 +19,9 @@ pub struct TryArgs { pub views: Vec<String>, pub clip: Option<String>, pub frame
     /// Match compared versions by seconds, and not by the fraction of the clip.
     pub clock: bool,
     /// Optional actual-geometry visual overlay, independent of ordinary tries.
-    pub show: Option<crate::show::ShowArgs>, pub clay: bool, pub width: usize, pub height: usize, pub voxel: Option<f64> }
+    pub show: Option<crate::show::ShowArgs>, pub show_frames:Option<usize>, pub clay: bool, pub width: usize, pub height: usize, pub voxel: Option<f64> }
 impl Default for TryArgs {
-    fn default() -> Self { TryArgs { views: vec!["side".into(), "three_quarter".into()], clip: None, frames: 4, paths: vec![], hold_still: None, clock: false, show: None, clay: false, width: 600, height: 400, voxel: None } }
+    fn default() -> Self { TryArgs { views: vec!["side".into(), "three_quarter".into()], clip: None, frames: 4, paths: vec![], hold_still: None, clock: false, show: None, show_frames:None, clay: false, width: 600, height: 400, voxel: None } }
 }
 
 impl TryArgs {
@@ -50,7 +50,7 @@ struct Built { key: Value, voxel: f64, asset: Arc<gb_rig::Asset> }
 #[derive(Default)]
 pub struct Bench { built: Vec<Built> }
 
-pub struct Drawing { pub sheet: Image, pub report: Value }
+pub struct Drawing { pub sheet: Image, pub report: Value, series:Option<crate::show::SeriesFiles> }
 
 /// Bench::source builds only the selected clip. Measurements therefore describe
 /// the candidate's actual preview geometry and motion, never an unbuilt clip
@@ -125,19 +125,26 @@ impl Bench {
         anyhow::ensure!(!a.clay || a.show.is_none(), "--clay is for ordinary recipe views, not --show");
         if let Some(show)=&a.show {
             anyhow::ensure!(before.is_none() && a.paths.is_empty() && a.hold_still.is_none() && !a.clock,
-                "--show draws one diagnostic asset at one sample; use separate explicit times for comparison");
+                "--show draws one diagnostic asset; use separate explicit times or frame sheets for comparison");
             let t0=Instant::now();
             let size=voxel(after,a,fine);
             let (src,reused)=self.source(after,size,a.clip.as_deref())?;
             let build=t0.elapsed().as_secs_f64();
-            let ra=RenderArgs { views:a.views.clone(), width:a.width,height:a.height,clip:a.clip.clone(),..Default::default() };
+            let mut ra=RenderArgs { views:a.views.clone(), width:a.width,height:a.height,clip:a.clip.clone(),..Default::default() };
+            if let Some(frames)=a.show_frames {
+                ra.frames=frames;
+                let drawing=crate::show::draw_moving_series(&src,&ra,show,"")?;
+                let report=json!({"voxel":size,"reusedCreature":reused,
+                    "seconds":{"build":build,"total":t0.elapsed().as_secs_f64()},"show":drawing.report});
+                return Ok(Drawing{sheet:drawing.sheet,report,series:Some(drawing.files)});
+            }
             let drawing=crate::show::draw(&src,&ra,show)?;
             let sheet=crate::show::sheet(&drawing.tiles,false)?;
             let mut report=json!({"voxel":size,"reusedCreature":reused,
                 "seconds":{"build":build,"total":t0.elapsed().as_secs_f64()},"show":drawing.report});
             preview_stretch_volumes(&src, &mut report);
             if report.get("stretchVolumes").is_some() { report["seconds"]["total"]=json!(t0.elapsed().as_secs_f64()); }
-            return Ok(Drawing { sheet, report });
+            return Ok(Drawing { sheet, report, series:None });
         }
         gb_render::picture_size::raster(a.width,a.height,2)?;
         anyhow::ensure!(a.frames>0,"--frames requested 0 frames; supply at least one");
@@ -316,7 +323,7 @@ impl Bench {
         if !notes.is_empty() { report["notes"] = json!(notes); }
         preview_stretch_volumes(&new, &mut report);
         if report.get("stretchVolumes").is_some() { report["seconds"]["total"]=json!(t0.elapsed().as_secs_f64()); }
-        Ok(Drawing { sheet, report })
+        Ok(Drawing { sheet, report, series:None })
     }
 }
 
@@ -347,6 +354,10 @@ pub fn save(out: &Path, recipe: &Value, d: &Drawing, extra: Value) -> Result<Val
 
 fn update(dir: &Path, n: usize, d: &Drawing, extra: Value) -> Result<Value> {
     let mut r = d.report.clone();
+    if let Some(series)=&d.series {
+        let paths=series.write(dir)?;
+        if let Some(paths)=paths.as_object(){for (k,v) in paths{r[k]=v.clone();}}
+    }
     r["try"] = json!(n);
     r["sheet"] = json!(dir.join("sheet.png").display().to_string());
     r["recipe"] = json!(dir.join("recipe.json").display().to_string());

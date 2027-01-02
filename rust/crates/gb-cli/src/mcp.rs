@@ -50,7 +50,7 @@ fn picture_paths<'a>(name: &str, v: &'a Value) -> Vec<&'a str> {
     // Animated render has a bounded inline picture plan. Its full strips
     // remain files, including those explicitly omitted when no view fits.
     // Do not silently replace a bounded plan with oversized strip payloads.
-    let strip_limit = if name == "render" && (sheet.is_some() || v.get("previewCoverage").is_some()) { 0 } else { 4 };
+    let strip_limit = if (name == "render" && sheet.is_some()) || (matches!(name,"render"|"try") && v.get("previewCoverage").is_some()) { 0 } else { 4 };
     [sheet].into_iter().chain(compared).chain(rig_sheets).flatten()
         .chain(v["strips"].as_array().into_iter().flatten().take(strip_limit).filter_map(Value::as_str))
         .chain(v["ops"].as_array().into_iter().flatten().take(4).filter_map(|op| op["sheet"].as_str()))
@@ -70,6 +70,7 @@ fn call_inner(name: &str, args: &Value, id: &Value, budget: usize) -> Value {
         Ok(v) if name == "help" => json!({"content": [{"type": "text", "text": v[name]}], "isError": false}),
         Ok(v) if name == "validate" && crate::validation_failed(&v) =>
             json!({"content": [{"type": "text", "text": gb_tools::jsfmt::pretty(&v)}], "isError": true}),
+        Ok(v) if name=="rom" => inline_rom_pictures(&v,id,budget),
         Ok(v) => {
             let text = gb_tools::jsfmt::pretty(&v);
             inline_pictures(text, &picture_paths(name, &v), id, budget)
@@ -191,6 +192,59 @@ fn inline_pictures(text: String, paths: &[&str], id: &Value, budget: usize) -> V
     content.extend(selected.into_iter().map(|(_,v,_)| v));
     if let Some(notice) = notice { content.push(notice); }
     base
+}
+
+// ROM owns up to eight saved joint sheets, with the same four-image inline
+// cap as generic strips. Coverage is measured from attachments actually sent,
+// including the capped remainder and files that fail or change after opening.
+fn inline_rom_pictures(v:&Value,id:&Value,budget:usize)->Value {
+    const ROM_INLINE_LIMIT:usize=4;
+    let paths:Vec<&str>=v["strips"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let names:Vec<&str>=paths.iter().enumerate().map(|(i,p)|
+        v["joints"][i]["bone"].as_str().unwrap_or(p)).collect();
+    let envelope=wire_len(&json!({"jsonrpc":"2.0","id":id,"result":null})).saturating_sub(4);
+    let image_overhead=wire_len(&json!({"type":"image","data":"","mimeType":"image/png"}))+1;
+    let response=|plan:&[bool]| {
+        let mut summary=v.clone();
+        let attached=plan.iter().filter(|&&b|b).count();
+        summary["previewCoverage"]=json!({"requestedJoints":paths.len(),"attachedJoints":attached,
+            "omittedJoints":paths.len()-attached,"attachmentLimit":ROM_INLINE_LIMIT,"budgetBytes":budget});
+        summary["previewOmittedJoints"]=json!(names.iter().zip(plan).filter_map(|(&n,&shown)|(!shown).then_some(n)).collect::<Vec<_>>());
+        summary["previewOmittedStrips"]=json!(paths.iter().zip(plan).filter_map(|(&p,&shown)|(!shown).then_some(p)).collect::<Vec<_>>());
+        json!({"content":[{"type":"text","text":gb_tools::jsfmt::pretty(&summary)}],"isError":false})
+    };
+    let pics:Vec<_>=paths.iter().take(ROM_INLINE_LIMIT).map(|p|Picture::open(p)).collect();
+    let mut plan=vec![false;paths.len()];
+    let mut used=0usize;
+    for (i,pic) in pics.iter().enumerate() {
+        let Some(pic)=pic else {continue;};
+        plan[i]=true;
+        let base=wire_len(&response(&plan)).saturating_add(envelope);
+        let cost=pic.cost(image_overhead);
+        if base.saturating_add(used).saturating_add(cost)<=budget {used=used.saturating_add(cost);}
+        else {plan[i]=false;}
+    }
+    // Read each selected image exactly once. Reaccount the measured coverage
+    // and actual payload size after read failures or concurrent changes.
+    used=0;
+    let mut selected=vec![];
+    for (i,pic) in pics.into_iter().enumerate() {
+        if !plan[i] {continue;}
+        if let Some(item)=pic.and_then(|p|p.read()) {
+            let cost=item["data"].as_str().map_or(usize::MAX,|s|s.len().saturating_add(image_overhead));
+            used=used.saturating_add(cost);
+            selected.push((i,item,cost));
+        }else {plan[i]=false;}
+    }
+    let mut result=loop {
+        let base=response(&plan);
+        if wire_len(&base).saturating_add(envelope).saturating_add(used)<=budget {break base;}
+        let Some((i,_,cost))=selected.pop() else {break base;}; // never discard the text
+        used=used.saturating_sub(cost);
+        plan[i]=false;
+    };
+    result["content"].as_array_mut().unwrap().extend(selected.into_iter().map(|(_,item,_)|item));
+    result
 }
 
 fn rpc_error(code: i64, message: impl AsRef<str>) -> Value {
@@ -332,6 +386,64 @@ mod tests {
         b.extend_from_slice(&(!crc).to_be_bytes());
         b.extend_from_slice(&iend);
         b
+    }
+
+    #[test]
+    fn actual_eight_joint_rom_reports_which_saved_sheets_fit_inline() {
+        let root=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let source=root.path().join("recipe.json");
+        let out=root.path().join("rom");
+        let names:Vec<_>=(0..8).map(|i|format!("joint_{i}")).collect();
+        let spine:Vec<_>=(0..8).map(|i|json!({"id":format!("r{i}"),"y":0.4,"z":(i as f64-3.5)*0.12,"w":0.16,"h":0.15})).collect();
+        let bones:Vec<_>=names.iter().enumerate().map(|(i,n)|json!({"name":n,"station":format!("r{i}")})).collect();
+        let constraints:serde_json::Map<_,_>=names.iter().map(|n|(n.clone(),json!({"type":"fixed"}))).collect();
+        let raw=json!({"format":"globberator.recipe","name":"rom-eight","spine":spine,
+            "body":{"part":"spine_body"},"clay":{"voxel":0.04},
+            "rig":{"spine":bones,"constraints":constraints}});
+        std::fs::write(&source,serde_json::to_vec(&raw).unwrap()).unwrap();
+        let args=json!({"recipe":source,"out":out,"joints":names.join(","),"views":"side"});
+        let id=json!("eight-joints");
+        let full=guarded_call("rom",&args,&id,usize::MAX);
+        assert_eq!(full["isError"],false,"{full}");
+        let text=|r:&Value| -> Value {serde_json::from_str(r["content"][0]["text"].as_str().unwrap()).unwrap()};
+        let images=|r:&Value|r["content"].as_array().unwrap().iter().filter(|c|c["type"]=="image").count();
+        let summary=text(&full);
+        assert_eq!(images(&full),4);
+        assert_eq!(summary["previewCoverage"]["requestedJoints"],8);
+        assert_eq!(summary["previewCoverage"]["attachedJoints"],4);
+        assert_eq!(summary["previewCoverage"]["attachmentLimit"],4);
+        assert_eq!(summary["previewOmittedJoints"],json!(&names[4..]));
+        assert_eq!(summary["joints"].as_array().unwrap().len(),8);
+        let strips=summary["strips"].as_array().unwrap();
+        assert_eq!(strips.len(),8);
+        for path in strips {assert!(std::path::Path::new(path.as_str().unwrap()).is_file());}
+        assert!(std::path::Path::new(summary["report"].as_str().unwrap()).is_file());
+        let budget=wire_len(&json!({"jsonrpc":"2.0","id":id,"result":full}))/2;
+        let partial=inline_rom_pictures(&summary,&id,budget);
+        let shown=images(&partial);
+        assert!(shown>0&&shown<4,"actual joint sheets should be further omitted at half wire size");
+        assert!(wire_len(&json!({"jsonrpc":"2.0","id":id,"result":partial}))<=budget);
+        let limited=text(&partial);
+        assert_eq!(limited["previewCoverage"]["attachedJoints"],shown);
+        assert_eq!(limited["previewCoverage"]["omittedJoints"],8-shown);
+        let omitted=limited["previewOmittedJoints"].as_array().unwrap();
+        let files=limited["previewOmittedStrips"].as_array().unwrap();
+        assert_eq!(omitted.len(),8-shown);
+        assert_eq!(files.len(),omitted.len());
+        for (name,path) in omitted.iter().zip(files) {
+            let i=names.iter().position(|n|name.as_str()==Some(n.as_str())).unwrap();
+            assert_eq!(path,&strips[i]);
+            assert!(std::path::Path::new(path.as_str().unwrap()).is_file());
+        }
+        // Missing attachment files also count as omitted (not silently skipped).
+        // Alter only the test reply path, never the actual saved sheet.
+        let mut missing=summary.clone();
+        missing["strips"][3]=json!(root.path().join("unavailable.png"));
+        let missing=inline_rom_pictures(&missing,&id,usize::MAX);
+        let v=text(&missing);
+        assert_eq!(images(&missing),3);
+        assert_eq!(v["previewOmittedJoints"],json!(&names[3..]));
+        assert_eq!(v["previewCoverage"]["attachedJoints"],3);
     }
 
     #[test]
@@ -571,12 +683,23 @@ mod tests {
             assert!(std::path::Path::new(report[sheet_key].as_str().unwrap()).is_file(), "{report}");
             assert!(content.iter().any(|c| c["type"] == "image" && c["mimeType"]=="image/png"), "{tool} did not return its picture");
         }
+        let answer=call("try",&json!({"recipe":path,"out":dir.path().join("series"),"size":"240x160",
+            "show":"stretch","clip":"walk","frames":2,"views":"side,front","fine":true}));
+        assert_eq!(answer["isError"],false,"{answer}");
+        let report:Value=serde_json::from_str(answer["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(report["show"]["sampling"]["sampledCount"],2);
+        assert_eq!(report["previewCoverage"]["views"],json!(["side","front"]));
+        assert_eq!(report["files"].as_array().unwrap().len(),6);
+        assert!(report["files"].as_array().unwrap().iter().all(|p|std::path::Path::new(p.as_str().unwrap()).is_file()));
+        assert_eq!(answer["content"].as_array().unwrap().iter().filter(|c|c["type"]=="image").count(),1);
         let no_file = dir.path().join("not-opened.json");
         for (tool, mut args) in [
             ("try", json!({"show":"overlap","between":"one"})),
             ("render", json!({"show":"floor","time":1})),
             ("try", json!({"show":"stretch","compare":true})),
-            ("render", json!({"show":"pieces","wire":true}))] {
+            ("render", json!({"show":"pieces","wire":true})),
+            ("try",json!({"show":"stretch","clip":"walk","time":0.2,"frames":2})),
+            ("render",json!({"show":"pieces","clip":"walk","frames":2}))] {
             let out = dir.path().join("refused");
             args["recipe"] = json!(no_file);
             args["out"] = json!(out);

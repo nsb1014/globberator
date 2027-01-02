@@ -56,7 +56,7 @@ pub(crate) fn show_args(command: &str, a: &Args) -> Result<Option<crate::show::S
         need(a.get("time").is_none() && a.get("between").is_none(), "--time and --between require --show")?;
         return Ok(None);
     };
-    for name in ["show", "time", "between", "clip"] {
+    for name in ["show", "time", "between", "clip", "frames"] {
         need(a.kv.get(name).is_none_or(|v| v.len() <= 1), &format!("{command}: --{name} can be specified only once"))?;
     }
     need(a.get("clip").is_none_or(|c| !c.is_empty()), "--clip needs a nonempty name")?;
@@ -74,7 +74,11 @@ pub(crate) fn show_args(command: &str, a: &Args) -> Result<Option<crate::show::S
         need(!x.is_empty() && !y.is_empty() && names.next().is_none(), "--between needs two names, A,B (A,A selects self-overlap)")?;
         Ok([x.to_owned(), y.to_owned()])
     }).transpose()?;
-    need(a.get("frames").is_none(), "--show draws one selected time or the worst sampled time, not --frames")?;
+    if a.frame_count()?.is_some() {
+        need(matches!(mode,"stretch"|"overlap"|"floor"), "--frames with --show supports stretch, overlap or floor")?;
+        need(a.get("clip").is_some(), "--show --frames requires --clip NAME")?;
+        need(time.is_none(), "--time and --frames are mutually exclusive")?;
+    }
     if command == "try" {
         need(a.get("paths").is_none() && a.get("hold-still").is_none(), "--show cannot be combined with --paths or --hold-still")?;
         need(!a.flag("compare") && a.get("against").is_none() && !a.flag("clock"),
@@ -1053,8 +1057,8 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let (width, height) = a.size((600, 400))?;
             let mut t = crate::try_edit::TryArgs { clip: a.get("clip").map(String::from), width, height, voxel: a.num("voxel")?, show: show_args("try", &a)?, clay: a.flag("clay"), ..Default::default() };
             if let Some(v) = a.list("views") { need(!v.is_empty(), "--views needs at least one view")?; t.views = v; }
-            else if t.show.is_some() { t.views.clear(); }
-            if let Some(f) = a.frame_count()? { t.frames = f; }
+            else if t.show.is_some() && a.get("frames").is_none() { t.views.clear(); }
+            if let Some(f) = a.frame_count()? { t.frames = f; if t.show.is_some(){t.show_frames=Some(f);} }
             if let Some(p) = a.list("paths") { need(!p.is_empty() && t.clip.is_some(), "--paths needs --clip and at least one limb, part or bone")?; t.paths = p; if a.get("frames").is_none() { t.frames = 6; } }
             t.hold_still = a.get("hold-still").map(String::from);
             need(t.hold_still.is_none() || !t.paths.is_empty(), "--hold-still needs --paths")?;
@@ -1103,7 +1107,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if let Some(v) = a.list("views") {
                 if show.is_some() { need(!v.is_empty(), "--views needs at least one view")?; }
                 ra.views = v;
-            } else if show.is_some() { ra.views.clear(); }
+            } else if show.is_some() && a.get("frames").is_none() { ra.views.clear(); }
             if let Some(f) = a.frame_count()? { ra.frames = f; }
             if show.is_none() { ra.validate_pictures()?; }
             let src = source(&a, a.get("clip").is_some())?;
@@ -1112,6 +1116,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             need(a.get("scene-recipe").is_none()||src.has_scene(a.get("clip")),"--scene-recipe requires --clip naming a scene in that recipe")?;
             let prefix = a.get("lod").map(|l| format!("lod{l}_")).unwrap_or_default();
             match &show {
+                Some(show) if a.get("frames").is_some() => crate::show::render_moving_series(&src, Path::new(out), &ra, &prefix, show),
                 Some(show) => crate::show::render_views(&src, Path::new(out), &ra, &prefix, show),
                 None => render_views(&src, Path::new(out), &ra, &prefix),
             }
@@ -1129,10 +1134,16 @@ fn run_command(argv: &[String]) -> Result<Value> {
         "rom" => {
             need(a.pos.len() == 1, "rom needs RECIPE.json")?;
             let out = PathBuf::from(a.get("out").ok_or_else(|| anyhow!("rom needs --out DIR"))?);
+            let n = a.num("top")?.unwrap_or(8.0);
+            need(n.is_finite() && n.fract()==0. && (1.0..=8.0).contains(&n), "rom --top needs a whole number from 1 to 8")?;
+            let top=n as usize;
+            let names=a.list("joints"); let views=a.list("views");
+            crate::rom::validate_visual_request(names.as_deref(),top,views.as_deref())?;
+            let stretch=if let Some(mode)=a.get("show") {if mode!="stretch" {bail!("rom --show supports stretch only, got {mode}");} true} else {false};
+            need(!a.flag("clay")||!stretch,"--clay is for ordinary recipe views, not --show")?;
             let recipe = Recipe::load(Path::new(&a.pos[0]))?;
             let src = Source::from_recipe(&recipe, a.num("voxel")?, false)?;
-            let top = a.num("top")?.unwrap_or(8.0) as usize;
-            crate::rom::render(src, &recipe, &out, a.list("joints"), top)
+            crate::rom::render(src, &recipe, &out, names, top, views, a.flag("clay"), stretch)
         }
         "video" => {
             let out = a.get("out").ok_or_else(|| anyhow!("video needs --out FILE.mp4"))?;

@@ -429,17 +429,19 @@ const MAX_CLIP_PREVIEW_WIDTH: usize = 2400;
 const MAX_CLIP_PREVIEW_EDGE: usize = 8192;
 
 #[derive(Debug,Clone,Copy)]
-struct ClipPreview {
-    width:usize, height:usize, columns:usize, rows_per_view:usize, views:usize,
+pub(crate) struct ClipPreview {
+    pub(crate) width:usize, pub(crate) height:usize, pub(crate) columns:usize, pub(crate) rows_per_view:usize, pub(crate) views:usize,
+    header_extra:usize,caption_extra:usize,
     /// A single view's existing strip needs no duplicate composite.
-    original_strip:bool,
+    pub(crate) original_strip:bool,
 }
 
 impl ClipPreview {
-    fn cell_height(&self)->usize { self.height.max(44) }
+    pub(crate) fn cell_height(&self)->usize { if self.caption_extra>0{self.height+self.caption_extra}else{self.height.max(44)} }
     fn fits(&self,views:usize)->bool {
         let Some(count)=self.rows_per_view.checked_mul(self.columns).and_then(|n|n.checked_mul(views)) else {return false};
         let Ok((w,h))=gb_render::picture_size::sheet(self.width,self.cell_height(),count,self.columns,true) else {return false};
+        let Some(h)=h.checked_add(self.header_extra) else{return false};
         w<=MAX_CLIP_PREVIEW_WIDTH && h<=MAX_CLIP_PREVIEW_EDGE && w.checked_mul(h).is_some_and(|p|p<=MAX_CLIP_PREVIEW_PIXELS)
     }
 }
@@ -448,11 +450,14 @@ impl ClipPreview {
 /// side for several views, and never enlarge the original half-res strip.
 /// Wrapped rows stay grouped by view. Only complete views are omitted when
 /// the bounded picture cannot contain every requested view at this size.
-fn clip_preview(a:&RenderArgs)->ClipPreview {
+fn clip_preview(a:&RenderArgs)->ClipPreview {clip_preview_with(a,0,0)}
+/// Diagnostic frame sheets reserve a separate caption band above each picture.
+pub(crate) fn clip_preview_extra(a:&RenderArgs,header_extra:usize)->ClipPreview {clip_preview_with(a,header_extra,22)}
+fn clip_preview_with(a:&RenderArgs,header_extra:usize,caption_extra:usize)->ClipPreview {
     let w=a.width/2; let h=a.height/2;
     let one=a.views.len()==1;
     let columns=a.frames.min(if one{4}else{8});
-    let mut plan=ClipPreview{width:w,height:h,columns,rows_per_view:a.frames.div_ceil(columns),views:0,original_strip:false};
+    let mut plan=ClipPreview{width:w,height:h,columns,rows_per_view:a.frames.div_ceil(columns),views:0,original_strip:false,header_extra,caption_extra};
     if one && h>=44 && plan.fits(1) {plan.views=1;plan.original_strip=true;return plan;}
     let longest=w.max(h);
     let max_side=if one {longest} else {longest.min(300)};
@@ -477,7 +482,7 @@ fn clip_preview(a:&RenderArgs)->ClipPreview {
 
 /// Box-filter the already rendered half-size frame; exact integer factors
 /// use the original renderer's downsampler. No new geometry or pose sample.
-fn preview_tile(img:Image,plan:ClipPreview)->Image {
+pub(crate) fn preview_tile(img:Image,plan:ClipPreview)->Image {
     let (w,h)=(plan.width,plan.height);
     let mut tile=if (img.w,img.h)==(w,h) {img}
         else if img.w%w==0 && img.h%h==0 && img.w/w==img.h/h {img.downsample(img.w/w)}

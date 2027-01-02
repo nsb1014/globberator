@@ -366,28 +366,377 @@ fn sweep_joints(asset:&Asset,js:Vec<Joint>)->(Vec<Joint>,Clip,Value) {
     (js, c, report)
 }
 
-/// `globberator rom`: exact selected hypothetical poses, one strip per
-/// selected joint. Without names, select the first `top` resolved joints.
-pub fn render(src: crate::render::Source, recipe: &gb_core::Recipe, out: &std::path::Path, named: Option<Vec<String>>, top: usize) -> anyhow::Result<Value> {
-    let crate::render::Source::Asset { asset, .. } = src else { anyhow::bail!("rom needs a recipe") };
-    let mut chosen=joints(&asset,recipe,&crate::diag::appendages(recipe,&asset));
-    let names:Vec<String>=match named {
-        Some(n)=>{
-            for b in &n { if !chosen.iter().any(|j| &asset.bones[j.bone].name==b) { anyhow::bail!("no swept joint {b}; joints: {:?}",chosen.iter().map(|j|asset.bones[j.bone].name.clone()).collect::<Vec<_>>()); }}
-            chosen.retain(|j|n.contains(&asset.bones[j.bone].name));
-            n
+/// A visual endpoint is an explicit local delta in the world-aligned
+/// bind frame used by skinning. Independent swing directions have the
+/// nearest allowed baseline twist when zero twist is outside the range.
+struct VisualPose {
+    label: &'static str,
+    degrees: f64,
+    axis: V3,
+    rotation: Quat,
+    baseline_twist: Option<f64>,
+    reference: Option<f64>,
+    girdle: Option<(usize, Quat)>,
+    time: f64,
+}
+
+struct VisualJoint {
+    bone: usize,
+    range: &'static str,
+    source: Option<String>,
+    reason: Option<String>,
+    poses: Vec<VisualPose>,
+}
+
+fn endpoint(label: &'static str, axis: V3, angle: f64) -> VisualPose {
+    VisualPose { label, degrees: angle.to_degrees(), axis,
+        rotation: quat_axis_angle(axis, angle), baseline_twist: None,
+        reference: None, girdle: None, time: 0.0 }
+}
+
+fn visual_joint(bone: usize, row: &gb_rig::joint_limits::JointRow, legacy: Option<&Joint>) -> anyhow::Result<VisualJoint> {
+    use gb_rig::joint_limits::{Limit, RotationIntent};
+    let mut joint = VisualJoint { bone, range: "no range declared", source: None, reason: None, poses: vec![] };
+    match &row.intent.rotation {
+        RotationIntent::Declared { source, limit, reference_frame } => {
+            joint.source = Some(source.clone());
+            joint.range = "declared";
+            match limit {
+                Limit::Hinge { axis, min, max, reference } => {
+                    for (label, angle) in [("bend max", *max), ("bend min", *min)] {
+                        let mut p = endpoint(label, *axis, angle);
+                        p.reference = Some(reference.to_degrees());
+                        joint.poses.push(p);
+                    }
+                    return Ok(joint);
+                }
+                Limit::Swing { axis, cone, twist } => {
+                    let frame = reference_frame.ok_or_else(|| anyhow::anyhow!("{}: declared swing has no resolved reference frame", row.name))?;
+                    let base = 0.0f64.clamp(twist[0], twist[1]);
+                    for (label, direction, angle) in [
+                        ("cone right+", frame[0], *cone), ("cone right-", frame[0], -*cone),
+                        ("cone up+", frame[1], *cone), ("cone up-", frame[1], -*cone),
+                    ] {
+                        let mut p = endpoint(label, direction, angle);
+                        p.rotation = quat_mul(p.rotation, quat_axis_angle(*axis, base));
+                        if base != 0.0 { p.baseline_twist = Some(base.to_degrees()); }
+                        joint.poses.push(p);
+                    }
+                    joint.poses.push(endpoint("twist max", *axis, twist[1]));
+                    joint.poses.push(endpoint("twist min", *axis, twist[0]));
+                    return Ok(joint);
+                }
+                Limit::Fixed => { joint.range = "fixed"; return Ok(joint); }
+                Limit::Free => { joint.range = "free: no finite range declared"; }
+                Limit::Zero => { joint.range = "no range declared"; }
+            }
         }
-        None=>{
-            chosen.truncate(top);
-            chosen.iter().map(|j|asset.bones[j.bone].name.clone()).collect()
+        RotationIntent::Unresolved { source, reason } => {
+            joint.range = "unresolved range";
+            joint.source = Some(source.clone());
+            joint.reason = Some(reason.clone());
+        }
+        RotationIntent::Undeclared => {}
+    }
+    // The previous hypothetical angles and girdle sharing are kept only
+    // where no finite declared range can be shown.
+    if let Some(j) = legacy {
+        let share = j.girdle.map_or(0.0, |g| g.1);
+        for (label, &(axis, angle)) in POSES.iter().zip(&j.poses) {
+            let mut p = endpoint(*label, axis, angle);
+            p.rotation = quat_axis_angle(axis, angle * (1.0 - share));
+            p.girdle = j.girdle.map(|(g, _)| (g, quat_axis_angle(axis, angle * share)));
+            joint.poses.push(p);
+        }
+    } else if matches!(row.intent.rotation, RotationIntent::Undeclared) {
+        anyhow::bail!("no swept joint {}", row.name);
+    }
+    Ok(joint)
+}
+
+fn finite_declared(row: &gb_rig::joint_limits::JointRow) -> bool {
+    use gb_rig::joint_limits::{Limit, RotationIntent};
+    matches!(&row.intent.rotation, RotationIntent::Declared { limit: Limit::Hinge{..} | Limit::Swing{..} | Limit::Fixed, .. })
+}
+
+/// The requested visual endpoints only; no intermediate samples or
+/// combinations. The old numerical sweep and its fixed time layout remain
+/// available to internal consumers independently.
+fn visual_clip(asset: &Asset, joints: &mut [VisualJoint]) -> Clip {
+    let keys = 1 + joints.iter().map(|j| j.poses.len()).sum::<usize>();
+    let times: Vec<f32> = (0..keys).map(|i| i as f32).collect();
+    let mut keyed: std::collections::BTreeMap<usize, Vec<[f32;4]>> = Default::default();
+    let mut t = 1;
+    for j in joints {
+        for p in &mut j.poses {
+            p.time = t as f64;
+            keyed.entry(j.bone).or_insert_with(|| vec![[0.,0.,0.,1.]; keys])[t] = p.rotation.map(|x| x as f32);
+            if let Some((g, q)) = p.girdle {
+                keyed.entry(g).or_insert_with(|| vec![[0.,0.,0.,1.]; keys])[t] = q.map(|x| x as f32);
+            }
+            t += 1;
+        }
+    }
+    let tracks = keyed.into_iter().map(|(bone,v)| Track { bone, channel:Channel::Rotation(v) }).collect();
+    let mut c = Clip { name:"rom".into(), duration:(keys - 1).max(1) as f64, times, tracks,
+        report:json!({"loop":false,"grounded":false}), shapes:vec![], glides:vec![], before:None,
+        dents:vec![], pressed:vec![], skin_anchor_triangles:vec![], settle_pressure:vec![] };
+    gb_motion::follow::apply(asset,&mut c);
+    c
+}
+
+pub const ROM_WIDTH:usize=600;
+const ROM_HEIGHT:usize=500;
+const ROM_CAPTION:usize=22;
+const ROM_MAX_COLUMNS:usize=4; // 4 × 600 = 2400 px
+const ROM_MAX_LEGEND:usize=64;
+
+fn rom_sheet_plan(views:usize,poses:usize)->anyhow::Result<(usize,usize)> {
+    anyhow::ensure!(views>0 && poses>0,"rom sheet needs views and poses");
+    let columns=poses.min(ROM_MAX_COLUMNS);
+    // Reserve complete rows per view, except that the final row can end
+    // after its last real picture. No view starts in another view's row.
+    let per_view=poses.div_ceil(columns).checked_mul(columns)
+        .ok_or_else(||anyhow::anyhow!("rom rows overflow"))?;
+    let count=(views-1).checked_mul(per_view).and_then(|n|n.checked_add(poses))
+        .ok_or_else(||anyhow::anyhow!("rom view count overflows tile count"))?;
+    let (w,h)=gb_render::picture_size::sheet(ROM_WIDTH,ROM_HEIGHT+ROM_CAPTION,count,columns,true)?;
+    gb_render::picture_size::picture(w,h.checked_add(ROM_MAX_LEGEND)
+        .ok_or_else(||anyhow::anyhow!("rom legend height overflow"))?,"rom sheet with legend")?;
+    Ok((columns,count))
+}
+
+// Contact sheets label the top 22 pixels of each tile. Keep those pixels
+// outside the renderer's frame, preserving every original rendered pixel.
+fn caption_tile(image:gb_render::Image)->gb_render::Image {
+    let mut tile=gb_render::Image::new(image.w,image.h+ROM_CAPTION,[245,244,240]);
+    tile.blit(&image,0,ROM_CAPTION);
+    tile
+}
+
+fn wrapped_tiles(by_view:Vec<Vec<(String,gb_render::Image)>>,poses:usize)
+    ->anyhow::Result<(Vec<(String,gb_render::Image)>,usize)>
+{
+    let views=by_view.len();
+    let (cols,count)=rom_sheet_plan(views,poses)?;
+    let mut tiles=Vec::with_capacity(count);
+    for (i,row) in by_view.into_iter().enumerate() {
+        anyhow::ensure!(row.len()==poses,"rom pose count changed across views");
+        tiles.extend(row);
+        if i+1<views {
+            while tiles.len()%cols!=0 {
+                tiles.push((String::new(),gb_render::Image::new(ROM_WIDTH,ROM_HEIGHT+ROM_CAPTION,[245,244,240])));
+            }
+        }
+    }
+    anyhow::ensure!(tiles.len()==count,"rom sheet plan changed");
+    Ok((tiles,cols))
+}
+
+pub(crate) fn validate_visual_request(named: Option<&[String]>, top: usize, views: Option<&[String]>) -> anyhow::Result<()> {
+    let count = named.map_or(top, |n| n.len());
+    anyhow::ensure!((1..=8).contains(&count), "rom needs one to eight selected joints");
+    if let Some(names) = named {
+        let mut unique = std::collections::HashSet::new();
+        anyhow::ensure!(names.iter().all(|n| unique.insert(n)), "rom joint names must be unique");
+    }
+    if let Some(views) = views {
+        anyhow::ensure!(!views.is_empty(), "rom --views needs at least one view");
+        let mut unique = std::collections::HashSet::new();
+        for view in views {
+            crate::render::validate_view(view,"rom")?;
+            anyhow::ensure!(unique.insert(view), "rom views must be unique");
+        }
+        rom_sheet_plan(views.len(),7)?;
+    }
+    Ok(())
+}
+
+/// Union the actual positions retained for the endpoint pictures. When the
+/// default joint close-up is selected, only its original focus is fitted;
+/// explicit views always fit the full asset.
+fn include_pose_bounds(bounds: &mut (V3,V3), positions: &[f32], focus: Option<&[usize]>) {
+    let mut add = |v: &[f32]| for k in 0..3 {
+        bounds.0[k] = bounds.0[k].min(v[k] as f64);
+        bounds.1[k] = bounds.1[k].max(v[k] as f64);
+    };
+    match focus {
+        Some(indices) => for &i in indices { add(&positions[3*i..3*i+3]); },
+        None => for v in positions.chunks_exact(3) { add(v); },
+    }
+}
+
+fn empty_pose_bounds() -> (V3,V3) { ([f64::INFINITY;3],[f64::NEG_INFINITY;3]) }
+
+fn fit_endpoint_camera(mut cam: gb_render::Camera, bounds: (V3,V3), aspect: f64, height: usize, full: bool) -> gb_render::Camera {
+    let direction=norm(sub(cam.eye,cam.target));
+    let distance=len(sub(cam.eye,cam.target));
+    if full { cam.target=lerp3(bounds.0,bounds.1,0.5); }
+    // Keep the caption clear of the posed geometry. Fit the same union box
+    // for every endpoint, never recenter or resize from pose to pose.
+    let fill=(1.0-48.0/height as f64).clamp(0.05,0.92);
+    let fitted=gb_render::fit_box(bounds.0,bounds.1,cam.target,direction,cam.fov_deg,aspect,fill);
+    let fitted=if full { fitted.max(1e-4) } else { fitted.max(distance) };
+    cam.eye=add(cam.target,scale(direction,fitted));
+    cam.near=fitted/100.0;
+    cam.far=fitted*10.0;
+    cam
+}
+
+/// The original joint_camera targets a bounding sphere over its focus,
+/// padded by 1.05. Include all original skin vertices in that sphere so its
+/// visible neighborhood remains in frame even when the joint turns.
+fn original_focus(asset:&Asset,cam:&gb_render::Camera)->Vec<usize>{
+    let radius=len(sub(cam.eye,cam.target))*(cam.fov_deg.to_radians()/2.0).sin()/1.05;
+    (0..asset.vertex_count()).filter(|&i|len(sub(vtx(&asset.positions,i),cam.target))<=radius*(1.0+1e-9)+1e-8).collect()
+}
+
+/// `globberator rom`: render rest and actual declared rotation endpoints,
+/// or the earlier hypothetical angles when no finite range is declared.
+/// One sheet per selected joint, one row for each requested view.
+pub fn render(src: crate::render::Source, recipe: &gb_core::Recipe, out: &std::path::Path,
+    named: Option<Vec<String>>, top: usize, views: Option<Vec<String>>, clay: bool, stretch: bool) -> anyhow::Result<Value> {
+    use crate::render::{joint_camera, shared_frame, Source};
+    validate_visual_request(named.as_deref(),top,views.as_deref())?;
+    anyhow::ensure!(!clay || !stretch, "--clay is for ordinary recipe views, not --show");
+    let Source::Asset { mut asset, .. } = src else { anyhow::bail!("rom needs a recipe") };
+    let table = gb_rig::joint_limits::JointTable::new(&asset,recipe)?;
+    let requested = named.as_ref().map(|names| names.iter().map(|name|
+        asset.bone_index.get(name).copied().ok_or_else(|| anyhow::anyhow!("no resolved joint {name}")))
+        .collect::<anyhow::Result<Vec<_>>>()).transpose()?;
+    let need_legacy = requested.as_ref().is_none_or(|bs| bs.iter().any(|&b| !finite_declared(&table.rows[b])));
+    let old = if need_legacy { joints(&asset,recipe,&crate::diag::appendages(recipe,&asset)) } else { vec![] };
+    let chosen = match requested {
+        Some(bones) => bones,
+        None => old.iter().map(|j| j.bone).take(top).collect(),
+    };
+    anyhow::ensure!(!chosen.is_empty(), "rom needs at least one selected joint");
+    let mut selected = chosen.iter().map(|&b| visual_joint(b,&table.rows[b],old.iter().find(|j|j.bone==b)))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let c = visual_clip(&asset,&mut selected);
+    if !stretch && !clay && asset.layout.material.iter().any(|c| c.color.is_some()) {
+        asset.colors = gb_game::material::preview_colors(&asset);
+    }
+    let src = Source::Asset { asset, clips:vec![c], scenes:Default::default(), mpu:1. };
+    let Source::Asset { asset,clips,.. } = &src else { unreachable!() };
+    let opts = gb_render::Options { width:ROM_WIDTH,height:ROM_HEIGHT,ground:true,..Default::default() };
+    let names: Vec<_> = selected.iter().map(|j|format!("rom_{}",asset.bones[j.bone].name)).collect();
+    let leaves = crate::portable_name::names(&names,".png",255);
+    let view_names = views.clone().unwrap_or_else(||vec!["joint".into()]);
+    gb_core::file_access::create_dir_all(out)?;
+    let mut strips=vec![];
+    let mut rows=vec![];
+    // Keep one copy of immutable topology/colors and at most the six
+    // endpoint positions/normals of the current joint. Bound retained pose
+    // memory before sampling, including the rest picture and one transient
+    // pose. No pose is evaluated twice to find a camera.
+    let slots=selected.iter().map(|j|j.poses.len()).max().unwrap_or(0)+2+usize::from(stretch);
+    let pose_bytes=asset.positions.len().checked_add(asset.normals.len())
+        .and_then(|n|n.checked_mul(std::mem::size_of::<f32>()))
+        .and_then(|n|n.checked_mul(slots)).ok_or_else(||anyhow::anyhow!("rom pose buffer size overflow"))?;
+    // The optional overlay also retains one rest topology and Gram
+    // preparation, plus one pose's measurement and face colors at a time.
+    // Rest preparation and the helper's transient arrays are covered with a
+    // conservative 128 bytes per triangle, including temporary face colors.
+    let geometry_bytes=if stretch {
+        asset.indices.len().checked_add(asset.colors.len())
+            .and_then(|n|n.checked_mul(std::mem::size_of::<f32>()))
+            .and_then(|n|n.checked_add((asset.indices.len()/3).checked_mul(128)?))
+            .and_then(|n|n.checked_add(pose_bytes))
+            .ok_or_else(||anyhow::anyhow!("rom stretch buffer size overflow"))?
+    } else { pose_bytes };
+    if stretch {
+        anyhow::ensure!(geometry_bytes<=gb_gltf::MAX_DECODED_BYTES,
+            "rom selected geometry needs {geometry_bytes} bytes of pose buffers and strain preparation; limit is {} bytes; use a coarser --voxel",gb_gltf::MAX_DECODED_BYTES);
+    } else {
+        anyhow::ensure!(geometry_bytes<=gb_gltf::MAX_DECODED_BYTES,
+            "rom selected geometry needs {pose_bytes} bytes of posed position/normal buffers; limit is {} bytes; use a coarser --voxel",gb_gltf::MAX_DECODED_BYTES);
+    }
+    let mut scene=gb_render::Scene{meshes:vec![gb_render::raster::RenderMesh{
+        colors:asset.colors.clone(),indices:asset.indices.clone(),..Default::default()}],joints:vec![]};
+    let rest=if stretch {
+        let rest=gb_render::Scene{meshes:vec![gb_render::raster::RenderMesh{
+            positions:asset.positions.clone(), normals:asset.normals.clone(),
+            colors:asset.colors.clone(),indices:asset.indices.clone(),..Default::default()}],joints:vec![]};
+        let prepared=crate::strain::ShowRest::new(&rest)?;
+        Some((rest,prepared))
+    } else { None };
+    // Colors derive from the same mesh that will be drawn and are reused
+    // across every requested camera. The ordinary renderer stays unchanged.
+    let colors=|scene:&gb_render::Scene| rest.as_ref().map(|(reference,prepared)|
+        crate::show::stretch_face_colors(reference,prepared,scene)).transpose();
+    let rest_colors=rest.as_ref().map(|(reference,prepared)|
+        crate::show::stretch_face_colors(reference,prepared,reference)).transpose()?;
+    let draw=|scene:&gb_render::Scene, by_face:Option<&[Vec<[u8;3]>]>,cam:&gb_render::Camera| -> anyhow::Result<gb_render::Image> {
+        match by_face {
+            Some(c)=>crate::show::draw_stretch_faces(scene,c,cam,&opts),
+            None=>Ok(gb_render::render(&scene.meshes,cam,&opts)),
         }
     };
-    anyhow::ensure!(!chosen.is_empty(),"rom needs at least one selected joint");
-    let (js,c,report)=sweep_joints(&asset,chosen);
-    gb_core::file_access::create_dir_all(out)?;
-    let strips = strips(asset, &js, c, &report, &names, out)?;
-    gb_core::file_access::write(out.join("rom.json"), crate::jsfmt::pretty(&report) + "\n")?;
-    Ok(json!({"strips": strips, "report": out.join("rom.json").display().to_string(), "joints": report["joints"]}))
+    for (joint, leaf) in selected.iter().zip(leaves) {
+        let bone = &asset.bones[joint.bone].name;
+        let cameras = match &views {
+            None => vec![joint_camera(asset,bone)?],
+            Some(views) => views.iter().map(|v|shared_frame(&src,None,v,opts.width,opts.height)).collect::<anyhow::Result<Vec<_>>>()?,
+        };
+        let focus=views.is_none().then(||original_focus(asset,&cameras[0]));
+        anyhow::ensure!(focus.as_ref().is_none_or(|f|!f.is_empty()),"joint {bone} has no visible focus");
+        let mut bounds=empty_pose_bounds();
+        include_pose_bounds(&mut bounds,&asset.positions,focus.as_deref());
+        let mut posed=Vec::with_capacity(joint.poses.len());
+        for p in &joint.poses {
+            let skin=gb_motion::posed_skin(asset,Some(&clips[0]),p.time);
+            include_pose_bounds(&mut bounds,&skin.0,focus.as_deref());
+            posed.push(skin);
+        }
+        let cameras:Vec<_>=cameras.into_iter().map(|cam| fit_endpoint_camera(cam,bounds,opts.width as f64/opts.height as f64,opts.height,views.is_some())).collect();
+        let pose_count = 1 + joint.poses.len();
+        rom_sheet_plan(cameras.len(),pose_count)?;
+        let mut by_view:Vec<Vec<(String,gb_render::Image)>> = cameras.iter().map(|_|Vec::with_capacity(pose_count)).collect();
+        scene.meshes[0].positions.clone_from(&asset.positions);
+        scene.meshes[0].normals.clone_from(&asset.normals);
+        for ((view,cam),tiles) in view_names.iter().zip(&cameras).zip(&mut by_view) {
+            tiles.push((format!("{view}: rest"), caption_tile(draw(&scene,rest_colors.as_deref(),cam)?)));
+        }
+        let mut poses=vec![];
+        for (p,(positions,normals)) in joint.poses.iter().zip(posed) {
+            scene.meshes[0].positions=positions;
+            scene.meshes[0].normals=normals;
+            let face_colors=colors(&scene)?;
+            let degrees=p.reference.map_or(p.degrees,|r|r+p.degrees);
+            let title=format!("{} {:+.0}°{}",p.label,degrees,
+                p.baseline_twist.map_or(String::new(),|t|format!(" (twist {t:+.0}°)")));
+            for ((view,cam),tiles) in view_names.iter().zip(&cameras).zip(&mut by_view) {
+                tiles.push((format!("{view}: {title}"),caption_tile(draw(&scene,face_colors.as_deref(),cam)?)));
+            }
+            poses.push(json!({"pose":p.label,"time":p.time,"degrees":degrees,
+                "deltaDegrees":p.degrees,"axis":p.axis,"rotation":p.rotation,
+                "baselineTwist":p.baseline_twist}));
+        }
+        let (tiles,cols)=wrapped_tiles(by_view,pose_count)?;
+        let title=format!("{bone}: {}",joint.range);
+        let sheet=if stretch {crate::show::stretch_legend_sheet(&tiles,cols,&title)?}
+            else {gb_render::contact_sheet(&tiles,cols,Some(&title))?};
+        let path=out.join(leaf);
+        sheet.save(&path)?;
+        let path=path.display().to_string();
+        strips.push(path.clone());
+        rows.push(json!({"bone":bone,"range":joint.range,"source":joint.source,
+            "reason":joint.reason,"poses":poses,"views":view_names,"sheet":path}));
+    }
+    let mut report=json!({"joints":rows,"note":"Rest and separately posed rotation endpoints; no intermediate samples."});
+    if stretch { report["show"]=json!({"metric":"stretch","reference":"rest","samples":"each displayed pose"}); }
+    gb_core::file_access::write(out.join("rom.json"),crate::jsfmt::pretty(&report)+"\n")?;
+    // The full geometry/pose evidence stays in rom.json; the visible reply
+    // is an index of original sheets and their endpoint labels only.
+    let compact:Vec<_>=report["joints"].as_array().into_iter().flatten().map(|joint| {
+        let poses:Vec<_>=joint["poses"].as_array().into_iter().flatten()
+            .map(|p|json!({"pose":p["pose"],"degrees":p["degrees"]})).collect();
+        json!({"bone":joint["bone"],"range":joint["range"],"poses":poses})
+    }).collect();
+    let mut result=json!({"strips":strips,"report":out.join("rom.json").display().to_string(),"joints":compact,"views":view_names});
+    if stretch { result["show"]=report["show"].clone(); }
+    Ok(result)
 }
 
 /// One strip per named joint: rest, then its six poses, labelled with the
@@ -411,7 +760,9 @@ pub fn strips(asset: Asset, js: &[Joint], c: Clip, report: &Value, names: &[Stri
             let img = render_at(&src, &cam, Some("rom"), pose_time(k, i), &ra)?;
             tiles.push((format!("{p} {:+.0}° vol {:+.0}% fold {:.0}%", row["degrees"][p].as_f64().unwrap_or(0.0), -row["loss"][p].as_f64().unwrap_or(0.0) * 100.0, row["folded"][p].as_f64().unwrap_or(0.0) * 100.0), img));
         }
-        let sheet = gb_render::contact_sheet(&tiles, 7, Some(&format!("{b}: bend, side, twist")))?;
+        let tiles=tiles.into_iter().map(|(s,img)|(s,caption_tile(img))).collect();
+        let (tiles,cols)=wrapped_tiles(vec![tiles],7)?;
+        let sheet = gb_render::contact_sheet(&tiles, cols, Some(&format!("{b}: bend, side, twist")))?;
         let f = out.join(leaf);
         sheet.save(&f)?;
         Ok(f.display().to_string())
@@ -422,6 +773,276 @@ pub fn strips(asset: Asset, js: &[Joint], c: Clip, report: &Value, names: &[Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn visual_declared_endpoints_reach_actual_bones_and_mirrored_spans() {
+        use gb_rig::joint_limits::{JointTable,Limit,RotationIntent,bend_about};
+        let mut r: Value = serde_json::from_str(include_str!("../tests/fixtures/bodies/walker.json")).unwrap();
+        // A nonzero twist baseline must still keep cone samples inside the
+        // declared range, with each direction tested independently.
+        r["rig"]["constraints"]["chest"] = json!({"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":140,"twist":[10,30]});
+        let fore = r["limbs"].as_array_mut().unwrap().iter_mut().find(|l| l["uid"]=="fore").unwrap();
+        let spans:Vec<V3> = serde_json::from_value(fore["segments"].clone()).unwrap();
+        fore["articulation"]["joints"] = json!(spans.windows(2).map(|w| json!({"axis":norm(cross(w[0],w[1])),"bend":[0,90]})).collect::<Vec<_>>());
+        let recipe=gb_core::Recipe::from_value(r).unwrap();
+        let asset=gb_rig::assemble(&recipe,&Default::default()).unwrap();
+        let table=JointTable::new(&asset,&recipe).unwrap();
+        let chest=asset.bone_index["chest"];
+        let sides:Vec<_>=asset.layout.limbs.iter().filter(|(_,e)|e.uid=="fore").map(|(_,e)|[
+            asset.bone_index[&e.bones[0]],asset.bone_index[&e.bones[1]],asset.bone_index[&e.bones[2]]
+        ]).collect();
+        assert_eq!(sides.len(),2);
+        let mut chosen=vec![visual_joint(chest,&table.rows[chest],None).unwrap()];
+        for side in &sides { chosen.push(visual_joint(side[1],&table.rows[side[1]],None).unwrap()); }
+        assert_eq!(chosen[0].poses.len(),6);
+        assert!(chosen[0].source.as_deref().unwrap().starts_with("/rig/constraints/"));
+        for j in &chosen[1..] { assert_eq!(j.poses.len(),2,"{:?}",j.range); }
+        let c=visual_clip(&asset,&mut chosen);
+        let identity=quat_to_mat3([0.,0.,0.,1.]);
+        for (k,j) in chosen.iter().enumerate() {
+            let RotationIntent::Declared{limit,..}=&table.rows[j.bone].intent.rotation else {panic!("no declared range")};
+            for (i,p) in j.poses.iter().enumerate() {
+                assert!(limit.past(p.rotation) < 1e-6);
+                let (mat,points)=pose_at(&asset,Some(&c),p.time);
+                let expected=quat_to_mat3(p.rotation);
+                assert!(mat[j.bone].iter().zip(expected).all(|(a,b)|(*a-b).abs()<2e-6));
+                if let Some(parent)=asset.bones[j.bone].parent {
+                    assert!(mat[parent].iter().zip(identity).all(|(a,b)|(*a-b).abs()<2e-6));
+                }
+                let components=limit.excess_components(p.rotation);
+                match limit {
+                    Limit::Swing {..} => {
+                        let at=if i<4{2}else if i==4{1}else{0};
+                        assert!(components[at].abs()<1e-6,"{components:?}");
+                        if i<4 { assert!((p.baseline_twist.unwrap()-10.0).abs()<1e-9); }
+                    }
+                    Limit::Hinge {axis,..} => {
+                        let side=sides[k-1];
+                        let measured=bend_about(*axis,sub(points[side[1]],points[side[0]]),sub(points[side[2]],points[side[1]])).to_degrees();
+                        let bound=if i==0{90.0}else{0.0};
+                        assert!((measured-bound).abs()<1e-4,"{measured} versus {bound}");
+                    }
+                    _=>panic!("unexpected declared limit")
+                }
+            }
+        }
+        assert_eq!(c.times.len(),11); // rest + six cone/twist + two per mirrored hinge
+        // A large chest turn moves geometry outside its rest silhouette.
+        // Fit one camera to the real union, then verify every endpoint
+        // vertex fits that camera (with the same caption-safe margin).
+        let rest_bounds=gb_rig::asset::bounds_of(&asset.positions);
+        let mut union=rest_bounds;
+        let posed:Vec<_>=chosen[0].poses.iter().map(|p|gb_motion::posed_skin(&asset,Some(&c),p.time).0).collect();
+        for points in &posed { include_pose_bounds(&mut union,points,None); }
+        assert_ne!(union,rest_bounds);
+        let cam=gb_render::camera_for("side",rest_bounds.0,rest_bounds.1,None,None,1.2);
+        let cam=fit_endpoint_camera(cam,union,1.2,500,true);
+        let f=norm(sub(cam.target,cam.eye));
+        let right=norm(cross(f,[0.,1.,0.]));
+        let up=cross(right,f);
+        let ty=(cam.fov_deg.to_radians()/2.).tan()*(1.-48./500.);
+        for positions in std::iter::once(&asset.positions).chain(posed.iter()) {
+            for p in positions.chunks_exact(3) {
+                let d=sub([p[0] as f64,p[1] as f64,p[2] as f64],cam.eye);
+                let z=dot(d,f);
+                assert!(z>cam.near && z<cam.far);
+                assert!(dot(d,right).abs() <= z*ty*1.2+1e-7);
+                assert!(dot(d,up).abs() <= z*ty+1e-7);
+            }
+        }
+    }
+
+    #[test]
+    fn visual_fallback_preserves_legacy_degrees_and_girdle_shares() {
+        let r=gb_core::Recipe::from_value(json!({
+            "format":"globberator.recipe","name":"rom_fallback",
+            "spine":[{"id":"a","z":-0.5,"w":0.2,"h":0.2},{"id":"b","z":0,"w":0.2,"h":0.2},{"id":"c","z":0.5,"w":0.2,"h":0.2}],
+            "body":{"part":"spine_body"},"clay":{"voxel":0.04},
+            "rig":{"spine":[{"name":"first","station":"a"},{"name":"middle","station":"b"},{"name":"last","station":"c"}]}
+        })).unwrap();
+        let asset=gb_rig::assemble(&r,&Default::default()).unwrap();
+        let table=gb_rig::joint_limits::JointTable::new(&asset,&r).unwrap();
+        let bone=asset.bone_index["middle"];
+        let parent=asset.bones[bone].parent.unwrap();
+        let j=&Joint{bone,parent,range:"trunk",
+            poses:[([1.,0.,0.],0.2),([1.,0.,0.],-0.2),([0.,1.,0.],0.3),([0.,1.,0.],-0.3),([0.,0.,1.],0.4),([0.,0.,1.],-0.4)],
+            blend:0.,pivot_offset:[0.;3],zone_radius:0.,part:0.,moved:vec![],bones:vec![],moves_less:true,girdle:Some((parent,0.2))};
+        let visual=visual_joint(j.bone,&table.rows[j.bone],Some(j)).unwrap();
+        assert_eq!(visual.range,"no range declared");
+        assert_eq!(visual.poses.len(),6);
+        let old_clip=clip(&asset,std::slice::from_ref(j));
+        let mut selected=vec![visual];
+        let visual_clip=visual_clip(&asset,&mut selected);
+        for (i,p) in selected[0].poses.iter().enumerate() {
+            assert_eq!(p.degrees,j.poses[i].1.to_degrees());
+            assert_eq!(pose_at(&asset,Some(&visual_clip),p.time),pose_at(&asset,Some(&old_clip),pose_time(0,i)));
+        }
+
+        let mut row=table.rows[j.bone].clone();
+        row.intent.rotation=gb_rig::joint_limits::RotationIntent::Declared{source:"test".into(),
+            limit:gb_rig::joint_limits::Limit::Fixed,reference_frame:None};
+        assert!(visual_joint(j.bone,&row,Some(j)).unwrap().poses.is_empty());
+        row.intent.rotation=gb_rig::joint_limits::RotationIntent::Declared{source:"test".into(),
+            limit:gb_rig::joint_limits::Limit::Free,reference_frame:None};
+        let free=visual_joint(j.bone,&row,Some(j)).unwrap();
+        assert_eq!(free.range,"free: no finite range declared");
+        assert_eq!(free.poses.len(),6);
+    }
+
+    #[test]
+    fn visual_rows_use_existing_views_and_material_colors_with_clay_override() {
+        let r=gb_core::Recipe::from_value(json!({
+            "format":"globberator.recipe","name":"rom_views",
+            "spine":[{"id":"a","z":-0.5,"w":0.2,"h":0.2},{"id":"b","z":0,"w":0.2,"h":0.2},{"id":"c","z":0.5,"w":0.2,"h":0.2}],
+            "body":{"part":"spine_body"},"clay":{"voxel":0.04},
+            "rig":{"spine":[{"name":"first","station":"a"},{"name":"middle","station":"b"},{"name":"last","station":"c"}],
+                "constraints":{"middle":{"type":"fixed"}}},
+            "material":{"red":{"color":[1.,0.,0.]}}
+        })).unwrap();
+        let asset=gb_rig::assemble(&r,&Default::default()).unwrap();
+        let source=||crate::render::Source::Asset{asset:asset.clone(),clips:vec![],scenes:Default::default(),mpu:1.};
+        let out=std::env::temp_dir().join(format!("gb_rom_views_{}",std::process::id()));
+        let named=Some(vec!["middle".into()]);
+        let side=Some(vec!["side".into()]);
+        let one=render(source(),&r,&out.join("one"),named.clone(),8,side.clone(),false,false).unwrap();
+        let two=render(source(),&r,&out.join("two"),named.clone(),8,Some(vec!["side".into(),"front".into()]),false,false).unwrap();
+        let plain=render(source(),&r,&out.join("clay"),named,8,side,true,false).unwrap();
+        let bytes=|report:&Value|std::fs::read(report["strips"][0].as_str().unwrap()).unwrap();
+        let color=bytes(&one);
+        let dimensions=|b:&[u8]|(u32::from_be_bytes(b[16..20].try_into().unwrap()),u32::from_be_bytes(b[20..24].try_into().unwrap()));
+        assert_eq!(dimensions(&color),(600,550));
+        assert_eq!(dimensions(&bytes(&two)),(600,1072));
+        assert_ne!(bytes(&plain),color);
+        assert_eq!(two["views"],json!(["side","front"]));
+        assert!(two["joints"][0]["poses"].as_array().unwrap().is_empty());
+        assert_eq!(two["joints"][0]["range"],"fixed");
+        assert!(validate_visual_request(None,9,None).is_err());
+        assert!(validate_visual_request(None,1,Some(&["wrong".into()])).is_err());
+        std::fs::remove_dir_all(out).unwrap();
+    }
+
+    #[test]
+    fn stretch_sheet_matches_actual_declared_endpoint_faces_and_same_camera() {
+        use crate::render::{shared_frame,Source};
+        let r=gb_core::Recipe::from_value(json!({
+            "format":"globberator.recipe","name":"rom_stretch",
+            "spine":[{"id":"a","z":-0.5,"w":0.2,"h":0.2},{"id":"b","z":0,"w":0.2,"h":0.2},{"id":"c","z":0.5,"w":0.2,"h":0.2}],
+            "body":{"part":"spine_body"},"clay":{"voxel":0.04},
+            "rig":{"spine":[{"name":"first","station":"a"},{"name":"middle","station":"b"},{"name":"last","station":"c"}],
+                "constraints":{"middle":{"type":"hinge","axis":[1,0,0],"min":-60,"max":70}}},
+            "material":{"red":{"color":[1.,0.,0.]}}
+        })).unwrap();
+        let asset=gb_rig::assemble(&r,&Default::default()).unwrap();
+        let source=||Source::Asset{asset:asset.clone(),clips:vec![],scenes:Default::default(),mpu:1.};
+        let root=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let view=Some(vec!["side".into()]);
+        let named=Some(vec!["middle".into()]);
+        let overlay=render(source(),&r,&root.path().join("stretch"),named.clone(),8,view.clone(),false,true).unwrap();
+        let ordinary=render(source(),&r,&root.path().join("ordinary"),named,8,view,false,false).unwrap();
+        assert_eq!(overlay["show"]["metric"],"stretch");
+        assert!(ordinary.get("show").is_none());
+        assert_eq!(overlay["joints"][0]["poses"],ordinary["joints"][0]["poses"]);
+        assert_eq!(overlay["views"],ordinary["views"]);
+        assert!(overlay["joints"][0]["poses"][0].get("axis").is_none());
+        let saved:Value=serde_json::from_slice(&std::fs::read(overlay["report"].as_str().unwrap()).unwrap()).unwrap();
+        assert!(saved["joints"][0]["poses"][0]["axis"].is_array());
+        assert!(saved["joints"][0]["poses"][0]["rotation"].is_array());
+
+        // Independently assemble the exact endpoint sheet with the shared
+        // face-color helper, using actual skinned positions and one union camera.
+        let table=gb_rig::joint_limits::JointTable::new(&asset,&r).unwrap();
+        let bone=asset.bone_index["middle"];
+        let mut selected=vec![visual_joint(bone,&table.rows[bone],None).unwrap()];
+        let clip=visual_clip(&asset,&mut selected);
+        assert_eq!(selected[0].poses.len(),2);
+        let scene_at=|positions:Vec<f32>,normals:Vec<f32>|gb_render::Scene{
+            meshes:vec![gb_render::RenderMesh{positions,normals,
+                colors:asset.colors.clone(),indices:asset.indices.clone(),..Default::default()}],joints:vec![]};
+        let rest=scene_at(asset.positions.clone(),asset.normals.clone());
+        let prepared=crate::strain::ShowRest::new(&rest).unwrap();
+        let neutral=crate::show::stretch_face_colors(&rest,&prepared,&rest).unwrap();
+        let mut bounds=gb_rig::asset::bounds_of(&asset.positions);
+        let endpoint_scenes:Vec<_>=selected[0].poses.iter().map(|p|{
+            let (positions,normals)=gb_motion::posed_skin(&asset,Some(&clip),p.time);
+            include_pose_bounds(&mut bounds,&positions,None);
+            scene_at(positions,normals)
+        }).collect();
+        let opts=gb_render::Options{width:600,height:500,ground:true,..Default::default()};
+        let src=Source::Asset{asset:asset.clone(),clips:vec![clip],scenes:Default::default(),mpu:1.};
+        let cam=shared_frame(&src,None,"side",opts.width,opts.height).unwrap();
+        let cam=fit_endpoint_camera(cam,bounds,opts.width as f64/opts.height as f64,opts.height,true);
+        let mut tiles=vec![("side: rest".into(),caption_tile(crate::show::draw_stretch_faces(&rest,&neutral,&cam,&opts).unwrap()))];
+        let mut changed=false;
+        for (p,posed) in selected[0].poses.iter().zip(&endpoint_scenes) {
+            let colors=crate::show::stretch_face_colors(&rest,&prepared,posed).unwrap();
+            changed|=colors!=neutral;
+            let degrees=p.reference.map_or(p.degrees,|r|r+p.degrees);
+            let label=format!("{} {:+.0}°{}",p.label,degrees,
+                p.baseline_twist.map_or(String::new(),|t|format!(" (twist {t:+.0}°)")));
+            tiles.push((format!("side: {label}"),caption_tile(crate::show::draw_stretch_faces(posed,&colors,&cam,&opts).unwrap())));
+        }
+        assert!(changed,"actual bent skin must change at least one face color");
+        let (tiles,columns)=wrapped_tiles(vec![tiles],3).unwrap();
+        let expected=crate::show::stretch_legend_sheet(&tiles,columns,&format!("middle: {}",selected[0].range)).unwrap();
+        let bytes=|result:&Value|std::fs::read(result["strips"][0].as_str().unwrap()).unwrap();
+        assert_eq!(bytes(&overlay),expected.png(),"ROM must color the actual endpoint faces and use one legend");
+        assert_ne!(bytes(&overlay),bytes(&ordinary));
+    }
+
+    #[test]
+    fn wrapped_seven_pose_rows_preserve_every_rendered_pixel_and_view_order() {
+        // Independently mark every pixel of each original 600x500 frame.
+        // A caption or view-row bug is detectable even without rendering.
+        let frame=|v:usize,p:usize| {
+            let mut img=gb_render::Image::new(ROM_WIDTH,ROM_HEIGHT,[0;3]);
+            for y in 0..img.h { for x in 0..img.w {
+                img.set(x,y,[(v*7+p+1) as u8,(x%251) as u8,(y%251) as u8]);
+            }}
+            img
+        };
+        let views=(0..2).map(|v|(0..7).map(|p|
+            (format!("view {v} pose {p}"),caption_tile(frame(v,p)))).collect()).collect();
+        let (tiles,cols)=wrapped_tiles(views,7).unwrap();
+        assert_eq!((cols,tiles.len()),(4,15)); // a single blank between the view groups
+        let sheet=gb_render::contact_sheet(&tiles,cols,Some("wrapped")).unwrap();
+        assert_eq!((sheet.w,sheet.h),(2400,28+4*(ROM_HEIGHT+ROM_CAPTION)));
+        for v in 0..2 {for p in 0..7 {
+            let i=v*8+p;
+            let ox=(i%cols)*ROM_WIDTH;
+            let oy=28+(i/cols)*(ROM_HEIGHT+ROM_CAPTION)+ROM_CAPTION;
+            let original=frame(v,p);
+            for y in 0..ROM_HEIGHT {
+                let a=(oy+y)*sheet.w+ox;
+                let b=y*ROM_WIDTH;
+                assert_eq!(&sheet.px[a..a+ROM_WIDTH],&original.px[b..b+ROM_WIDTH]);
+            }
+        }}
+        assert!(rom_sheet_plan(usize::MAX,7).is_err());
+    }
+
+    #[test]
+    fn actual_seven_pose_stretch_sheet_wraps_at_2400() {
+        let r=gb_core::Recipe::from_value(json!({
+            "format":"globberator.recipe","name":"rom_wrap",
+            "spine":[{"id":"a","z":-0.5,"w":0.2,"h":0.2},{"id":"b","z":0,"w":0.2,"h":0.2},{"id":"c","z":0.5,"w":0.2,"h":0.2}],
+            "body":{"part":"spine_body"},"clay":{"voxel":0.04},
+            "rig":{"spine":[{"name":"first","station":"a"},{"name":"middle","station":"b"},{"name":"last","station":"c"}],
+                "constraints":{"middle":{"type":"swing","axis":[0,0,1],"up":[0,1,0],"cone":60,"twist":[-30,30]}}}
+        })).unwrap();
+        let asset=gb_rig::assemble(&r,&Default::default()).unwrap();
+        let src=crate::render::Source::Asset{asset,clips:vec![],scenes:Default::default(),mpu:1.};
+        let dir=gb_core::file_access::ScratchDir::new(&std::env::temp_dir()).unwrap();
+        let v=render(src,&r,dir.path(),Some(vec!["middle".into()]),8,Some(vec!["side".into()]),false,true).unwrap();
+        assert_eq!(v["joints"][0]["poses"].as_array().unwrap().len(),6);
+        let png=std::fs::read(v["strips"][0].as_str().unwrap()).unwrap();
+        let w=u32::from_be_bytes(png[16..20].try_into().unwrap()) as usize;
+        let h=u32::from_be_bytes(png[20..24].try_into().unwrap()) as usize;
+        assert_eq!(w,2400);
+        assert!(h>28+2*(ROM_HEIGHT+ROM_CAPTION) && h<=28+2*(ROM_HEIGHT+ROM_CAPTION)+ROM_MAX_LEGEND);
+        let saved:Value=serde_json::from_slice(&std::fs::read(v["report"].as_str().unwrap()).unwrap()).unwrap();
+        assert_eq!(saved["joints"][0]["poses"].as_array().unwrap().len(),6);
+        assert!(saved["joints"][0]["poses"].as_array().unwrap().iter().all(|p|p["rotation"].is_array()));
+    }
 
     /// A sum split among threads rounds differently from run to run, enough to
     /// tip a left and right that are alike.

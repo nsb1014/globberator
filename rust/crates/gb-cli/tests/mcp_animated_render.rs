@@ -90,6 +90,39 @@ fn animated_render_returns_one_decodable_sheet_for_recipe_and_export() {
             assert!(changed,"actual poses must differ in the image, not just their captions: {kind} {views}");
         }
     }
+    // Moving overlays on the actual exported clip: one attached sheet,
+    // every original full-size frame/strip and an external caption band.
+    for mode in ["stretch","floor"]{
+        let (report,reply)=server.call("render",json!({"glb":glb,"out":format!("moving-{mode}"),"clip":"bend",
+            "frames":3,"views":"side,front","size":"240x160","show":mode}));
+        let sheet=check_attachment(root,&report,&reply);
+        assert_eq!(report["show"]["metric"],mode);
+        assert_eq!(report["show"]["sampling"]["times"].as_array().unwrap().iter().map(|t|t.as_f64().unwrap()).collect::<Vec<_>>(),vec![0.0,0.5,1.0]);
+        assert_eq!(report["previewCoverage"]["framesPerView"],3);
+        assert_eq!(report["previewOmittedStrips"],json!([]));
+        let files=report["files"].as_array().unwrap();
+        assert_eq!(files.len(),8);
+        let mut changed=false;
+        let title=report["previewCoverage"]["titleHeight"].as_u64().unwrap() as usize;
+        let header=report["previewCoverage"]["viewHeaderHeight"].as_u64().unwrap() as usize;
+        let caption=report["previewCoverage"]["captionHeight"].as_u64().unwrap() as usize;
+        assert_eq!((title,header,caption),(28,28,22));
+        for (v,rows) in files.chunks(4).enumerate(){
+            assert!(root.join(rows[3].as_str().unwrap()).is_file());
+            let image_y=title+v*(102+header)+header+caption;
+            for f in 0..3{
+                let frame=image(&fs::read(root.join(rows[f].as_str().unwrap())).unwrap()).downsample(2);
+                // The complete actual frame starts below its own time band
+                // and the view group's separate full-width header.
+                for y in 0..80 {for x in 0..120{
+                    let pixel=sheet.px[(image_y+y)*sheet.w+f*120+x];
+                    assert_eq!(pixel,frame.px[y*120+x],"{mode} {v} {f} {x} {y}");
+                    if f==2{changed|=pixel!=sheet.px[(image_y+y)*sheet.w+x];}
+                }}
+            }
+        }
+        assert!(changed,"actual posed skin must change across the {mode} sheet");
+    }
     // Default five-view layout, using default full frame size: eight
     // 300x200 frames per view, all views in one bounded picture.
     let (report,reply)=server.call("render",json!({"recipe":"model.json","out":"default","clip":"bend"}));

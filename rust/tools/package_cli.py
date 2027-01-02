@@ -1,4 +1,5 @@
 """Run from rust/ after cargo build --locked --release --target TARGET."""
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -126,6 +127,16 @@ def main() -> None:
                         copied += 1
                 if copied == 0:
                     raise SystemExit(f"Missing license for {dest.name}. Put the project's own text in crates/CRATE/licenses/{dest.name}/")
+                # libmimalloc-sys includes two identical upstream C-library notices
+                # below c_src. Retain that copyright separately from the Rust wrapper.
+                if package["name"] == "libmimalloc-sys":
+                    if package["version"] != "0.1.49":
+                        raise SystemExit("Review the mimalloc C license for this new version")
+                    notice = pkg_dir / "c_src/mimalloc/v2/LICENSE"
+                    copy_regular(notice, dest / "LICENSE-mimalloc-C", pkg_dir)
+                    if hashlib.sha256((dest / "LICENSE-mimalloc-C").read_bytes()).hexdigest() != "82ade5d7d9b029044b5fbbc326207fc47c2d44ee4dd71e8a559c36d728217de9":
+                        raise SystemExit("Unexpected mimalloc C license")
+                    expected_members.add(f"licenses/{dest.name}/LICENSE-mimalloc-C")
 
         archive = Path(shutil.make_archive(str(dist / name), fmt, tmp, name))
         actual = archive_file_members(archive, fmt)

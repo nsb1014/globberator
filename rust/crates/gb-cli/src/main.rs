@@ -101,3 +101,8 @@ mod tests {
         assert!(ask("moton --help").unwrap().is_err() && ask("try none.json").is_none());
     }
 }
+
+// Static musl builds only; ordinary GNU and Windows allocators are unchanged.
+#[cfg(target_env = "musl")]
+#[global_allocator]
+static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;

@@ -1,6 +1,6 @@
 //! Scene review and advisory measurements; no change to the exported creature.
 use anyhow::{ensure, Context, Result};
-use gb_core::{math::*, Recipe};
+use gb_core::{diagnostic::{Diagnostic,pointer},math::*, Recipe};
 use gb_motion::environment::{Environment,Object,Shape};
 use gb_render::{scene::GlbAsset, Scene};
 use gb_render::raster::RenderMesh;
@@ -113,10 +113,10 @@ fn intersects(shape:&Shape,p:[V3;3])->bool{
 }
 pub fn query(recipe:&Recipe,name:&str,id:&str,face:&str,point:[f64;2],t:f64)->Result<Value>{
     let all=Environment::all(recipe)?;
-    let e=all.get(name).with_context(||format!("clip {name:?} has no scene; scene clips: {:?}",all.keys().collect::<Vec<_>>()))?;
+    let e=all.get(name).ok_or_else(||Diagnostic::error("scene.unknownClip",name,"--clip","clip has no scene",Some(json!(name)),json!({"enum":all.keys().collect::<Vec<_>>() })))?;
     let d=recipe.get("motion")["clips"][name]["length"].as_f64().unwrap_or(0.);
     ensure!(t.is_finite()&&(0. ..=d).contains(&t),"time outside clip");
-    let o=e.objects.get(id).with_context(||format!("unknown scene object {id:?}; have {:?}",e.objects.keys().collect::<Vec<_>>()))?;
+    let o=e.objects.get(id).ok_or_else(||Diagnostic::error("scene.unknownObject",id,"--object","unknown scene object",Some(json!(id)),json!({"enum":e.objects.keys().collect::<Vec<_>>() })))?;
     let (local,n,tangent)=o.shape.surface(face,point)?;
     let (q,p)=o.pose(t);
     let asset=gb_rig::assemble(recipe,&gb_rig::AssembleOptions::default())?;
@@ -127,7 +127,7 @@ pub fn query(recipe:&Recipe,name:&str,id:&str,face:&str,point:[f64;2],t:f64)->Re
 }
 pub fn audit(glb:&GlbAsset,recipe:&Recipe,name:&str)->Result<Value>{
     let all=Environment::all(recipe)?;
-    let e=all.get(name).with_context(||format!("clip {name:?} has no scene; scene clips: {:?}",all.keys().collect::<Vec<_>>()))?;
+    let e=all.get(name).ok_or_else(||Diagnostic::error("scene.unknownClip",name,"--clip","clip has no scene",Some(json!(name)),json!({"enum":all.keys().collect::<Vec<_>>() })))?;
     let d=glb.animation_duration(name).with_context(||format!("no GLB clip {name:?}; have {:?}",glb.animation_names()))?;
     let declared=recipe.get("motion")["clips"][name]["length"].as_f64().unwrap_or(0.);
     ensure!((d-declared).abs()<1e-4,"scene recipe clip length differs from GLB");
@@ -136,7 +136,7 @@ pub fn audit(glb:&GlbAsset,recipe:&Recipe,name:&str)->Result<Value>{
     let joint_ids=if e.probes.is_empty(){vec![]}else{
         let joints=glb.joint_transforms(None,0.)?;
         e.probes.iter().enumerate().map(|(i,p)|joints.iter().position(|j|j.name==p.joint)
-            .with_context(||format!("motion.clips.{name}.scene.probes[{i}].joint: unknown exported joint {:?}",p.joint))).collect::<Result<Vec<_>>>()?
+            .ok_or_else(||Diagnostic::error("scene.unknownProbeJoint",name,format!("/motion/clips/{}/scene/probes/{i}/joint",pointer(name)),"unknown exported joint",Some(json!(p.joint)),json!({"enum":joints.iter().map(|j|j.name.as_str()).collect::<Vec<_>>() })).into())).collect::<Result<Vec<_>>>()?
     };
     let mut times=crate::motion_audit::key_times(glb,name)?;
     times.extend([0.,d]);

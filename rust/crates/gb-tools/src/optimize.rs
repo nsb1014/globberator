@@ -89,7 +89,7 @@ impl Spec {
             let path = base.join(file);
             let lock: Value = serde_json::from_slice(&gb_core::file_access::read_data(&path).with_context(|| format!("reading lock {}", path.display()))?)?;
             ensure!(lock["sources"][source]["status"] == "calibrated", "reference source {source} is not calibrated in {}", path.display());
-            ensure!(lock["sources"][source]["holdout"] != true, "reference source {source} is held out in {}: a held-out view checks a fit, it is never fitted", path.display());
+            ensure!(lock["sources"][source]["holdout"] != true, gb_core::diagnostic::Diagnostic::error("optimize.heldOutReference",source,format!("/sources/{}/holdout",gb_core::diagnostic::pointer(source)),"held-out reference is not a fitted objective",Some(lock["sources"][source]["holdout"].clone()),json!({"const":false})));
             o.study = Some(json!({"lock": lock, "source": source}));
         }
         for o in self.objectives.iter_mut().filter(|o| o.metric == Metric::Study) {

@@ -85,7 +85,6 @@ fn shape_moves(shape: &crate::sculpt::Shape, positions: &[f32], normals: &[f32],
 }
 
 /// The normals of the surface moved by `moves`, less the ones it had.
-
 pub fn turned(positions: &[f32], moves: &[[f32; 3]], normals: &[f32], indices: &[u32]) -> Vec<[f32; 3]> {
     let there: Vec<f32> = positions.iter().zip(moves.iter().flatten()).map(|(a, b)| a + b).collect();
     vertex_normals(&there, indices).chunks_exact(3).zip(normals.chunks_exact(3)).map(|(a, b)| [a[0] - b[0], a[1] - b[1], a[2] - b[2]]).collect()
@@ -397,8 +396,8 @@ pub(crate) fn fit_contacts(lay: &Layout, bones: &[Bone], bone_index: &HashMap<St
         if pts.len() < 3 {
             fitted_contacts.insert(key.clone(),json!({"state":"unavailable","samples":pts.len(),"source":source}));
             if limb.tip_contacts == TipContacts::TipMesh {
-                return Err(gb_core::diagnostic::Diagnostic::error("rig.insufficientTipMeshContactVertices", key.as_str(), "/limbs",
-                    format!("tip.contactMode tipMesh needs at least 3 vertices dominated by the tip subtree; found {}", pts.len()), "").into());
+                return Err(gb_core::diagnostic::Diagnostic::error("rig.insufficientTipMeshContactVertices", key.as_str(), format!("/limbs/{}/tip/contactMode",limb.source_index),
+                    format!("tip.contactMode tipMesh needs at least 3 vertices dominated by the tip subtree; found {}", pts.len()), Some(serde_json::json!(pts.len())), serde_json::json!({"type":"integer","minimum":3})).into());
             }
             continue;
         }
@@ -439,20 +438,21 @@ pub(crate) fn fit_contacts(lay: &Layout, bones: &[Bone], bone_index: &HashMap<St
 pub const MAX_SMOOTHING: usize = 100;
 
 pub fn validate_smoothing(value: f64, path: &str) -> Result<usize> {
-    ensure!(value.is_finite() && value >= 0.0 && value.fract() == 0.0 && value <= MAX_SMOOTHING as f64,
-        "{path} requested {value} smoothing rounds; limit is {MAX_SMOOTHING} whole rounds (minimum 0)");
+    if !(value.is_finite()&&value>=0.0&&value.fract()==0.0&&value<=MAX_SMOOTHING as f64){
+        return Err(gb_core::diagnostic::Diagnostic::error("rig.smoothingLimit","smoothing",path,"smoothing rounds outside supported whole count",Some(if value.is_finite(){serde_json::json!(value)}else{serde_json::json!(value.to_string())}),serde_json::json!({"type":"integer","minimum":0,"maximum":MAX_SMOOTHING})).into());
+    }
     Ok(value as usize)
 }
 
 fn smoothing_rounds(recipe: &Recipe, opts: &AssembleOptions) -> Result<usize> {
     if let Some(n) = opts.smoothing {
-        ensure!(n <= MAX_SMOOTHING, "--smoothing requested {n} rounds; limit is {MAX_SMOOTHING} (minimum 0)");
+        if n>MAX_SMOOTHING {return Err(gb_core::diagnostic::Diagnostic::error("rig.smoothingLimit","smoothing","--smoothing","smoothing rounds outside supported whole count",Some(serde_json::json!(n)),serde_json::json!({"type":"integer","minimum":0,"maximum":MAX_SMOOTHING})).into());}
         return Ok(n);
     }
     let clay = recipe.get("clay");
     match clay.get("smoothing") {
         Some(value) => validate_smoothing(value.as_f64().with_context(||
-            format!("clay.smoothing requested {value}; limit is {MAX_SMOOTHING} whole rounds (minimum 0)"))?, "clay.smoothing"),
+            format!("clay.smoothing requested {value}; limit is {MAX_SMOOTHING} whole rounds (minimum 0)"))?, "/clay/smoothing"),
         None => Ok(3),
     }
 }
@@ -524,19 +524,19 @@ fn assemble_layout_inner(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layou
     let floor_overrides = clay.get("joinFloor").map(|v| v.as_object().ok_or_else(||
         crate::sculpt::err("recipe.invalidField", recipe.name(), "/clay/joinFloor".into(),
             "joinFloor must map resolved join root bone names to nonnegative distances".into(),
-            "Use an object such as {\"arm_L\": 0}; omit other joins to keep their default"))).transpose()?;
+            Some(v.clone()), serde_json::json!({"type":"object","additionalProperties":{"type":"number","minimum":0}})))).transpose()?;
     if let Some(overrides) = floor_overrides {
         for (name, value) in overrides {
             let path = format!("/clay/joinFloor/{}", gb_core::diagnostic::pointer(name));
             if !lay.join_bones.contains(name) {
                 return Err(crate::sculpt::err("recipe.invalidField", recipe.name(), path,
                     format!("{name} is not a resolved clay join root"),
-                    &format!("Choose a join root from: {}", lay.join_bones.join(", "))));
+                    Some(serde_json::json!(name)), serde_json::json!({"enum":lay.join_bones})));
             }
             if !value.as_f64().is_some_and(|v| v.is_finite() && v >= 0.0) {
                 return Err(crate::sculpt::err("recipe.invalidField", recipe.name(), path,
                     "join floor must be a finite nonnegative distance in recipe units".into(),
-                    "Write 0 for a hard distal union or a small positive fillet"));
+                    Some(value.clone()), serde_json::json!({"type":"number","minimum":0})));
             }
         }
     }
@@ -611,12 +611,11 @@ fn assemble_layout_inner(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layou
                 }
                 sculpt_ms += ms;
             }
-            let place = |e: anyhow::Error| crate::sculpt::err("recipe.invalidField", recipe.name(), "/clay/detail".into(), e.to_string(), "Name fewer or smaller places, or give them a larger voxel");
-            let patches = if detail.is_empty() { vec![] } else { gb_clay::nest::sample(&grid, &detail, prims, &joins, &list).map_err(place)? };
+            let patches = if detail.is_empty() { vec![] } else { gb_clay::nest::sample(&grid, &detail, prims, &joins, &list)? };
             let finer = patches.iter().map(|p| json!({"voxel": p.voxel, "grid": p.cells, "samples": p.cells.map(|c| c + 1).iter().product::<usize>(), "box": [p.bounds.min, p.bounds.max]})).collect();
             field_time += start.elapsed();
             let start = std::time::Instant::now();
-            let mesh = mesh_nested(&grid, &patches, smoothing).map_err(place)?;
+            let mesh = mesh_nested(&grid, &patches, smoothing)?;
             mesh_time += start.elapsed();
             if id > 0 && mesh.indices.is_empty() {
                 let name = &lay.independent[id - 1];
@@ -781,8 +780,9 @@ fn assemble_layout_inner(recipe: &Recipe, opts: &AssembleOptions, mut lay: Layou
     if !glides.is_null() { report["glides"] = glides; }
     report["skinTransfer"] = skin_transfer(&lay, &graph, ground, &bones, &bone_index, &positions, &region, &skin_index, &skin_weight, &lost, connected);
     let shapes: Vec<Shape> = lay.shapes.iter().map(|s| shape_moves(s, &positions, &normals, &indices, ground)).collect();
-    if let Some(s) = shapes.iter().zip(&lay.shapes).filter(|(_, s)| !draft && s.stretch.is_none()).map(|(s, _)| s).find(|s| s.moves.iter().flatten().all(|x| *x == 0.0)) {
-        anyhow::bail!("shape {} moves nothing: its masks miss the skin", s.name);
+    if let Some((s, authored)) = shapes.iter().zip(&lay.shapes).filter(|(_, s)| !draft && s.stretch.is_none()).find(|(s,_)| s.moves.iter().flatten().all(|x| *x == 0.0)) {
+        return Err(gb_core::diagnostic::Diagnostic::error("shape.missesSkin",s.name.as_str(),authored.source_path.clone(),
+            "shape moves nothing: its masks miss the skin",Some(json!(0)),json!({"type":"integer","minimum":1})).into());
     }
     let asset = Asset {
         name: recipe.name().to_string(), positions, normals, colors, indices, skin_index, skin_weight,

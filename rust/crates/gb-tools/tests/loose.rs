@@ -232,8 +232,7 @@ fn a_pair_mirrors_and_an_area_that_cannot_work_is_refused() {
         (json!({"frame": null, "mask": {"sphere": [0, 0, 0]}}), "frame"),
         (json!({"wobble": 1}), "wobble"),
     ] {
-        let e = format!("{:#}", build(recipe(area, stop(), stop_intent())).err().unwrap());
-        assert!(e.contains(says), "{says}: {e}");
+        let e=build(recipe(area,stop(),stop_intent())).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert!(d.path.starts_with("/loose/"),"{says}: {d}");assert!(d.allowed.is_object());match says{"misses the skin"=>assert_eq!(d.code,"loose.missesSkin"),"wobble"=>assert_eq!(d.code,"recipe.unknownField"),_=>assert!(d.received.is_some())}
     }
 }
 
@@ -460,7 +459,7 @@ fn a_jolt_travels_along_linked_skin_and_dies_away_at_every_detail_level() {
 #[test]
 fn a_mistake_in_a_linked_area_is_named() {
     use gb_core::diagnostic::Diagnostic;
-    let numbers=|s:&str|s.split_whitespace().filter_map(|x|x.trim_end_matches([';',',',':']).parse::<f64>().ok()).collect::<Vec<_>>();
+
     for (area,code,path) in [
         (json!({"along":["pelvis"]}),"loose.invalidAlong","/loose/belly/along"),
         (json!({"along":["pelvis","tail"]}),"loose.unknownAlongBone","/loose/belly/along/1"),
@@ -472,24 +471,13 @@ fn a_mistake_in_a_linked_area_is_named() {
         let e=build(long(area.clone())).err().expect("it built");
         let d=e.downcast_ref::<Diagnostic>().unwrap_or_else(||panic!("expected typed refusal for {area}: {e:#}"));
         assert_eq!((d.code,d.path.as_str()),(code,path),"{area}: {d}");
+        let got=d.received.as_ref();
         match code {
-            "loose.invalidAlong"=>assert_eq!(numbers(&d.message),[1.,2.],"{d}"),
-            "loose.unknownAlongBone"=>assert!(d.message.contains("tail"),"{d}"),
-            "loose.linkMotionLimit"=>{
-                let v=numbers(&d.message);let limit=numbers(&d.fix);
-                assert_eq!(v.len(),2,"{d}");
-                assert_eq!(v[0],0.1);
-                assert!((v[1]-1.2/11.).abs()<0.00006,"{d}");
-                assert_eq!(limit.len(),1,"{d}");
-                assert!((limit[0]-0.6*v[1]).abs()<0.0006 && v[0]>limit[0],"{d}");
-            },
-            "loose.missesSkin"=>{
-                assert!(d.id.starts_with("belly_"),"{d}");
-                assert!(d.fix.contains(d.id.as_str()),"{d}");
-                assert_eq!(numbers(&d.fix),[0.],"{d}");
-            },
-            _ if path.ends_with("/host")=>assert!(d.message.contains("pelvis") && d.message.contains("along"),"{d}"),
-            _=>assert!(d.message.contains("links")&&d.message.contains("along"),"{d}"),
+            "loose.invalidAlong"=>{assert_eq!(got,Some(&area["along"]));assert_eq!(d.allowed["minItems"],2);},
+            "loose.unknownAlongBone"=>assert_eq!(got,Some(&json!("tail"))),
+            "loose.linkMotionLimit"=>{assert_eq!(got.and_then(Value::as_f64),Some(0.1));assert!(d.allowed["maximum"].as_f64().unwrap()<0.1);},
+            "loose.missesSkin"=>{assert!(d.id.starts_with("belly_")); assert!(got.and_then(Value::as_u64).unwrap()<d.allowed["minimum"].as_u64().unwrap());},
+            _=>assert!(d.allowed.is_object()),
         }
     }
 }
@@ -502,11 +490,10 @@ fn links_too_fast_to_work_out_are_refused_at_once() {
     let e = { let mut r = long(json!({"speed":1000,"links":12,"max":0.05}));r["motion"]["clips"]["act"]["length"]=json!(30);build(r) }.err().expect("it built");
     let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed linked work budget refusal");
     assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("motion.looseBudget","/loose/belly","belly"));
-    let value=|field:&str|d.message.split_once(field).unwrap().1.split([';',' ']).next().unwrap().parse::<f64>().unwrap();
-    assert_eq!(value("limit "),10_000_000.);
-    assert!(value("estimated steps ")>10_000_000.,"{d}");
-    assert_eq!((value("speed "),value("links "),value("duration ")),(1000.,12.,30.));
-    assert!(d.message.contains("clip act"),"{d}");
+    let received=d.received.as_ref().unwrap();
+    let maximum=d.allowed["properties"]["steps"]["maximum"].as_f64().unwrap();
+    assert_eq!(maximum,10_000_000.);assert!(received["steps"].as_f64().unwrap()>maximum);
+    assert_eq!(received["links"],12);assert_eq!(received["duration"].as_f64(),Some(30.));
     assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
     // A brisk one is fine.
     build(long(json!({"speed": 20, "links": 12, "max": 0.05}))).unwrap();

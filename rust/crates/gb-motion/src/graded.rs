@@ -28,7 +28,8 @@ pub struct Blend {
 impl Blend {
     pub fn read(recipe: &Recipe, name: &str, spec: &Value) -> Result<Self> {
         let at = format!("motion.clips.{name}");
-        let sources: [String; 2] = serde_json::from_value(spec["blend"].clone()).with_context(|| format!("{at}.blend: expected exactly two declared clip names"))?;
+        let ptr=format!("/motion/clips/{}",gb_core::diagnostic::pointer(name));
+        let sources: [String; 2] = serde_json::from_value(spec["blend"].clone()).map_err(|_|gb_core::diagnostic::Diagnostic::error("motion.blendSources",name,format!("{ptr}/blend"),"expected two clip names",spec.get("blend").cloned(),json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"string"}})))?;
         ensure!(sources[0] != sources[1], "{at}.blend: choose two distinct clips");
         let keys = BLEND_FIELDS.map(|f| f.key);
         for k in spec.as_object().context("expected clip object")?.keys() {
@@ -46,10 +47,10 @@ impl Blend {
                 "{at}.blend: {source:?} has procedural ops other than plant/release; blend sources allow only plant/release ops");
             ensure!(raw.get("drift").is_none(), "{at}.blend: {source:?} has a drift correction; source drift is not supported by blend");
         }
-        let weight = spec["weight"].as_f64().filter(|x| (0.0..=1.).contains(x)).with_context(|| format!("{at}.weight: expected a number in [0,1]"))?;
+        let weight = spec["weight"].as_f64().filter(|x| (0.0..=1.).contains(x)).ok_or_else(||gb_core::diagnostic::Diagnostic::error("motion.blendWeight",name,format!("{ptr}/weight"),"blend weight outside range",spec.get("weight").cloned(),json!({"type":"number","minimum":0,"maximum":1})))?;
         let speed = match spec.get("speed") {
             None => 1.,
-            Some(v) => v.as_f64().filter(|x| (0.01..=100.).contains(x)).with_context(|| format!("{at}.speed: expected 0.01 to 100 times the blended pace"))?,
+            Some(v) => v.as_f64().filter(|x| (0.01..=100.).contains(x)).ok_or_else(||gb_core::diagnostic::Diagnostic::error("motion.blendSpeed",name,format!("{ptr}/speed"),"blend speed outside range",Some(v.clone()),json!({"type":"number","minimum":0.01,"maximum":100})))?,
         };
         let pairs: Vec<[f64;2]> = spec.get("phasePairs").map(|v| serde_json::from_value(v.clone())).transpose().with_context(|| format!("{at}.phasePairs: expected [[phase in first, phase in second], ...]"))?.unwrap_or_default();
         ensure!(pairs.len() <= 256 && pairs.iter().flatten().all(|x| *x>0. && *x<1.) &&
@@ -115,7 +116,7 @@ impl Blend {
             return Err(gb_core::diagnostic::Diagnostic::error(
                 "motion.blendSupportEvents",name,format!("/motion/clips/{}/blend",gb_core::diagnostic::pointer(name)),
                 format!("{} has {} support events, {} has {}{detail}",a.name,ea.len(),b.name,eb.len()),
-                "Blend requires equal event counts and matching support identities and event order").into());
+                Some(json!({"sources":[a.name,b.name],"counts":[ea.len(),eb.len()],"firstMismatch":mismatch.map(|i|json!({"index":i,"first":ea[i],"second":eb[i]}))})),json!({"type":"object","description":"Source support event counts, identities and order must agree"})).into());
         }
         let mut pairs=vec![[0.,0.],[1.,1.]];
         pairs.extend(self.pairs.iter().copied());
@@ -200,7 +201,10 @@ impl Blend {
                 if let Some(prev)=rot[k].last().copied() {
                     let prev:[f32;4]=prev;
                     let dot=(0..4).map(|i|prev[i] as f64*q[i]).sum::<f64>();
-                    if self.weight>0. && self.weight<1. { ensure!(dot.abs()>0.7071067, "{at}: incompatible rotation winding or too-large adjacent blend step at {}",asset.bones[k].name); }
+                    // A slightly relaxed bound for the previous f32 quaternion, not the exact trigonometric constant.
+                    #[expect(clippy::approx_constant, reason = "preserve authored blend tolerance after f32 storage")]
+                    const MIN_ADJACENT_DOT:f64=0.7071067;
+                    if self.weight>0. && self.weight<1. { ensure!(dot.abs()>MIN_ADJACENT_DOT, "{at}: incompatible rotation winding or too-large adjacent blend step at {}",asset.bones[k].name); }
                     if dot<0. {q=q.map(|x|-x);}
                 }
                 rot[k].push(q.map(|x|x as f32));

@@ -51,7 +51,7 @@ fn joints_mut(next: &mut Value) -> &mut Vec<Value> {
 fn index_of(next: &Value, id: &str) -> Result<usize> {
     joints(next).iter().position(|x| j::s(x, "id") == Some(id)).ok_or_else(|| {
         Diagnostic::error("rig.unknownJoint", id, "/skeleton/joints", format!("no authored joint {id}"),
-            "Name a joint id from skeleton.joints; generated bones are edited through their generator").into()
+            Some(json!(id)), json!({"enum":joints(next).iter().filter_map(|x|j::s(x,"id")).collect::<Vec<_>>()})).into()
     })
 }
 
@@ -95,7 +95,7 @@ fn keep_world(next: &mut Value, lay: &gb_rig::Layout, k: usize, parent: &str) ->
     if joints(next)[k].get("station").is_some() { return Ok(()); }
     let own = placed(lay, &id).with_context(|| format!("joint {id} is not placed"))?;
     let pname = parent_name(lay, parent).ok_or_else(|| Diagnostic::error("rig.unknownParent", &id, path.clone(),
-        format!("no joint or bone {parent}"), "Name an authored joint id or an existing bone"))?;
+        format!("no joint or bone {parent}"), Some(json!(parent)), json!({"relation":"parent resolves to an authored joint or bone"})))?;
     let (o, axes) = frame_of(lay, &pname).with_context(|| format!("no frame for {pname}"))?;
     let d = sub(own.position, o);
     let at = [dot(d, axes[0]), dot(d, axes[1]), dot(d, axes[2])];
@@ -117,7 +117,7 @@ fn would_cycle(next: &Value, id: &str, parent: &str) -> bool {
 
 fn cycle(id: &str, k: usize, parent: &str) -> anyhow::Error {
     Diagnostic::error("rig.cycle", id, format!("/skeleton/joints/{k}/parent"),
-        format!("{parent} is {id} or one of its descendants"), "Choose a parent outside the joint's subtree").into()
+        format!("{parent} is {id} or one of its descendants"), Some(json!(parent)), json!({"relation":"parent cannot be joint itself or a descendant"})).into()
 }
 
 /// Rewrite live references to joints: clip tracks and chains, typed ops, pivots, joint intent, skin
@@ -137,14 +137,14 @@ pub fn remap_references(next: &mut Value, map: &BTreeMap<String, String>, replac
             if from == to { continue; }
             if let Some(other) = landed.insert(to.as_str(), from.as_str()) {
                 bail!(Diagnostic::error("rig.remapCollision", to, format!("{at}/{}", gb_core::diagnostic::pointer(from)),
-                    format!("{other} and {from} would both become {to}"), "Remap destinations must be distinct"));
+                    format!("{other} and {from} would both become {to}"), Some(json!(to)), json!({"relation":"remap destinations are distinct"})));
             }
         }
         for (from, to) in &plan {
             if from == to { continue; }
             if plan.iter().any(|(f, t)| f == to && t == to) && !replace {
                 bail!(Diagnostic::error("rig.remapCollision", to, format!("{at}/{}", gb_core::diagnostic::pointer(from)),
-                    format!("{to} already exists; renaming {from} would overwrite it"), "Existing entries cannot be overwritten unless replace: true is set"));
+                    format!("{to} already exists; renaming {from} would overwrite it"), Some(json!(to)), json!({"relation":"destination absent or replace is true"})));
             }
         }
         let old = std::mem::take(obj);
@@ -425,7 +425,7 @@ pub fn apply(next: &mut Value, op: &Value, name: &str) -> Result<Value> {
                 ensure!(item.is_object(), "a joint item is an object");
                 let id = j::s(&item, "id").context("a joint item needs an id")?.to_string();
                 ensure!(!joints(next).iter().any(|x| j::s(x, "id") == Some(&id)),
-                    Diagnostic::error("rig.ambiguous", &id, "/skeleton/joints", format!("joint id {id} is used twice"), "Choose a new id"));
+                    Diagnostic::error("rig.ambiguous", &id, "/skeleton/joints", format!("joint id {id} is used twice"), Some(json!(id)), json!({"unique":true})));
                 joints_mut(next).push(item);
                 ids.push(id);
             }
@@ -449,7 +449,7 @@ pub fn apply(next: &mut Value, op: &Value, name: &str) -> Result<Value> {
             let id = j::s(op, "joint").context("splitJoint needs joint")?.to_string();
             let new = j::s(op, "id").context("splitJoint needs id for the new joint")?.to_string();
             let f = j::f(op, "fraction", 0.5);
-            ensure!(f > 0.0 && f < 1.0, Diagnostic::error("recipe.invalidField", &id, "fraction", "fraction must be between 0 and 1", "Supply 0 < fraction < 1"));
+            ensure!(f > 0.0 && f < 1.0, Diagnostic::error("recipe.invalidField", &id, "/fraction", "fraction must be between 0 and 1", Some(json!(f)), json!({"exclusiveMinimum":0,"exclusiveMaximum":1})));
             let k = index_of(next, &id)?;
             let x = joints(next)[k].clone();
             let parent = j::s(&x, "parent").unwrap_or("root").to_string();
@@ -467,7 +467,7 @@ pub fn apply(next: &mut Value, op: &Value, name: &str) -> Result<Value> {
                 joints_mut(next)[k].as_object_mut().unwrap().remove("mirror");
             }
             if joints(next).iter().any(|y| j::s(y, "id") == Some(new.as_str())) {
-                bail!(Diagnostic::error("rig.ambiguous", &new, "/skeleton/joints", format!("joint id {new} is used twice"), "Choose a new id"));
+                bail!(Diagnostic::error("rig.ambiguous", &new, "/skeleton/joints", format!("joint id {new} is used twice"), Some(json!(new)), json!({"unique":true})));
             }
             joints_mut(next).insert(k, item);
             let lay = layout(next)?;
@@ -490,7 +490,7 @@ pub fn apply(next: &mut Value, op: &Value, name: &str) -> Result<Value> {
             if name == "detachJoint" {
                 ensure!(joints(next).iter().all(|x| j::s(x, "id") != Some(parent.as_str())),
                     Diagnostic::error("rig.invalidEdit", &id, format!("/skeleton/joints/{k}/parent"),
-                        "detachJoint moves a joint onto a generated bone", "Use reparent to move it onto another authored joint"));
+                        "detachJoint moves a joint onto a generated bone", Some(json!(parent)), json!({"relation":"parent is a generated bone"})));
             }
             if keep == "world" { keep_world(next, &lay, k, &parent)?; }
             joints_mut(next)[k]["parent"] = json!(parent);
@@ -570,7 +570,7 @@ pub fn apply(next: &mut Value, op: &Value, name: &str) -> Result<Value> {
                 let names: Vec<&str> = moved.iter().filter_map(|m| m["joint"].as_str()).collect();
                 bail!(Diagnostic::error("rig.restMoved", &x.id, format!("/skeleton/joints/{}", x.source),
                     format!("{name} would move {} from its world rest (or drop it): {}", if names.len() == 1 { "a joint" } else { "joints" }, names.join(", ")),
-                    "A mirrored tree reflects across its parent's plane; the new parent cannot preserve both sides. World-rest movement is refused unless \"allowMove\": true is set"));
+                    Some(json!(moved)), json!({"distance":{"maximum":REST_TOL},"axes":{"maximum":REST_TOL},"exists":true,"unless":{"allowMove":true}})));
             }
             change["moved"] = json!(moved);
         }

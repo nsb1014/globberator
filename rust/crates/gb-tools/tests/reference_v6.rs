@@ -378,8 +378,11 @@ fn comparisons_from_two_calibrations_of_the_same_references_are_not_compared() {
     write_json(&second, &fixture());
     let err = cli(&["reference", "compare", &s(&second), "--lock", &s(&lock2), "--out", &s(&tmp.join("cmp_cross")),
         "--against", &s(&r.dir.join("cmp_first/comparison.json"))]).unwrap_err();
-    let msg = format!("{err:#}");
-    assert!(msg.contains("another calibration"), "{msg}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("reference.otherCalibration","/lockId"));
+    assert_eq!(d.received,Some(a["lockId"].clone()));assert_eq!(d.allowed["const"],b["lockId"]);
+    assert!(!tmp.join("cmp_cross").exists());
+    let msg=format!("{err:#}");
     // The same lock is still comparable with itself.
     compare(&r, &fixture(), "again", Some(&r.dir.join("cmp_first/comparison.json")));
     // An edited lock is refused.
@@ -388,7 +391,10 @@ fn comparisons_from_two_calibrations_of_the_same_references_are_not_compared() {
     let ep = tmp.join("edited.json");
     write_json(&ep, &edited);
     let err = cli(&["reference", "compare", &s(&second), "--lock", &s(&ep), "--out", &s(&tmp.join("cmp_edited"))]).unwrap_err();
-    assert!(format!("{err:#}").contains("edited"), "{err:#}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("reference.changedLock","/lockId"));assert_eq!(d.received,Some(a["lockId"].clone()));
+    assert_eq!(d.allowed["const"],reference::lock_id(&edited));
+    assert!(!tmp.join("cmp_edited").exists());
     eprintln!("evidence: one manifest ({}) locked on two trunks: side scale {} and {}, lock ids {} and {}; --against across them is refused: {}",
         &a["manifestSha256"].as_str().unwrap()[..12], a["sources"]["side"]["transform"]["scale"], b["sources"]["side"]["transform"]["scale"],
         &a["lockId"].as_str().unwrap()[..12], &b["lockId"].as_str().unwrap()[..12], msg.lines().next().unwrap_or(""));
@@ -405,7 +411,9 @@ fn a_proposal_fits_and_suggests_from_the_fitted_views_only() {
     write_json(&spec, &json!({"variables": [{"path": "/limbs/0/segments/1/1", "min": -0.09, "max": -0.04}], "rounds": 1,
         "objectives": [{"metric": "reference", "name": "lock.json#front"}]}));
     let err = cli(&["reference", "propose", &s(&short), "--lock", &s(&r.lock), "--out", &s(&tmp.join("p_front")), "--spec", &s(&spec)]).unwrap_err();
-    assert!(format!("{err:#}").contains("not a calibrated view that is not held out"), "{err:#}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("reference.objectiveView","/objectives/0/name"));assert_eq!(d.received,Some(json!("lock.json#front")));
+    assert_eq!(d.allowed["enum"],json!(["lock.json#side","lock.json#top"]));assert!(!tmp.join("p_front").exists());
     // Another lock file is refused too.
     write_json(&spec, &json!({"variables": [{"path": "/limbs/0/segments/1/1", "min": -0.09, "max": -0.04}], "rounds": 1,
         "objectives": [{"metric": "reference", "name": "../lock.json#side"}]}));
@@ -429,7 +437,9 @@ fn a_proposal_fits_and_suggests_from_the_fitted_views_only() {
     write_json(&study.join("spec.json"), &json!({"variables": [{"path": "/limbs/0/segments/1/1", "min": -0.09, "max": -0.04}], "rounds": 1,
         "objectives": [{"metric": "reference", "name": "lock.json#front"}]}));
     let err = cli(&["optimize", &s(&short), "--spec", &s(&study.join("spec.json")), "--out", &s(&study.join("out"))]).unwrap_err();
-    assert!(format!("{err:#}").contains("held out"), "{err:#}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("optimize.heldOutReference","/sources/front/holdout"));
+    assert_eq!(d.received,Some(json!(true)));assert_eq!(d.allowed["const"],false);
     eprintln!("evidence: propose with a spec fitting front (held out) is refused; a spec without reference objectives fits {}; the automatic search fits {} with {} variables, all from fitted-view findings; optimize refuses a held-out reference objective",
         p["objectiveViews"], p["objectiveViews"], search["variables"].as_array().unwrap().len());
 }
@@ -491,8 +501,9 @@ fn the_next_version_is_held_to_what_was_chosen_last() {
     assert_eq!((&now["artifactStatus"],&now["finished"]),(&json!("damaged"),&json!(false)));
     write_json(&live,&variant("eye"));
     let args=|more:&[&str]|gb_tools::cmd::Args::parse(&[&["--no-anim"],more].concat().iter().map(|a|a.to_string()).collect::<Vec<_>>());
-    let error=gb_tools::keep::fix(&live,&args(&[])).unwrap_err().to_string();
-    assert!(error.contains("--references"));
+    let error=gb_tools::keep::fix(&live,&args(&[])).unwrap_err();
+    let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("keep.referencesChanged","/referencesSha256"));assert_ne!(d.received,Some(d.allowed["const"].clone()));
     let (dir,new)=gb_tools::keep::fix(&live,&args(&["--references",&s(&r.lock)])).unwrap();
     assert!(new);shift(&dir.join("reference.lock.json"));
     let corrupt=gb_tools::keep::state(&dir).unwrap();

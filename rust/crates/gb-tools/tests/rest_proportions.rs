@@ -98,7 +98,12 @@ fn observations_use_actual_regions_and_instance_pivots_without_trunk_normalizati
     let mut r=Recipe::from_value(v.clone()).unwrap();
     r.0["anatomy"]=json!({"checks":[{"name":"old ambiguous alias","metric":"ratio","key":"foreleg_length","target":1.,"tolerance":0.1,"source":"brief","confidence":"design"}]});
     let err=gb_tools::anatomy::validate(&r,&a).unwrap_err();
-    assert!(format!("{err:#}").contains("reach_L") && format!("{err:#}").contains("sweep_L"),"{err:#}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("anatomy.unavailableRatio","/anatomy/checks/0/key"));
+    assert_eq!(d.received,Some(json!("foreleg_length")));
+    let available:Vec<_>=measured["ratios"].as_object().unwrap().iter().filter(|(_,v)|v["ratio"].as_f64().is_some()).map(|(name,_)|name.as_str()).collect();
+    assert_eq!(d.allowed["enum"],json!(available));
+    assert!(!d.allowed["enum"].as_array().unwrap().contains(&json!("foreleg_length")));
 
     // Removing one role instance preserves the historical alias on the
     // single mirrored pair; no conversion to actual-pivot observations.

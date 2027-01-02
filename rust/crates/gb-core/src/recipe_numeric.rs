@@ -3,10 +3,8 @@
 //! belong to the existing generator/constraint readers.
 use crate::{diagnostic::{pointer, Diagnostic}, json, numeric::{self, Field, Kind::*}};
 use serde_json::Value;
-const fn k(name: &'static str) -> Field { Field::new(name, Other) }
 const fn n(name: &'static str) -> Field { Field::new(name, Number) }
 const fn v(name: &'static str) -> Field { Field::new(name, Tuple(3)) }
-const fn a(name: &'static str) -> Field { Field::new(name, List) }
 const fn r(name: &'static str, members: usize) -> Field { Field::new(name, Rows(members)) }
 
 // A numeric field and its lookup fact are one row; the existing numeric and

@@ -134,27 +134,27 @@ pub fn together<'a>(all: impl IntoIterator<Item = &'a Mass>) -> Mass {
 struct Set { bones: Vec<usize>, density: Option<f64>, mass: Option<f64> }
 
 fn read(recipe: &Recipe, a: &Asset) -> Result<(f64, Vec<Set>)> {
-    let wrong = |at: String, what: String, fix: &str| err("recipe.invalidField", recipe.name(), format!("/physics{at}"), what, fix);
+    let wrong = |at: String, what: String, received: Option<Value>, allowed: Value| err("recipe.invalidField", recipe.name(), format!("/physics{at}"), what, received, allowed);
     let v = recipe.get("physics");
-    if !v.is_null() && !v.is_object() { return Err(wrong("".into(), format!("it is {v}"), "Give an object, such as {\"density\": 1000}")); }
-    if !v["parts"].is_null() && !v["parts"].is_array() { return Err(wrong("/parts".into(), format!("it is {}", v["parts"]), "Give a list, such as [{\"on\": \"head\", \"mass\": 4}]")); }
+    if !v.is_null() && !v.is_object() { return Err(wrong("".into(), format!("it is {v}"), Some(v.clone()), serde_json::json!({"type":"object"}))); }
+    if !v["parts"].is_null() && !v["parts"].is_array() { return Err(wrong("/parts".into(), format!("it is {}", v["parts"]), v.get("parts").cloned(), serde_json::json!({"type":"array","minItems":0,"items":serde_json::json!({"type":"object"})}))); }
     let more = |v: &Value, at: &str| match v {
         Value::Null => Ok(None),
-        v => match v.as_f64().filter(|x| *x > 0.0 && *x <= 1e9) { Some(x) => Ok(Some(x)), None => Err(wrong(at.into(), format!("it is {v}"), "Give a number above 0: density in kilograms for each cubic metre, mass in kilograms")) },
+        v => match v.as_f64().filter(|x| *x > 0.0 && *x <= 1e9) { Some(x) => Ok(Some(x)), None => Err(wrong(at.into(), format!("it is {v}"), Some(v.clone()), serde_json::json!({"type":"number","exclusiveMinimum":0,"maximum":1e9}))) },
     };
     let mut sets: Vec<Set> = vec![];
     let mut named: HashMap<usize, usize> = HashMap::new();
     for (i, row) in j::arr(v, "parts").iter().enumerate() {
         let at = format!("/parts/{i}");
-        let Some(on) = row["on"].as_str() else { return Err(wrong(format!("{at}/on"), "it names no part of the body".into(), "Give the name of a bone or a limb")) };
+        let Some(on) = row["on"].as_str() else { return Err(wrong(format!("{at}/on"), "it names no part of the body".into(), row.get("on").cloned(), serde_json::json!({"type":"string"}))) };
         let bones = a.named(on);
         if bones.is_empty() {
-            return Err(wrong(format!("{at}/on"), format!("no bone or limb is called {on:?}"), &format!("Bones are {}. Leave out _L and _R for both sides", a.bones.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", "))));
+            return Err(wrong(format!("{at}/on"), format!("no bone or limb is called {on:?}"), Some(serde_json::json!(on)), serde_json::json!({"description":"existing bone or limb name"})));
         }
         let (density, mass) = (more(&row["density"], &format!("{at}/density"))?, more(&row["mass"], &format!("{at}/mass"))?);
-        if density.is_some() == mass.is_some() { return Err(wrong(at, "it needs a density or a mass, and not both".into(), "Give one of them")); }
+        if density.is_some() == mass.is_some() { return Err(wrong(at, "it needs a density or a mass, and not both".into(), Some(row.clone()), crate::sculpt::one_of_fields(&["density","mass"]))); }
         for b in &bones {
-            if let Some(o) = named.insert(*b, i) { return Err(wrong(format!("{at}/on"), format!("{} is in parts/{o} as well", a.bones[*b].name), "Name each bone once. Use a bone's name in place of a limb's to leave the rest of the limb out")); }
+            if let Some(o) = named.insert(*b, i) { return Err(wrong(format!("{at}/on"), format!("{} is in parts/{o} as well", a.bones[*b].name), Some(serde_json::json!(on)), serde_json::json!({"description":"each bone assigned to exactly one part row"}))); }
         }
         sets.push(Set { bones, density, mass });
     }
@@ -267,7 +267,8 @@ fn within(a: &Asset, recipe: &Recipe, s: f64, across: usize, most: [usize; 3], f
     // For each bone, and the part of it that every other column has.
     let mut bones = vec![(Sums::default(), 0.0); a.bones.len()];
     if h > 0.0 && h.is_finite() {
-        let too = |what: &str, n: usize| err("mass.tooMuch", recipe.name(), "/physics".into(), format!("weighing this creature takes {n} {what}"), &format!("Use fewer columns: --columns {}", (across / 2).max(20)));
+        let too = |stage: &str, what: &str, n: usize, limit: usize| err("mass.tooMuch", recipe.name(), "/physics".into(), format!("weighing this creature takes {n} {what}"),
+            Some(json!({"work":n,"stage":stage,"columns":across})), json!({"properties":{"work":{"type":"integer","maximum":limit}}}));
         let wide = [(((hi[0] - lo[0]) / h).ceil() as usize).max(1), (((hi[2] - lo[2]) / h).ceil() as usize).max(1)];
         let step = [(hi[0] - lo[0]) / wide[0] as f64, (hi[2] - lo[2]) / wide[1] as f64];
         let shut: Vec<([V3; 3], u32)> = a.indices.chunks_exact(3).zip(&piece).filter(|x| closed[*x.1]).map(|(f, p)| ([f[0], f[1], f[2]].map(at), *p as u32)).collect();
@@ -279,7 +280,7 @@ fn within(a: &Asset, recipe: &Recipe, s: f64, across: usize, most: [usize; 3], f
             cell(a)..cell(b) + 1
         });
         let looks: usize = shut.iter().map(|(t, _)| { let [i, k] = box_of(t); i.len() * k.len() }).sum();
-        if looks > most[0] { return Err(too("looks at a column", looks)); }
+        if looks > most[0] { return Err(too("columnVisits","looks at a column", looks, most[0])); }
         // Where each closed skin crosses each upright column, and which way.
         let cross_all = |see: &mut dyn FnMut(usize, f64, bool, u32)| for (t, p) in &shut {
             // From above: which side of an edge a column is on. The triangles of an edge work it out from the same end, and a column
@@ -305,7 +306,7 @@ fn within(a: &Asset, recipe: &Recipe, s: f64, across: usize, most: [usize; 3], f
         cross_all(&mut |c, _, _, _| from[c + 1] += 1);
         for c in 1..from.len() { from[c] += from[c - 1]; }
         let hits = from[from.len() - 1];
-        if hits > most[1] { return Err(too("crossings of its skin", hits)); }
+        if hits > most[1] { return Err(too("surfaceCrossings","crossings of its skin", hits, most[1])); }
         let mut all = vec![(0.0, 0u32, false); hits];
         let mut next = from.clone();
         cross_all(&mut |c, y, up, p| { all[next[c]] = (y, p, up); next[c] += 1; });
@@ -363,7 +364,7 @@ fn within(a: &Asset, recipe: &Recipe, s: f64, across: usize, most: [usize; 3], f
         }
         let cut = |y0: f64, y1: f64| ((y1 - y0) / h).ceil().max(1.0) as usize;
         let steps: usize = columns.par_chunks(1024).map(|cs| { let (mut n, mut inside) = (0, vec![0; closed.len()]); for c in cs { stretches(c, &mut inside, &mut |_, a, b| n += cut(a, b)); } n }).sum();
-        if steps > most[2] { return Err(too("pieces of columns", steps)); }
+        if steps > most[2] { return Err(too("columnPieces","pieces of columns", steps, most[2])); }
         let near = Bvh::new(&a.positions, &a.indices);
         // Which bones the skin nearest to a place goes with, of the pieces that it is inside of.
         let owners = |p: V3, inside: &[i32]| -> [(usize, f64); 12] {
@@ -405,7 +406,7 @@ fn within(a: &Asset, recipe: &Recipe, s: f64, across: usize, most: [usize; 3], f
     }
     for (i, set) in sets.iter().enumerate() {
         if set.bones.iter().all(|b| bones[*b].0.m <= 0.0) {
-            return Err(err("recipe.invalidField", recipe.name(), format!("/physics/parts/{i}/on"), "no closed skin was measured there, so there is nothing to weigh".into(), "Name a bone that has clay of its own, close its skin, or raise --columns if it is very thin"));
+            return Err(err("recipe.invalidField", recipe.name(), format!("/physics/parts/{i}/on"), "no closed skin was measured there, so there is nothing to weigh".into(), Some(serde_json::json!(set.bones.iter().map(|i| &a.bones[*i].name).collect::<Vec<_>>())), serde_json::json!({"description":"at least one bone has measured closed skin"})));
         }
     }
     let volume = bones.iter().map(|(b, half)| (b.m * s * s * s, if b.m > 0.0 { (2.0 * half / b.m - 1.0).abs() * 2.0 } else { 0.0 })).collect();
@@ -485,7 +486,7 @@ pub fn report(a: &Asset, recipe: &Recipe, s: f64, across: usize) -> Result<Value
     if !m.doubts.is_empty() { out["unreliable"] = json!(m.doubts.iter().map(|d| {
         let why: Vec<String> = [(d.edges, "edges where several skins meet and nothing says which belong together"), (d.columns, "columns that go into the skin and never come out")]
             .iter().filter(|x| x.0 > 0).map(|(n, w)| format!("{n} {w}")).collect();
-        json!({"bones": d.bones.iter().map(|b| a.bones[*b].name.as_str()).collect::<Vec<_>>(), "at": d.at.map(|x| round_dp(x, 4)), "why": why.join(", and ")})
+        json!({"bones": d.bones.iter().map(|b| a.bones[*b].name.as_str()).collect::<Vec<_>>(), "at": d.at.map(|x| round_dp(x, 4)), "edges":d.edges,"columns":d.columns,"why": why.join(", and ")})
     }).collect::<Vec<_>>()); }
     Ok(out)
 }
@@ -577,7 +578,7 @@ mod tests {
         near(m.bones[2].mass, 64.0, 1e-2);
         near(m.bones[3].mass, 64.0, 1e-2);
         assert!(m.open.len() == 1 && m.bones[4].mass == 0.0, "{:?}", m.open);
-        assert!(m.known(&a, 4).unwrap_err().contains("closed"));
+        assert!(m.unshut.contains(&4) && m.known(&a, 4).is_err());
         // One the other way round in another still adds nothing where they overlap.
         let (mut a, r) = boxes(&[([0.0, 0.5, 0.0], [0.4, 0.4, 0.4], 2), ([0.2, 0.5, 0.0], [0.4, 0.4, 0.4], 3)]);
         for f in a.indices[36..].chunks_exact_mut(3) { f.swap(1, 2); }
@@ -588,14 +589,24 @@ mod tests {
     fn many_skins_are_weighed_and_too_many_are_refused_first() {
         let list: Vec<(V3, V3, u16)> = (0..4000).map(|i| ([0.0, 0.5, 0.0], [0.4 + 1e-4 * i as f64; 3], 2)).collect();
         let (a, r) = boxes(&list);
-        let e = format!("{:?}", masses(&a, &r, 1.0, COLUMNS).err().unwrap());
-        assert!(e.contains("mass.tooMuch") && e.contains("--columns 120"), "{e}");
+        let e = masses(&a, &r, 1.0, COLUMNS).err().unwrap();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("mass.tooMuch","/physics"));
+        let actual=d.received.as_ref().unwrap();
+        assert_eq!(actual["columns"],json!(240));
+        assert!(actual["work"].as_u64().unwrap()>d.allowed["properties"]["work"]["maximum"].as_u64().unwrap());
         near(together(&masses(&a, &r, 1.0, 20).unwrap().bones).mass, 1000.0 * 0.7999f64.powi(3), 0.02);
-        for (k, what) in ["looks", "crossings", "pieces"].iter().enumerate() {
+        for (k, stage) in ["columnVisits", "surfaceCrossings", "columnPieces"].iter().enumerate() {
             let mut most = MOST;
             most[k] = 100;
-            let e = format!("{:?}", within(&a, &r, 1.0, 20, most, pieces(&a)).err().unwrap());
-            assert!(e.contains(what), "{e}");
+            let e=within(&a, &r, 1.0, 20, most, pieces(&a)).err().unwrap();
+            let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+            assert_eq!((d.code,d.path.as_str()),("mass.tooMuch","/physics"));
+            let actual=d.received.as_ref().unwrap();
+            assert_eq!(actual["stage"],json!(stage));
+            assert_eq!(actual["columns"],json!(20));
+            assert!(actual["work"].as_u64().unwrap()>100);
+            assert_eq!(d.allowed["properties"]["work"]["maximum"],json!(100));
         }
     }
 
@@ -605,7 +616,7 @@ mod tests {
         let mut m = masses(&a, &r, 2.0, COLUMNS).unwrap();
         let b = m.body(&a, 3, 2.0).unwrap();
         for k in 0..3 { near(b.at[k] + 2.0 * a.bones[3].rest[k], [0.6, 2.0, -0.4][k], 1e-5); }
-        assert!(b.turn == m.bones[3].turn && m.body(&a, 4, 2.0).unwrap_err().contains("no weight"));
+        assert!(b.turn == m.bones[3].turn && m.bones[4].mass == 0.0 && m.body(&a, 4, 2.0).is_err());
         for bad in [[1.0, 1.0, 3.0, 0.0, 0.0, 0.0], [1.0, 1.0, 1.0, 2.0, 0.0, 0.0], [f64::NAN; 6], [0.0; 6]] { m.bones[3].turn = bad; assert!(m.body(&a, 3, 2.0).is_err(), "{bad:?}"); }
         for bad in [f64::NAN, f64::INFINITY, 0.0, -1.0] { m.bones[3] = Mass { mass: bad, ..together(&[Mass { mass: 1.0, at: [0.0; 3], turn: [1.0, 1.0, 1.0, 0.0, 0.0, 0.0] }]) }; assert!(m.body(&a, 3, 2.0).is_err(), "{bad}"); }
     }
@@ -622,9 +633,9 @@ mod tests {
         for tip in 0..4u32 { for k in 0..4u32 { let (x, y) = (k, (k + 1) % 4); let f = if tip % 2 == 0 { [x, y, 4 + tip] } else { [y, x, 4 + tip] }; a.indices.extend(f.map(|v| first + v)); } }
         let m = masses(&a, &r, 1.0, 60).unwrap();
         assert!(m.doubts.len() == 1 && m.doubts[0].bones == [2] && m.doubts[0].edges == 4 && m.doubts[0].columns == 0, "{:?}", m.doubts);
-        assert!(m.body(&a, 2, 1.0).unwrap_err().contains("guess") && m.body(&a, 3, 1.0).is_ok());
+        assert!(m.body(&a, 2, 1.0).is_err() && m.body(&a, 3, 1.0).is_ok());
         let said = report(&a, &r, 1.0, 60).unwrap();
-        assert!(said["unreliable"][0]["bones"][0] == a.bones[2].name.as_str() && said["unreliable"][0]["why"].as_str().unwrap().starts_with("4 edges"), "{said}");
+        assert!(said["unreliable"][0]["bones"][0] == a.bones[2].name.as_str() && said["unreliable"][0]["edges"] == json!(4) && said["unreliable"][0]["columns"] == json!(0), "{said}");
         assert!(said["unreliable"][0].get("at").is_some() && said["unreliable"][0].get("fix").is_none());
         // Two of them alone make one shell, with nothing to guess.
         a.indices.truncate(36 + 24);
@@ -675,7 +686,7 @@ pub fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
     match command {
         "rig mass" => &[
             ("notCounted", "Excluded open skin regions: area in m² and why their enclosed volume could not be measured."),
-            ("unreliable", "Approximate mass estimate when a shared skin edge has ambiguous ownership or a sampled column enters but does not exit. Lists affected bones, one location in recipe units and cause; a bone row is flagged true."),
+            ("unreliable", "Approximate mass estimate when a shared skin edge has ambiguous ownership or a sampled column enters but does not exit. Lists affected bones, one location in recipe units, ambiguous edge and column counts, and cause; a bone row is flagged true."),
             ("volumeM3", "Measured enclosed volume assigned to this bone, in m³."),
             ("weighNothing", "Bones assigned zero own mass. Descendants may still have mass."),
             ("weightTurnsNm", "Magnitude of gravitational torque from the bone and all descendants about its joint, in N·m. Ignores external support; no torque direction."),

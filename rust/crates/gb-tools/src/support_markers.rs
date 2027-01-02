@@ -1,8 +1,8 @@
 //! Resolve the real support markers embedded by the exporter. A side suffix
 //! says nothing about a socket's purpose. On an older or external file, only
 //! clip footfall events with usable phases or a heel/toe pair identify a foot.
-use anyhow::{ensure, Context, Result};
-use gb_core::json as j;
+use anyhow::{ensure, Result};
+use gb_core::{diagnostic::Diagnostic,json as j};
 use gb_render::scene::GlbAsset;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -73,18 +73,21 @@ pub(crate) fn resolve(glb: &GlbAsset, joint_names: &[String], events: &[Value]) 
         e["phase"].as_f64().is_some_and(|p| (0. ..=1.).contains(&p)))
         .filter_map(|e| e["foot"].as_str().filter(|k| !k.is_empty()).map(str::to_owned)).collect();
     if let Some(raw) = metadata.get("groundSupports") {
-        let mut feet: Vec<Support> = serde_json::from_value(raw.clone()).context("groundSupports: expected support descriptors")?;
+        let path=format!("/scenes/{scene}/extras/globberator/groundSupports");
+        let mut feet: Vec<Support> = serde_json::from_value(raw.clone()).map_err(|e|Diagnostic::error("support.descriptors","groundSupports",&path,e.to_string(),Some(raw.clone()),json!({"type":"array","items":{"type":"object","required":["key"],"properties":{"key":{"type":"string"},"sole":{"type":["string","null"]},"heel":{"type":["string","null"]},"toe":{"type":["string","null"]},"extra":{"type":"array","items":{"type":"string"}}}}})))?;
         let mut keys = HashSet::new();
-        for foot in &mut feet {
-            ensure!(!foot.key.is_empty() && keys.insert(foot.key.as_str()), "groundSupports: empty or duplicate support key {:?}", foot.key);
+        for (i,foot) in feet.iter_mut().enumerate() {
+            let row=format!("{path}/{i}");
+            ensure!(!foot.key.is_empty() && keys.insert(foot.key.as_str()), Diagnostic::error("support.duplicateKey",&foot.key,format!("{row}/key"),"support key is empty or repeated",Some(json!(foot.key)),json!({"type":"string","minLength":1,"uniqueAcrossSupports":true})));
             ensure!(foot.sole.is_some() && foot.heel.is_some() == foot.toe.is_some(),
-                "groundSupports {}: need a sole and either both heel/toe or neither", foot.key);
-            for name in foot.sole.iter().chain(foot.heel.iter()).chain(foot.toe.iter()).chain(&foot.extra) {
+                Diagnostic::error("support.markerPair",&foot.key,&row,"support needs sole and both or neither heel/toe",Some(raw[i].clone()),json!({"required":["sole"],"dependentRequired":{"heel":["toe"],"toe":["heel"]}})));
+            for (field,name) in ["sole","heel","toe"].into_iter().zip([&foot.sole,&foot.heel,&foot.toe]).filter_map(|(k,v)|v.as_ref().map(|n|(k.to_string(),n)))
+                .chain(foot.extra.iter().enumerate().map(|(k,n)|(format!("extra/{k}"),n))) {
                 // An empty name is malformed metadata; a real name that no
                 // longer resolves means this support cannot be measured.
                 // Keep its descriptor intact instead of converting a rolling
                 // contact to a sole or abandoning unrelated gate results.
-                ensure!(!name.is_empty(), "groundSupports {}: empty marker name", foot.key);
+                ensure!(!name.is_empty(), Diagnostic::error("support.emptyMarker",&foot.key,format!("{row}/{field}"),"marker name is empty",Some(json!(name)),json!({"type":"string","minLength":1})));
                 if !names.contains(name.as_str()) { foot.missing_markers.push(name.clone()); }
             }
         }

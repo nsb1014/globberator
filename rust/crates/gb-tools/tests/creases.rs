@@ -98,14 +98,14 @@ fn mistakes_are_named() {
         let mut op = op;
         op["id"] = json!("a");
         let e = built(recipe(json!([op]))).err().unwrap_or_else(|| panic!("{want}: built"));
-        assert!(format!("{e:#}").contains(want), "{want}: {e:#}");
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();let (code,path)=match want{"toward a point or a line"|"a union of only those"=>("sculpt.invalidMask","/sculpt/ops/0/mask"),"wider than it is deep"=>("recipe.invalidField","/sculpt/ops/0/strength"),"pinch is for crease and ridge"=>("recipe.invalidField","/sculpt/ops/0/pinch"),_=>("sculpt.invalidMask","/sculpt/ops/0/mask/path")};assert_eq!((d.code,d.path.as_str()),(code,path));assert!(d.received.is_some());assert!(d.allowed.is_object());
     }
     // Two pieces of skin with nothing between them.
     let mut r = recipe(Value::Null);
     r["parts"] = two;
     r["shapes"] = json!({"s": {"ops": [{"op": "crease", "mask": {"path": [[0, 0.7, 0], [0, 1.3, 0]]}}]}});
     let e = built(r).err().unwrap();
-    assert!(format!("{e:#}").contains("the path starts on body and its point 1 is nearest to ball, a separate surface"), "{e:#}");
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("sculpt.pathJumps","/shapes/s/ops/0/mask/path/1"));let got=d.received.as_ref().unwrap();assert_eq!((got["firstSurface"].as_str(),got["pointSurface"].as_str(),got["pointIndex"].as_u64()),(Some("body"),Some("ball"),Some(1)));
 }
 
 /// A plate held just over the back, as clay of its own or as an imported mesh.
@@ -141,7 +141,7 @@ fn a_path_stays_on_the_surface_it_starts_on_or_the_one_named() {
         // One point over each.
         let both = json!([[0, lid + 0.01, -0.06], [0, body + 0.01, 0.3]]);
         let e = with(both.clone(), Value::Null).err().unwrap();
-        assert!(format!("{e:#}").contains("nearest to body, a separate surface"), "{e:#}");
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"sculpt.pathJumps");assert!(d.path.ends_with("/mask/path/1"));assert_eq!(d.received.as_ref().unwrap()["pointSurface"],"body");
         assert_eq!(moved(both, json!("lid")), ["lid"]);
     }
 }
@@ -157,7 +157,7 @@ fn a_sculpt_path_ignores_a_plate_over_its_clay() {
     assert!(bare.len() == under.len() && bare.iter().zip(&under).all(|(a, b)| len(sub(*a, *b)) < 1e-6));
     r["sculpt"]["ops"][0]["mask"]["on"] = json!("lid");
     let e = built(r).err().unwrap();
-    assert!(format!("{e:#}").contains("there is no skin of lid for the path to lie on here"), "{e:#}");
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("sculpt.pathNoSkin","/sculpt/ops/0/mask/on"));assert_eq!(d.received.as_ref(),Some(&json!("lid")));
 }
 
 /// Between two pieces that only the stack joins, the finished skin has a way.

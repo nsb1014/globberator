@@ -855,11 +855,10 @@ pub fn compare(lock: &Value, subject: &Subject, a: &CompareArgs) -> Result<Value
     ensure!(lock["manifestSha256"] == sha.as_str(),
         "the references changed since they were locked; keep the measurements fixed, or lock again with keep --references");
     let id = lock_id(lock);
-    ensure!(lock.get("lockId").is_none_or(|x| x == id.as_str()), "the lock's calibration was edited after it was written; lock the references again");
+    ensure!(lock.get("lockId").is_none_or(|x| x == id.as_str()), gb_core::diagnostic::Diagnostic::error("reference.changedLock","reference compare","/lockId","stored lock identity differs from derived identity",lock.get("lockId").cloned(),json!({"const":id})));
     if let Some(prev) = a.against {
         ensure!(prev["manifestSha256"] == sha.as_str(), "the earlier comparison used other references; compare against the same lock");
-        ensure!(prev["lockId"] == id.as_str(), "the earlier comparison used another calibration of these references (lock {}, now {}); compare against the same lock",
-            prev["lockId"].as_str().map_or("none", |x| &x[..x.len().min(12)]), &id[..12]);
+        ensure!(prev["lockId"] == id.as_str(), gb_core::diagnostic::Diagnostic::error("reference.otherCalibration","reference compare","/lockId","earlier comparison differs in calibration identity",prev.get("lockId").cloned(),json!({"const":id})));
     }
     if let Some(o) = a.out { gb_core::file_access::create_dir_all(o)?; }
     let mut sources = vec![];
@@ -1536,8 +1535,18 @@ fn write_rgba(path: &Path, w: usize, h: usize, rgba: &[u8]) -> Result<()> {
 /// the start on every view, held-out ones included.
 pub fn propose(recipe: &gb_core::Recipe, lock: &Value, lock_path: &Path, subject: &Subject, out: &Path, rounds: Option<u32>, spec: Option<Value>) -> Result<Value> {
     ensure!(!gb_core::file_access::exists(out.join("proposal.json")), "choose a fresh output directory");
-    gb_core::file_access::create_dir_all(out)?;
     let (m, _, _) = load_manifest(Path::new(lock["manifest"].as_str().context("lock manifest")?))?;
+    let fitted: Vec<&SourceSpec> = m.sources.iter().filter(|s| !s.holdout && lock["sources"][&s.id]["status"] == "calibrated").collect();
+    ensure!(!fitted.is_empty(), "no calibrated view that is not held out: nothing to fit");
+    let fitted_ids: Vec<&str> = fitted.iter().map(|s| s.id.as_str()).collect();
+    if let Some(s)=spec.as_ref() {
+        for (i,o) in s["objectives"].as_array().into_iter().flatten().enumerate().filter(|(_,o)|o["metric"]=="reference") {
+            let name=o["name"].as_str().unwrap_or("");
+            let (file,source)=name.split_once('#').unwrap_or((name,""));
+            ensure!(file=="lock.json" && fitted_ids.contains(&source),gb_core::diagnostic::Diagnostic::error("reference.objectiveView","reference propose",format!("/objectives/{i}/name"),"reference objective must name a fitted source in this lock",o.get("name").cloned(),json!({"enum":fitted_ids.iter().map(|s|format!("lock.json#{s}")).collect::<Vec<_>>() })));
+        }
+    }
+    gb_core::file_access::create_dir_all(out)?;
     let asset = gb_rig::assemble(recipe, &Default::default())?;
     let base_args = |dir: PathBuf, prev: Option<&Value>, r: &gb_core::Recipe, a: &gb_rig::Asset| -> Result<Value> {
         compare(lock, &Subject::from_asset(a, &dir.display().to_string()), &CompareArgs { out: Some(&dir), against: prev,
@@ -1545,23 +1554,13 @@ pub fn propose(recipe: &gb_core::Recipe, lock: &Value, lock_path: &Path, subject
     };
     let _ = subject;
     let before = base_args(out.join("before"), None, recipe, &asset)?;
-    let fitted: Vec<&SourceSpec> = m.sources.iter().filter(|s| !s.holdout && lock["sources"][&s.id]["status"] == "calibrated").collect();
-    ensure!(!fitted.is_empty(), "no calibrated view that is not held out: nothing to fit");
     gb_core::file_access::write(out.join("lock.json"), crate::jsfmt::pretty(lock) + "\n")?;
-    let fitted_ids: Vec<&str> = fitted.iter().map(|s| s.id.as_str()).collect();
     let objectives = || -> Vec<Value> { fitted.iter().map(|s| json!({"metric": "reference", "name": format!("lock.json#{}", s.id)})).collect() };
     let spec = match spec {
         Some(mut s) => {
             // Reference objectives score this lock's fitted views only; a spec
             // without one gets them all.
-            let mut any = false;
-            for o in s["objectives"].as_array().into_iter().flatten().filter(|o| o["metric"] == "reference") {
-                let name = o["name"].as_str().unwrap_or("");
-                let (file, source) = name.split_once('#').unwrap_or((name, ""));
-                ensure!(file == "lock.json", "reference objective {name}: name the run's lock as lock.json#SOURCE (propose copies the current lock there)");
-                ensure!(fitted_ids.contains(&source), "reference objective {name}: {source} is not a calibrated view that is not held out; fit one of {fitted_ids:?}");
-                any = true;
-            }
+            let any=s["objectives"].as_array().into_iter().flatten().any(|o|o["metric"]=="reference");
             if !any {
                 let mut o = s["objectives"].as_array().cloned().unwrap_or_default();
                 o.extend(objectives());
@@ -1635,9 +1634,10 @@ mod tests {
         Image::new(2, 2, [255;3]).save(&dir.join("wrong-region.png")).unwrap();
         let mut wrong = spec.clone();
         wrong.regions.as_mut().unwrap().image = "wrong-region.png".into();
-        let err = format!("{:#}", load_reference(&dir, &wrong, Path::new("indexed.png")).err().unwrap());
-        assert!(err.contains("source side: region image") && err.contains("wrong-region.png")
-            && err.contains("reference dimensions 3x1") && err.contains("PNG dimensions [2, 2]"), "{err}");
+        let err=load_reference(&dir,&wrong,Path::new("indexed.png")).err().unwrap();
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("image.pngDimensions","/image/dimensions"));assert_eq!(d.received,Some(json!([2,2])));assert_eq!(d.allowed["const"],json!([3,1]));
+        assert!(err.chain().any(|e| e.to_string().contains("wrong-region.png")));
         std::fs::remove_file(dir.join("wrong-region.png")).unwrap();
         std::fs::remove_file(dir.join("indexed.png")).unwrap();
         std::fs::remove_dir(dir).unwrap();

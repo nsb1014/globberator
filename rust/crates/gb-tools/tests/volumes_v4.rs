@@ -548,8 +548,8 @@ fn a_trunk_that_narrows_ends_without_a_crease() {
     // Any other word is an error with its place.
     let mut r = blank(&[[0.5, -0.3, 0.1, 0.07], [0.5, 0.3, 0.2, 0.13]], &["pelvis", "chest"]);
     r["body"]["params"]["caps"] = json!("ball");
-    let e = cli(&["build", save(&dir, "wrong.json", &r).to_str().unwrap(), "--out", dir.join("wrong").to_str().unwrap()]).unwrap_err().to_string();
-    assert!(e.contains("/body/params/caps") && e.contains("taper"), "{e}");
+    let e = cli(&["build", save(&dir, "wrong.json", &r).to_str().unwrap(), "--out", dir.join("wrong").to_str().unwrap()]).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("recipe.invalidField","/body/params/caps"));assert_eq!(d.received.as_ref(),Some(&json!("ball")));assert!(d.allowed["enum"].as_array().unwrap().contains(&json!("taper")));
 }
 
 /// A direct recipe with no cap setting produces the same actual GLB as
@@ -645,9 +645,8 @@ fn bad_caps_and_too_few_trunk_rings_report_exact_paths() {
     let r = blank(&[[0.5, -0.4, 0.1, 0.1], [0.5, 0.4, 0.14, 0.14]], &["pelvis", "chest"]);
     let error = |r: &Value, path: &str| {
         let src = save(&dir, "bad.json", r);
-        let e = cli(&["build", src.to_str().unwrap(), "--out", dir.join("bad").to_str().unwrap()]).unwrap_err().to_string();
-        assert!(e.contains(path), "{e}");
-        e
+        let e = cli(&["build", src.to_str().unwrap(), "--out", dir.join("bad").to_str().unwrap()]).unwrap_err();
+        let d=e.downcast::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.path,path);assert!(d.allowed.is_object());d
     };
     for shape in 0..3 {
         let mut case = r.clone();
@@ -679,13 +678,13 @@ fn bad_caps_and_too_few_trunk_rings_report_exact_paths() {
         case["body"]["params"]["caps"] = mode.clone();
         let body_error = error(&case, &format!("/body/params/caps{pointer}"));
         let obsolete = mode.is_boolean() || mode.get("start").is_some_and(Value::is_boolean) || mode.get("end").is_some_and(Value::is_boolean);
-        if obsolete { assert!(body_error.contains("Replace true with \"round\" or false with \"flat\""), "{body_error}"); }
+        if obsolete { assert_eq!(body_error.allowed["enum"],json!(["round","flat","taper"]));assert!(body_error.received.as_ref().unwrap().is_boolean()); }
         case["body"]["params"]["caps"] = json!("taper");
         case["parts"] = json!([{"uid":"roll","part":"volume","mirror":false,"params":{
             "anchors":[{"station":"r0","at":[0,0.3,0]},{"station":"r1","at":[0,0.3,0]}],
             "width":0.05,"caps":mode}}]);
         let volume_error = error(&case, &format!("/parts/0/params/caps{pointer}"));
-        if obsolete { assert!(volume_error.contains("Replace true with \"round\" or false with \"flat\""), "{volume_error}"); }
+        if obsolete { assert_eq!(volume_error.allowed["enum"],json!(["round","flat","taper"]));assert!(volume_error.received.as_ref().unwrap().is_boolean()); }
         case["parts"] = json!([]);
     }
     for part in ["spine_body","volume"] {

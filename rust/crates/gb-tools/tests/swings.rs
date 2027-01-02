@@ -196,8 +196,7 @@ fn it_says_what_it_cannot_swing() {
         let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{more:?}: {err:#}"));
         assert_eq!((d.code,d.path.as_str(),d.id.as_str()),(code,path,id),"{more:?}: {err:#}");
         if let Some(value)=value{
-            let numbers:Vec<_>=d.message.split_whitespace().filter_map(|word|word.trim_matches(|c:char|!c.is_ascii_digit()&&c!='.').parse::<f64>().ok()).collect();
-            assert_eq!(numbers.first().copied(),Some(value),"{more:?}: {d:?}");
+            assert_eq!(d.received.as_ref().and_then(Value::as_f64),Some(value),"{more:?}: {d:?}");
         }
         assert!(!dir.join("out/recipe.json").exists()&&!dir.join("out/report.json").exists(),"refused swing wrote output");
         assert_eq!(std::fs::read(dir.join("r.json")).unwrap(),(gb_tools::jsfmt::pretty(&r)+"\n").into_bytes());
@@ -205,7 +204,7 @@ fn it_says_what_it_cannot_swing() {
     let glb=dir.join("a.glb"); let out=dir.join("refused");
     let err=cli(&["motion","swing",glb.to_str().unwrap(),"--clip","walk","--part","tail","--out",out.to_str().unwrap()]).unwrap_err();
     let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
-    assert_eq!((d.code,d.path.as_str()),("swing.inputKind",glb.to_str().unwrap()));
+    assert_eq!((d.code,d.path.as_str()),("swing.inputKind","input"));assert_eq!(d.received,Some(json!(glb.display().to_string())));assert_eq!(d.allowed["fileKind"],"recipe");
     assert!(!out.exists());
 }
 
@@ -368,8 +367,13 @@ fn a_joint_that_is_moved_carries_it_and_one_between_two_pieces_is_refused() {
     r["rig"]["constraints"]["ball_end"]=json!({"translation":[[0,0],[-0.05,0],[0,0]],
         "type":"swing","axis":[0,-1,0],"up":[0,0,1],"cone":90,"twist":[-30,30]});
     r["motion"]["clips"]["jerk"]["tracks"]["bone:ball_end.translation"] = json!([[0, 0, 0, 0], [0.5, 0, -0.05, 0], [1, 0, 0, 0]]);
-    let e = format!("{:#}", swing(&scratch("swing-slid"), &r, &["--clip", "jerk", "--part", "ball,ball_end"]).unwrap_err());
-    assert!(e.contains("ball_end slides along ball"), "{e}");
+    let dir=scratch("swing-slid");
+    let e=swing(&dir,&r,&["--clip","jerk","--part","ball,ball_end"]).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("swing.translationResidual","/motion/clips/jerk"));
+    let got=d.received.as_ref().unwrap();
+    assert_eq!(got["bone"],"ball_end");assert_eq!(got["parent"],"ball");
+    assert!(got["residualM"].as_f64().unwrap()>d.allowed["residualM"]["maximum"].as_f64().unwrap());
 }
 
 /// A root that glides over the body throws the limb by that alone, on both sides.
@@ -403,15 +407,21 @@ fn it_refuses_what_it_would_have_to_guess() {
     let mut r = rod(1.0);
     r["parts"][0]["params"]["shapes"].as_array_mut().unwrap().push(json!({"type": "mesh", "keep": true, "mesh": gb_parts::mesh_shape::MeshShape { verts: vec![[0.03, -0.2, 0.0], [0.13, -0.2, 0.0], [0.03, -0.3, 0.0]], tris: vec![[0, 1, 2]] }.to_json()}));
     let ask = ["--clip", "jerk", "--part", "rod", "--limp"];
-    let e = format!("{:#}", swing(&scratch("swing-open"), &r, &ask).unwrap_err());
-    assert!(e.contains("rod") && e.contains("isn't closed") && e.contains("mass is required") && !e.contains("Mend its skin"), "{e}");
+    let e=swing(&scratch("swing-open"), &r, &ask).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.received.clone()),("swing.massRequired","--part",Some(json!("rod"))));
+    assert_eq!(d.allowed["massKnown"],true);
     // Its mass can be given instead.
     r["physics"] = json!({"parts": [{"on": "rod", "mass": 0.4}]});
     assert_eq!(swing(&scratch("swing-open-given"), &r, &ask).unwrap()["pieces"][0]["kg"], 0.4);
     let mut r = bodies::walker("swing-never");
     r["motion"] = json!({"include":["walk"],"clips":{"walk":tail_excitation(1./1.76)}});
-    let e = format!("{:#}", swing(&scratch("swing-never"), &r, &["--clip", "walk", "--part", "tail", "--freq", "1.76", "--damping", "0.02"]).unwrap_err());
-    assert!(e.contains("still doesn't repeat") && e.contains("rotation difference") && e.contains("degrees per second") && !e.contains("--damping"), "{e}");
+    let e=swing(&scratch("swing-never"),&r,&["--clip","walk","--part","tail","--freq","1.76","--damping","0.02"]).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("physics.unsettled","/drive/round"));
+    let v=d.received.as_ref().unwrap();
+    assert_eq!(v["contact"],false);
+    assert!(v["rotationDegrees"].as_f64().unwrap()>d.allowed["x-noContactRotationDegrees"].as_f64().unwrap() || v["angularVelocityDegreesPerSecond"].as_f64().unwrap()>d.allowed["x-noContactAngularVelocityDegreesPerSecond"].as_f64().unwrap());
 }
 
 /// The ground is looked at only while the clip says it is on it. Where 0 is means nothing to what swims or flies.
@@ -688,12 +698,21 @@ fn it_says_what_nothing_can_hit() {
     let dir = scratch("hits-no");
     let mut r = bodies::walker("hits");
     r["motion"] = json!({"include":["walk"],"clips":{"walk":tail_excitation(0.8)}});
-    let no = |r: &Value, more: &[&str]| { let v = swing(&dir, r, more); format!("{:#}", v.unwrap_err()) };
+    let no = |r:&Value,more:&[&str]| {
+        let e=swing(&dir,r,more).unwrap_err();
+        e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap().clone()
+    };
     let tail = ["--clip", "walk", "--part", "tail"];
-    assert!(no(&r, &[&tail[..], &["--hits", "wheel"]].concat()).contains("--hits: wheel"));
-    assert!(no(&r, &[&tail[..], &["--gap", "0.01"]].concat()).contains("--hits"));
-    assert!(no(&r, &["--clip", "walk", "--part", "tail_0", "--hits", "tail"]).contains("nothing that swings can hit tail"));
-    assert!(no(&rod(1.0), &["--clip", "jerk", "--part", "rod", "--hits", "ground"]).contains("motion.clips.jerk.ground"));
+    let d=no(&r,&[&tail[..],&["--hits","wheel"]].concat());
+    assert_eq!((d.code,d.path.as_str(),d.received),("touch.unknownSelection","--hits",Some(json!("wheel"))));
+    let d=no(&r,&[&tail[..],&["--gap","0.01"]].concat());
+    assert_eq!((d.code,d.path.as_str()),("swing.contactOptions","--hits"));
+    assert_eq!(d.received.unwrap()["--gap"],0.01);
+    let d=no(&r,&["--clip","walk","--part","tail_0","--hits","tail"]);
+    assert_eq!((d.code,d.path.as_str()),("swing.noHitPairs","--hits"));
+    assert_eq!(d.received.unwrap()["names"],json!(["tail"]));
+    let d=no(&rod(1.0),&["--clip","jerk","--part","rod","--hits","ground"]);
+    assert_eq!((d.code,d.path.as_str()),("swing.noGround","/motion/clips/jerk/ground"));
 }
 
 #[test]

@@ -212,7 +212,11 @@ fn large_actual_key_union_needs_explicit_selection(){
     f.j["animations"]=json!([{"samplers":[sampler(t,p,"LINEAR")],"channels":[channel(0,0,"translation")]}]);
     let b=f.glb();let mut m=json!({"source":{"metersPerUnit":1,"up":"+Y","forward":"+Z","handedness":"right","frame":"world"},
         "animation":0,"clip":"act","length":1,"rotations":[],"rootTranslation":true,"landmarks":{"root":{"node":0,"bone":"pelvis"}}});
-    let e=call(&d,&b,&m,"too-many").unwrap_err();assert!(format!("{e:#}").contains("129 samples"));
+    let e=call(&d,&b,&m,"too-many").unwrap_err();
+    let diagnostic=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((diagnostic.code,diagnostic.path.as_str()),("glb.observationSamples","/every"));
+    assert_eq!(diagnostic.received,Some(json!(129)));
+    assert_eq!(diagnostic.allowed["maximum"],128);
     m["every"]=json!(3);let(r,o)=call(&d,&b,&m,"selected").unwrap();assert_eq!(r["sampleCount"],44);
     assert_eq!(r["sourceTimesSeconds"].as_array().unwrap().last().unwrap().as_f64(),Some(3.));
     assert_eq!(o["samples"].as_array().unwrap().last().unwrap()["time"].as_f64(),Some(1.));
@@ -296,9 +300,13 @@ fn cubic_rotation_zero_interpolant_refused_only_for_capture(){
     near(&o["samples"][1]["points"]["child"]["position"],[-1.,0.,0.]);
     let saved=common::digest(&d.join("endpoints.json"));
     m["sourceTimes"]=json!([2.,3.,4.]);
-    let err=call(&d,&b,&m,"midpoint").unwrap_err();let msg=format!("{err:#}");
-    assert!(msg.contains("source animation 0 (cubic-turn)") && msg.contains("node 0") &&
-        msg.contains("zero or non-finite evaluated CUBICSPLINE quaternion at time 3"),"{msg}");
+    let err=call(&d,&b,&m,"midpoint").unwrap_err();
+    let diagnostic=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((diagnostic.code,diagnostic.path.as_str()),("glb.cubicQuaternion","/nodes/0/rotation"));
+    assert_eq!(diagnostic.received.as_ref().unwrap()["time"],3.);
+    assert_eq!(diagnostic.received.as_ref().unwrap()["node"],0);
+    assert_eq!(diagnostic.received.as_ref().unwrap()["value"],json!([0.,0.,0.,0.]));
+    assert_eq!(diagnostic.allowed["normSquared"]["exclusiveMinimum"],0);
     assert!(call(&d,&b,&m,"endpoints").is_err());
     assert_eq!(saved,common::digest(&d.join("endpoints.json")));
     // The non-node-only loader keeps its prior behavior (no change to normal

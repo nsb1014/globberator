@@ -13,6 +13,7 @@ use crate::math::*;
 use crate::pchip::Pchip;
 use crate::recipe::Station;
 use anyhow::Result;
+use serde_json::json;
 
 /// Columns of the interpolated station table.
 const X: usize = 0;
@@ -104,7 +105,7 @@ impl Curve {
             if separation < 1e-6 {
                 return Err(Diagnostic::error("spine.coincident", ids[i + 1].clone(), format!("/spine/{}", i + 1),
                     format!("stations {} and {} are separated by {separation:.9} recipe units", ids[i], ids[i + 1]),
-                    "Consecutive stations require separation of at least 0.000001 recipe units").into());
+                    Some(json!(separation)), json!({"type":"number","minimum":1e-6})).into());
             }
         }
         for i in 0..p.len().saturating_sub(2) {
@@ -114,7 +115,7 @@ impl Curve {
                 return Err(Diagnostic::error("spine.reversal", ids[i + 1].clone(), format!("/spine/{}", i + 1),
                     format!("the trunk turns {turn:.0} degrees at station {} between {} and {}, so it has no unique frame",
                         ids[i + 1], ids[i], ids[i + 2]),
-                    format!("Consecutive chords must turn no more than {REVERSAL_DEGREES} degrees")).into());
+                    Some(json!(turn)), json!({"type":"number","maximum":REVERSAL_DEGREES})).into());
             }
         }
         let rows: Vec<Vec<f64>> = stations.iter().map(row).collect();
@@ -231,9 +232,10 @@ impl Curve {
         let (a, b) = self.span_ids(s);
         let message = format!("the section folds over between stations {a} and {b}: bend radius {:.4} is smaller than \
             the section's reach {:.4} toward the bend (fold ratio {ratio:.2}; rejected from {FOLD_ERROR})", 1.0 / kappa, reach);
-        let fix = format!("Fold ratio is section reach divided by bend radius; reported from {FOLD_WARN}, rejected from {FOLD_ERROR}");
-        Some(if ratio >= FOLD_ERROR { Diagnostic::error("spine.foldover", b, "/spine", message, fix) }
-            else { Diagnostic::warning("spine.foldover", b, "/spine", message, fix) })
+        let received = Some(json!(ratio));
+        let allowed = json!({"type":"number","exclusiveMaximum":FOLD_ERROR});
+        Some(if ratio >= FOLD_ERROR { Diagnostic::error("spine.foldover", b, "/spine", message, received, allowed) }
+            else { Diagnostic::warning("spine.foldover", b, "/spine", message, received, allowed) })
     }
 }
 
@@ -471,7 +473,8 @@ mod tests {
         let err = Spine::new(vec![st("a", 0.0, 0.5, -0.5), st("b", 0.0, 0.5, 0.0), st("c", 0.0, 0.52, -0.4)]).unwrap_err();
         let d = err.downcast_ref::<Diagnostic>().unwrap();
         assert_eq!((d.code, d.id.as_str(), d.path.as_str()), ("spine.reversal", "b", "/spine/1"));
-        assert!(d.message.contains("between a and c") && d.fix.contains("no more than 150 degrees"), "{d:?}");
+        assert!(d.received.as_ref().unwrap().as_f64().unwrap() > 150.0);
+        assert_eq!(d.allowed["maximum"], json!(150.0));
         let err = Spine::new(vec![st("a", 0.0, 0.5, 0.0), st("b", 0.0, 0.5, 0.0)]).unwrap_err();
         assert_eq!(err.downcast_ref::<Diagnostic>().unwrap().code, "spine.coincident");
     }
@@ -486,6 +489,6 @@ mod tests {
         let err = recipe(0.25).validate().unwrap_err();
         let d = err.downcast_ref::<Diagnostic>().unwrap();
         assert_eq!(d.code, "spine.foldover", "{d:?}");
-        assert!(["b", "bend", "back"].contains(&d.id.as_str()) && d.message.contains("between stations"), "{d:?}");
+        assert!(["b", "bend", "back"].contains(&d.id.as_str()) && d.received.as_ref().unwrap().as_f64().unwrap() >= d.allowed["exclusiveMaximum"].as_f64().unwrap(), "{d:?}");
     }
 }

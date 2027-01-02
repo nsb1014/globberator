@@ -21,6 +21,9 @@ fn nested_keys_are_refused_at_their_escaped_pointer() {
         let err = refuse(&Recipe(recipe)).unwrap_err();
         let d = err.downcast_ref::<Diagnostic>().unwrap();
         assert_eq!((d.code, d.path.as_str()), ("recipe.unknownField", path));
+        let key=path.rsplit('/').next().unwrap().replace("~1","/").replace("~0","~");
+        assert_eq!(d.received,Some(json!(key)));
+        assert!(!d.allowed["enum"].as_array().unwrap().contains(&json!(key)));
     }
 }
 
@@ -49,6 +52,9 @@ fn dynamic_ids_are_valid_and_retired_controls_are_refused() {
         let err = refuse(&Recipe(old)).unwrap_err();
         let d = err.downcast_ref::<Diagnostic>().unwrap();
         assert_eq!((d.code, d.path.as_str()), ("recipe.unknownField", path));
+        let key=path.rsplit('/').next().unwrap().replace("~1","/").replace("~0","~");
+        assert_eq!(d.received,Some(json!(key)));
+        assert!(!d.allowed["enum"].as_array().unwrap().contains(&json!(key)));
     }
     let mut old = recipe;
     old["motion"]["clips"]["01"]["base"] = json!("walk");
@@ -75,6 +81,6 @@ fn retired_schedule_names_its_escaped_clip_and_authored_migration() {
     assert_eq!(d.code,"motion.removedSupportSchedule");
     assert_eq!(d.id,name);
     assert_eq!(d.path,"/motion/clips/old~1~0walk/supportSchedule");
-    assert!(d.message.contains("motion.clips.old/~walk.supportSchedule was removed"),"{d:?}");
-    assert!(d.fix.contains("globberator describe --field motion.clips"),"{d:?}");
+    assert_eq!(d.received,Some(json!({"groups":[["foot.L"],["foot.R"]],"touchdownPhases":[0,0.5],"duty":0.7,"period":1,"stride":0.2})));
+    assert_eq!(d.allowed,json!({"not":{}}));
 }

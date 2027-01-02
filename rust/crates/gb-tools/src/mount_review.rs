@@ -37,6 +37,7 @@ fn ray_hit(o: V3, d: V3, t: &Tri) -> Option<f64> {
 
 /// Inside a closed shell by parity along a fixed oblique ray.
 fn inside(p: V3, shell: &[Tri]) -> bool {
+    #[expect(clippy::approx_constant, reason = "asymmetric ray components avoid axis/edge symmetry; not Euler gamma")]
     const D: V3 = [0.5773, 0.5774, 0.5772];
     shell.iter().filter(|t| ray_hit(p, D, t).is_some()).count() % 2 == 1
 }

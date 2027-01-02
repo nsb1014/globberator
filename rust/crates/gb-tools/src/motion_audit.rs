@@ -416,7 +416,7 @@ pub(crate) fn validate_output(input:&std::path::Path,recipe:Option<&std::path::P
         let alias=canonical.as_ref().zip(gb_core::file_access::canonicalize(source).ok()).is_some_and(|(a,b)|a==&b);
         if out==source||alias {
             return Err(gb_core::diagnostic::Diagnostic::error("motion.auditOutputAlias",source.display().to_string(),"--out",
-                format!("{} resolves to the audit input {}",out.display(),source.display()),"").into());
+                format!("{} resolves to the audit input {}",out.display(),source.display()),Some(json!(out.display().to_string())),json!({"not":{"const":source.display().to_string()},"distinctResolvedPath":true})).into());
         }
     }
     Ok(())

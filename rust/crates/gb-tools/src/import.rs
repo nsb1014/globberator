@@ -2,6 +2,7 @@
 //! attach. Geometry only: its rig, clips and materials are reported as left
 //! behind, because the creature it joins supplies its own.
 use anyhow::{bail, ensure, Context, Result};
+use gb_core::diagnostic::Diagnostic;
 use gb_gltf::Glb;
 use gb_parts::mesh_shape::MeshShape;
 use serde_json::{json, Value};
@@ -58,15 +59,22 @@ pub(crate) fn worlds(doc: &Value) -> Result<Vec<Option<M4>>> {
             nodes[i]["mesh"].as_u64().is_some_and(|m| (m as usize) < list(doc, "meshes").len());
         for high in roots.clone() {
             let Some(extension) = nodes[high]["extensions"].get("MSFT_lod") else { continue };
-            ensure!(mesh_root(high), "MSFT_lod node {high} is not a mesh root");
+            let extension_path=format!("/nodes/{high}/extensions/MSFT_lod/ids");
+            if !mesh_root(high) {return Err(Diagnostic::error("glb.lodRoot","MSFT_lod",&extension_path,"LOD source must be a mesh root",Some(json!(high)),json!({"meshRoot":true})).into());}
             let (piece, mut level) = detail(nodes[high]["name"].as_str().context("MSFT_lod node has no name")?);
-            for id in extension["ids"].as_array().filter(|a| !a.is_empty()).context("MSFT_lod ids must be a nonempty array")? {
-                let i = index(id).context("MSFT_lod alternative index")?;
-                ensure!(visited.insert(i), "MSFT_lod alternative {i} appears twice in the scene");
-                ensure!(mesh_root(i) && nodes[i]["skin"] == nodes[high]["skin"] &&
-                    nodes[i]["extensions"].get("MSFT_lod").is_none(), "MSFT_lod alternative {i} is not a mesh root on the same skin");
+            for (k,id) in extension["ids"].as_array().filter(|a| !a.is_empty()).context("MSFT_lod ids must be a nonempty array")?.iter().enumerate() {
+                let path=format!("{extension_path}/{k}");
+                let i = index(id).map_err(|_|Diagnostic::error("glb.lodIndex","MSFT_lod",&path,"LOD alternative index outside nodes",Some(id.clone()),json!({"minimum":0,"exclusiveMaximum":nodes.len()})))?;
+                if !visited.insert(i) {
+                    return Err(Diagnostic::error("glb.lodDuplicate","MSFT_lod",&path,"LOD alternative occurs more than once",Some(json!(i)),json!({"uniqueItems":true})).into());
+                }
+                if !(mesh_root(i) && nodes[i]["skin"] == nodes[high]["skin"] && nodes[i]["extensions"].get("MSFT_lod").is_none()){
+                    return Err(Diagnostic::error("glb.lodAlternativeRoot","MSFT_lod",&path,"LOD alternative is not an independent mesh root on the same skin",Some(json!(i)),json!({"meshRoot":true,"skin":nodes[high]["skin"],"nestedLod":false})).into());
+                }
                 let (other, lower) = detail(nodes[i]["name"].as_str().context("MSFT_lod alternative has no name")?);
-                ensure!(other == piece && lower > level, "MSFT_lod alternative {i} is not a lower detail level of the same object");
+                if !(other==piece && lower>level) {
+                    return Err(Diagnostic::error("glb.lodAlternativeDetail","MSFT_lod",&path,"Alternative is not a lower LOD of the same object",Some(json!({"node":i,"piece":other,"level":lower})),json!({"piece":piece,"level":{"exclusiveMinimum":level}})).into());
+                }
                 level = lower;
                 roots.push(i);
             }
@@ -101,7 +109,7 @@ pub(crate) fn harmless(extension: &str) -> bool {
 }
 
 /// Cut a face into triangles, following concave outlines.
-fn triangulate(face: &[u32], verts: &[[f64; 3]]) -> Result<Vec<[u32; 3]>> {
+fn triangulate(face: &[u32], verts: &[[f64; 3]],line:usize) -> Result<Vec<[u32; 3]>> {
     let n = face.len();
     let fan = || (1..n - 1).map(|k| [face[0], face[k], face[k + 1]]).collect();
     if n == 3 { return Ok(fan()); }
@@ -113,7 +121,7 @@ fn triangulate(face: &[u32], verts: &[[f64; 3]]) -> Result<Vec<[u32; 3]>> {
         for k in 0..3 { normal[k] += (a[(k + 1) % 3] - b[(k + 1) % 3]) * (a[(k + 2) % 3] + b[(k + 2) % 3]); }
     }
     let axis = (0..3).max_by(|&a, &b| normal[a].abs().total_cmp(&normal[b].abs())).unwrap();
-    let crossed = || anyhow::anyhow!("a face with {n} corners crosses itself; triangulate the model and export it again");
+    let crossed = || Diagnostic::error("obj.crossedFace","face",format!("/lines/{line}"),"Face outline crosses itself",Some(json!({"corners":n})),json!({"simplePolygon":true})).into();
     // Without a direction the face is either a line, which adds nothing, or an
     // outline whose loops cancel.
     let (mut reach, mut widest) = (0f64, 0f64);
@@ -158,8 +166,9 @@ struct Soup { verts: Vec<[f64; 3]>, tris: Vec<[u32; 3]>, names: Vec<String>, exc
 fn glb(bytes: &[u8], node: Option<&str>) -> Result<Soup> {
     let g = Glb::parse(bytes)?;
     let doc = &g.json;
-    if let Some(x) = list(doc, "extensionsRequired").iter().filter_map(Value::as_str).find(|x| !harmless(x)) {
-        bail!("the file needs {x}, which import cannot read; export it without compression or extensions");
+    if let Some((i,x)) = list(doc, "extensionsRequired").iter().enumerate().filter_map(|(i,v)|v.as_str().map(|x|(i,x))).find(|(_,x)| !harmless(x)) {
+        return Err(Diagnostic::error("glb.importRequiredExtension","extension",format!("/extensionsRequired/{i}"),"Required extension is unsupported for import",
+            Some(json!(x)),json!({"relation":"required extension supported by the import reader"})).into());
     }
     let world = worlds(doc)?;
     let nodes = list(doc, "nodes");
@@ -178,7 +187,8 @@ fn glb(bytes: &[u8], node: Option<&str>) -> Result<Soup> {
     let why = if node.is_some() { "not the node that was asked for" } else { "a coarser detail level of a piece that was read" };
     out.excluded = all.iter().filter(|i| !picked.contains(i)).map(|&i| json!({"node": name(i), "why": why})).collect();
     if let Some(&i) = picked.iter().find(|&&i| nodes[i]["extensions"].get("EXT_mesh_gpu_instancing").is_some()) {
-        bail!("{} is drawn many times with EXT_mesh_gpu_instancing, which import cannot read; export real copies", name(i));
+        return Err(Diagnostic::error("glb.importInstancing",name(i),format!("/nodes/{i}/extensions/EXT_mesh_gpu_instancing"),
+            "GPU instancing is unsupported for import",Some(json!("EXT_mesh_gpu_instancing")),json!({"mustExist":false})).into());
     }
     ensure!(!picked.is_empty(), "no mesh to import; this file has: {}", all.iter().map(|&i| name(i)).collect::<Vec<_>>().join(", "));
     let mut morphs = false;
@@ -265,7 +275,7 @@ fn obj(text: &str, node: Option<&str>) -> Result<Soup> {
                 }).collect::<Result<_>>()?;
                 ensure!(f.len() >= 3, "line {}: a face needs three vertices", n + 1);
                 if !current.is_empty() && !out.names.contains(&current) { out.names.push(current.clone()); }
-                let cut = triangulate(&f, &out.verts).with_context(|| format!("line {}", n + 1))?;
+                let cut = triangulate(&f, &out.verts,n+1)?;
                 out.tris.extend(cut);
             }
             _ => {}

@@ -14,7 +14,7 @@ const HEADER_BYTES: usize = 28;
 /// its byte ceiling. Callers still check the complete serialized document.
 fn reserve(buf: &mut Vec<u8>, additional: usize, limit: usize) -> Result<()> {
     let need = buf.len().checked_add(additional).context("GLB byte length overflow")?;
-    ensure!(need <= limit, "FBX GLB exceeds max_output_bytes limit");
+    super::check_limit("max_output_bytes",need,limit)?;
     if need > buf.capacity() {
         let cap = need.max(buf.capacity().saturating_mul(2)).min(limit);
         buf.try_reserve_exact(cap - buf.len()).context("allocate bounded FBX GLB bytes")?;
@@ -160,10 +160,15 @@ impl GlbBuilder {
 struct Bounded<'a> {
     out: &'a mut Vec<u8>,
     limit: usize,
+    failed: &'a mut Option<anyhow::Error>,
 }
 impl Write for Bounded<'_> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        reserve(self.out, bytes.len(), self.limit).map_err(|e| io::Error::other(e.to_string()))?;
+        if let Err(e)=reserve(self.out, bytes.len(), self.limit) {
+            let error=io::Error::other(e.to_string());
+            *self.failed=Some(e);
+            return Err(error);
+        }
         self.out.extend_from_slice(bytes);
         Ok(bytes.len())
     }
@@ -172,15 +177,17 @@ impl Write for Bounded<'_> {
 
 fn pack(gltf: &Value, bin: &[u8], limit: usize) -> Result<Vec<u8>> {
     let json_limit = limit.checked_sub(bin.len()).and_then(|n| n.checked_sub(8))
-        .context("FBX GLB exceeds max_output_bytes limit")?;
+        .ok_or_else(|| super::limit_error("max_output_bytes",json!(bin.len().saturating_add(8)),json!(limit)))?;
     let mut out = Vec::new();
     reserve(&mut out, 20, json_limit)?;
     out.extend_from_slice(b"glTF");
     out.extend_from_slice(&2u32.to_le_bytes());
     out.extend_from_slice(&[0; 8]); // total length, JSON chunk length
     out.extend_from_slice(b"JSON");
-    serde_json::to_writer(Bounded { out: &mut out, limit: json_limit }, gltf)
-        .context("serialize FBX GLB JSON within max_output_bytes")?;
+    let mut failed=None;
+    let result=serde_json::to_writer(Bounded { out: &mut out, limit: json_limit, failed:&mut failed }, gltf);
+    if let Some(error)=failed {return Err(error);}
+    result.context("serialize FBX GLB JSON")?;
     let pad = (4 - out.len() % 4) % 4;
     reserve(&mut out, pad, json_limit)?;
     out.resize(out.len() + pad, b' ');

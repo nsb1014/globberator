@@ -166,12 +166,16 @@ fn a_cage_leaves_sculpting_shapes_and_loose_skin_where_they_were_written() {
 fn a_falloff_too_narrow_for_the_skin_is_reported_and_an_open_gap_is_not() {
     let coarse = |cage: Value| { let mut r = recipe(json!({"c": cage})); r["clay"]["voxel"] = json!(0.03); built(r) };
     for falloff in [0.0, 0.004] {
-        for by in [-0.15, 0.15] {
+        for by in [-0.15_f64, 0.15] {
             let e = coarse(json!({"box": [[-0.3, 0.2, 0.105], [0.3, 0.8, 0.6]], "points": [{"by": [0, 0, by]}], "falloff": falloff})).err().unwrap_or_else(|| panic!("{falloff} {by}: built"));
-            let diagnostic = format!("{e:#} {e:?}");
-            assert!(diagnostic.contains("cage.folds") && diagnostic.contains("/cages/c"), "{diagnostic}");
-            assert!(diagnostic.contains("Maximum control-point displacement 0.15") && diagnostic.contains(&format!("current falloff {falloff}")), "{diagnostic}");
-            assert!(!diagnostic.contains("widen falloff"), "{diagnostic}");
+            let d = e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+            assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("cage.folds","/cages/c","c"));
+            let r = d.received.as_ref().unwrap();
+            assert!((r["maxControlDisplacement"].as_f64().unwrap()-by.abs()).abs()<1e-9);
+            assert_eq!(r["falloff"],json!(falloff));
+            assert_eq!(r["point"].as_array().unwrap().len(),3);
+            assert!(r["vertexDisplacement"].as_f64().unwrap()>=0.0);
+            assert!(d.allowed.is_object());
         }
     }
     // Round all of a piece that floats clear of the body, nothing crosses.
@@ -215,6 +219,6 @@ fn mistakes_are_named() {
         ("Add by, scale or turn", json!({"points": [{"z": 1}]})),
         ("2 to 8 each", json!({"grid": [1, 2, 2]}))] {
         let e = built(recipe(cage(more))).err().unwrap_or_else(|| panic!("{want}: built"));
-        assert!(format!("{e:#} {e:?}").contains(want), "{want}: {e:#}");
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();let (code,path)=match want{"cage.folds"=>("cage.folds","/cages/c"),"cage.empty"=>("cage.empty","/cages/c"),"the box is flat"=>("recipe.invalidField","/cages/c/box"),"from 0 to 1"=>("recipe.invalidField","/cages/c/points/0/z"),"no field \"move\""=>("recipe.unknownField","/cages/c/points/0/move"),"Add by, scale or turn"=>("recipe.invalidField","/cages/c/points/0"),_=>("recipe.invalidField","/cages/c/grid")};assert_eq!((d.code,d.path.as_str()),(code,path));assert!(d.received.is_some());assert!(d.allowed.is_object());
     }
 }

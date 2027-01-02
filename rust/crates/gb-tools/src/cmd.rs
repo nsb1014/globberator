@@ -52,44 +52,54 @@ impl Args {
 
 /// Parse the opt-in visual measurement options before opening any source.
 pub(crate) fn show_args(command: &str, a: &Args) -> Result<Option<crate::show::ShowArgs>> {
+    let err=|code:&'static str,path:&str,message:&str,received:Option<Value>,allowed:Value| -> anyhow::Error {
+        gb_core::diagnostic::Diagnostic::error(code,command,path,message,received,allowed).into()
+    };
     let Some(mode) = a.get("show") else {
-        need(a.get("time").is_none() && a.get("between").is_none(), "--time and --between require --show")?;
+        if a.get("time").is_some()||a.get("between").is_some(){
+            return Err(err("show.required","--show","--time and --between require --show",None,json!({"enum":["stretch","overlap","floor","pieces"]})));
+        }
         return Ok(None);
     };
     for name in ["show", "time", "between", "clip", "frames"] {
-        need(a.kv.get(name).is_none_or(|v| v.len() <= 1), &format!("{command}: --{name} can be specified only once"))?;
+        if let Some(values)=a.kv.get(name).filter(|v|v.len()>1) {
+            return Err(err("show.optionCount",&format!("--{name}"),"option can be specified only once",Some(json!(values)),json!({"maxItems":1})));
+        }
     }
-    need(a.get("clip").is_none_or(|c| !c.is_empty()), "--clip needs a nonempty name")?;
-    need(["stretch", "overlap", "floor", "pieces"].contains(&mode), &format!("--show must be stretch, overlap, floor or pieces, got {mode}"))?;
-    let time = a.num("time")?;
-    if let Some(t) = time {
-        need(t.is_finite() && t >= 0.0, "--time must be a finite nonnegative number of seconds")?;
-        need(a.get("clip").is_some_and(|c| !c.is_empty()), "--time requires --clip NAME")?;
+    if a.get("clip")==Some(""){return Err(err("show.emptyClip","--clip","clip name must be nonempty",Some(json!("")),json!({"type":"string","minLength":1})));}
+    if !["stretch","overlap","floor","pieces"].contains(&mode){
+        return Err(err("show.mode","--show","unknown visual measurement",Some(json!(mode)),json!({"enum":["stretch","overlap","floor","pieces"]})));
     }
-    let between = a.get("between").map(|s| -> Result<[String;2]> {
-        need(mode == "overlap", "--between is only for --show overlap")?;
-        let mut names = s.split(',').map(str::trim);
-        let x = names.next().unwrap_or("");
-        let y = names.next().unwrap_or("");
-        need(!x.is_empty() && !y.is_empty() && names.next().is_none(), "--between needs two names, A,B (A,A selects self-overlap)")?;
-        Ok([x.to_owned(), y.to_owned()])
+    let time=a.num("time")?;
+    if let Some(t)=time {
+        if !t.is_finite()||t<0.0 {return Err(err("show.timeRange","--time","time must be finite and nonnegative",Some(crate::actions::numeric_token(a.get("time").unwrap())),json!({"type":"number","minimum":0})));}
+        if a.get("clip").is_none_or(str::is_empty){return Err(err("show.required","--clip","--time requires --clip",None,json!({"type":"string","minLength":1})));}
+    }
+    let between=a.get("between").map(|s| -> Result<[String;2]> {
+        if mode!="overlap" {return Err(err("show.incompatibleOption","--between","--between requires overlap",Some(json!(s)),json!({"when":{"--show":"overlap"}})));}
+        let mut names=s.split(',').map(str::trim);
+        let x=names.next().unwrap_or("");let y=names.next().unwrap_or("");
+        if x.is_empty()||y.is_empty()||names.next().is_some(){
+            return Err(err("show.pair","--between","expected exactly two names separated by a comma",Some(json!(s)),json!({"type":"string","format":"comma-separated-nonempty-pair"})));
+        }
+        Ok([x.to_owned(),y.to_owned()])
     }).transpose()?;
-    if a.frame_count()?.is_some() {
-        need(matches!(mode,"stretch"|"overlap"|"floor"), "--frames with --show supports stretch, overlap or floor")?;
-        need(a.get("clip").is_some(), "--show --frames requires --clip NAME")?;
-        need(time.is_none(), "--time and --frames are mutually exclusive")?;
+    if a.frame_count()?.is_some(){
+        if !matches!(mode,"stretch"|"overlap"|"floor"){return Err(err("show.incompatibleOption","--frames","moving measurement is unavailable for this mode",a.get("frames").map(crate::actions::numeric_token),json!({"when":{"--show":["stretch","overlap","floor"]}})));}
+        if a.get("clip").is_none(){return Err(err("show.required","--clip","--frames requires --clip",None,json!({"type":"string","minLength":1})));}
+        if time.is_some(){return Err(err("show.incompatibleOption","--time","--time and --frames are mutually exclusive",time.map(|t|json!(t)),json!({"when":{"--frames":false}})));}
     }
-    if command == "try" {
-        need(a.get("paths").is_none() && a.get("hold-still").is_none(), "--show cannot be combined with --paths or --hold-still")?;
-        need(!a.flag("compare") && a.get("against").is_none() && !a.flag("clock"),
-            "--show cannot be combined with --compare, --against or --clock; use the same explicit --time in separate views")?;
-    } else if command == "render" {
-        need(a.get("bone").is_none() && !a.flag("wire"), "--show is a distinct view mode; omit --bone and --wire")?;
-        need(a.get("glb").is_none() || a.pos.is_empty(), "--show takes a recipe or --glb, not both")?;
-        need(a.get("lod").is_none() || a.get("glb").is_some(), "--show --lod requires --glb")?;
-        need(a.get("voxel").is_none() || a.get("glb").is_none(), "--voxel is for a recipe preview, not --glb")?;
+    let incompatible=|k:&str| a.get(k).map(|v|json!(v)).or_else(||a.flag(k).then(||json!(true)));
+    let forbidden:&[&str]=if command=="try"{&["paths","hold-still","compare","against","clock"]}else{&["bone","wire"]};
+    for k in forbidden {
+        if let Some(v)=incompatible(k){return Err(err("show.incompatibleOption",&format!("--{k}"),"option is incompatible with --show",Some(v),json!({"not":{},"when":{"--show":true}})));}
     }
-    Ok(Some(crate::show::ShowArgs { mode: mode.to_owned(), time, between }))
+    if command=="render" {
+        if a.get("glb").is_some()&&!a.pos.is_empty(){return Err(err("show.source","--glb","--show takes a recipe or GLB, not both",a.get("glb").map(|v|json!(v)),json!({"oneOf":[{"required":["recipe"]},{"required":["--glb"]}]})));}
+        if a.get("lod").is_some()&&a.get("glb").is_none(){return Err(err("show.required","--glb","--lod requires --glb",None,json!({"type":"string"})));}
+        if a.get("voxel").is_some()&&a.get("glb").is_some(){return Err(err("show.incompatibleOption","--voxel","--voxel is available for recipe preview, not GLB",a.get("voxel").map(crate::actions::numeric_token),json!({"when":{"--glb":false}})));}
+    }
+    Ok(Some(crate::show::ShowArgs{mode:mode.to_owned(),time,between}))
 }
 
 fn need(cond: bool, msg: &str) -> Result<()> { if cond { Ok(()) } else { bail!("{msg}") } }
@@ -115,18 +125,23 @@ pub fn build_options(a: &Args) -> Result<BuildOptions> {
         o.lods_explicit = true;
     }
     if let Some(t) = a.num("texture")? {
-        need(t.is_finite() && t.fract()==0.0 && t >= 1.0 && t <= gb_game::lod::MAX_TEXTURE_SIZE as f64,
-            &format!("--texture requested {t} px per side; limit is {} whole px per side (at least 1)", gb_game::lod::MAX_TEXTURE_SIZE))?;
+        if !(t.is_finite()&&t.fract()==0.0&&t>=1.0&&t<=gb_game::lod::MAX_TEXTURE_SIZE as f64) {
+            return Err(gb_core::diagnostic::Diagnostic::error("build.textureRange","build","--texture","texture size outside whole pixel range",Some(json!(t)),json!({"type":"integer","minimum":1,"maximum":gb_game::lod::MAX_TEXTURE_SIZE})).into());
+        }
         o.texture = t as usize;
     }
     if let Some(p) = a.get("texture-padding") {
         o.texture_padding = Some(crate::actions::index_value(p).filter(|p| (1..=128).contains(p))
-            .ok_or_else(|| anyhow!("--texture-padding needs 1–128 whole pixels, got {p}"))? as u32);
+            .ok_or_else(|| gb_core::diagnostic::Diagnostic::error("build.texturePaddingRange","build","--texture-padding",
+                "Texture padding outside supported whole pixel range",
+                Some(crate::actions::index_value(p).map_or_else(||json!(p),|n|json!(n))),
+                json!({"type":"integer","minimum":1,"maximum":128})))? as u32);
     }
     crate::pipeline::validate_texture_padding(&o)?;
     if let Some(r) = a.num("ao-rays")? {
-        need(r.is_finite() && r.fract()==0.0 && r >= 1.0 && r <= gb_game::bake::MAX_AO_RAYS as f64,
-            &format!("--ao-rays requested {r} rays per vertex; limit is {} whole rays (at least 1)", gb_game::bake::MAX_AO_RAYS))?;
+        if !(r.is_finite()&&r.fract()==0.0&&r>=1.0&&r<=gb_game::bake::MAX_AO_RAYS as f64) {
+            return Err(gb_core::diagnostic::Diagnostic::error("build.aoRaysRange","build","--ao-rays","AO ray count outside whole count range",Some(json!(r)),json!({"type":"integer","minimum":1,"maximum":gb_game::bake::MAX_AO_RAYS})).into());
+        }
         o.ao_rays = r as usize;
     }
     o.sculpt = match a.get("sculpt") {
@@ -156,7 +171,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
     if name.is_some() && base != requested {
         return Err(gb_core::diagnostic::Diagnostic::error("output.invalidName", recipe.name(), "--name",
             "the requested output stem is not a portable file name",
-            "Choose a shorter portable --name without path separators, trailing dots/spaces or reserved file names, or omit --name").into());
+            Some(json!(requested)), json!({"type":"string","maxBytesWithSuffix":255,"suffix":".report.json","format":"portable-file-stem"})).into());
     }
     let res = crate::build_asset(recipe, opts)?;
     publish_build(res, out, base, textures)
@@ -420,9 +435,9 @@ fn fluid_args(a: &Args) -> Result<crate::touches::fluid::Args> {
     use crate::touches::fluid::Args as Fluid;
     let vector = |name: &str| -> Result<Option<gb_core::V3>> {
         a.get(name).map(|raw| {
-            let v: Vec<f64> = raw.split(',').map(|v| v.parse::<f64>()).collect::<std::result::Result<_,_>>()
-                .map_err(|_| anyhow!("--{name} needs X,Y,Z in metres per second"))?;
-            let v: gb_core::V3 = v.try_into().map_err(|_| anyhow!("--{name} needs X,Y,Z in metres per second"))?;
+            let err = || gb_core::diagnostic::Diagnostic::error("fluid.vector","motion fluid",format!("--{name}"),"expected a comma-separated vector in metres per second",Some(json!(raw)),json!({"type":"string","format":"finite-number-vector3"}));
+            let v: Vec<f64> = raw.split(',').map(|v| v.parse::<f64>()).collect::<std::result::Result<_,_>>().map_err(|_| err())?;
+            let v: gb_core::V3 = v.try_into().map_err(|_| err())?;
             Ok(v)
         }).transpose()
     };
@@ -541,15 +556,19 @@ fn run_command(argv: &[String]) -> Result<Value> {
             }
             if a.pos.first().map(String::as_str) == Some("touch") {
                 use crate::touches::{command, Args as Touch, USAGE};
-                need(a.pos.len() == 2, USAGE)?;
+                if a.pos.len()!=2 {
+                    return Err(gb_core::diagnostic::Diagnostic::error("touch.arguments","motion touch","arguments",USAGE,Some(json!(a.pos.get(1..).unwrap_or(&[]))),json!({"type":"array","minItems":1,"maxItems":1})).into());
+                }
                 let lod = if a.get("lod") == Some("all") { None } else { a.lod()? };
                 let t = Touch { between: a.all("between"), clips: a.list("clips"), from: a.num("from")?, to: a.num("to")?, lod, every_lod: a.get("lod") == Some("all"),
                     seat: a.num("seat")?, tolerance: a.num("tolerance")?, voxel: a.num("voxel")?, video: a.flag("video") };
                 if a.flag("list") {
-                    need(t.between.is_empty() && t.clips.is_none() && t.from.is_none() && t.to.is_none()
+                    if !(t.between.is_empty() && t.clips.is_none() && t.from.is_none() && t.to.is_none()
                         && t.seat.is_none() && t.tolerance.is_none() && !t.video
-                        && a.get("like").is_none() && a.get("out").is_none(),
-                        "--list only discovers names; use --lod, --recipe or --voxel with it, not contact measurement or output options")?;
+                        && a.get("like").is_none() && a.get("out").is_none()) {
+                        let options=["between","clips","from","to","seat","tolerance","like","out"].into_iter().filter_map(|k| a.kv.get(k).map(|v|(format!("--{k}"),json!(v)))).chain(t.video.then(||("--video".into(),json!(true)))).collect::<serde_json::Map<String,Value>>();
+                        return Err(gb_core::diagnostic::Diagnostic::error("touch.listOptions","motion touch","--list","measurement and output options are incompatible with name discovery",Some(json!(options)),json!({"options":["--lod","--recipe","--voxel"]})).into());
+                    }
                     let recipe = a.get("recipe").map(|p| Recipe::load(Path::new(p))).transpose()?;
                     return crate::touches::list(Path::new(&a.pos[1]), recipe, &t);
                 }
@@ -562,30 +581,38 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.pos.first().map(String::as_str) == Some("swing") {
                 use crate::touches::swing::{command, Args as Swing};
                 let fluid = a.get("medium").map(|_| fluid_args(&a)).transpose()?;
-                need(fluid.is_some() || !a.flag("in-place") && ["density", "normal", "tangent", "flow", "velocity", "columns"].into_iter().all(|k| a.get(k).is_none()),
-                    "fluid settings need --medium water|air")?;
+                if fluid.is_none() {
+                    let options=["density","normal","tangent","flow","velocity","columns"].into_iter().filter_map(|k| a.get(k).map(|v|(format!("--{k}"),json!(v)))).chain(a.flag("in-place").then(||("--in-place".into(),json!(true)))).collect::<serde_json::Map<String,Value>>();
+                    if !options.is_empty() {
+                        return Err(gb_core::diagnostic::Diagnostic::error("swing.fluidMedium","motion swing","--medium","fluid settings require a medium",Some(json!(options)),json!({"enum":["water","air"]})).into());
+                    }
+                }
                 let s = Swing { clip: a.get("clip").unwrap().into(), parts: a.list("part").unwrap_or_default(), freq: a.num("freq")?, damping: a.num("damping")?, most: a.num("most")?, limp: a.flag("limp"), held: a.list("held").unwrap_or_default(), within: a.num("within")?,
                     id: a.get("id").map(String::from), voxel: a.num("voxel")?, hits: a.list("hits").unwrap_or_default(), gap: a.num("gap")?, friction: a.num("friction")?, fluid };
-                need(s.fluid.is_none() || s.held.is_empty(), "--held and fluid swing (--medium) cannot be combined")?;
-                let refused = |code:&'static str,path:&str,message:String| gb_core::diagnostic::Diagnostic::error(code,"motion swing",path,message,"");
+                let refused = |code:&'static str,path:&str,message:&str,received:Value,allowed:Value| gb_core::diagnostic::Diagnostic::error(code,"motion swing",path,message,Some(received),allowed);
+                if s.fluid.is_some() && !s.held.is_empty() {
+                    return Err(refused("swing.heldFluid","--held","held selection is incompatible with fluid swing",json!(s.held),json!({"maxItems":0,"when":{"--medium":true}})).into());
+                }
                 if s.parts.is_empty() == s.held.is_empty() {
-                    return Err(refused("swing.selection","--part/--held",format!("expected one of the two selection options; --part count {}, --held count {}",s.parts.len(),s.held.len())).into());
+                    return Err(refused("swing.selection","--part/--held","exactly one selection is required",json!({"--part":s.parts,"--held":s.held}),json!({"oneOf":[{"required":["--part"]},{"required":["--held"]}]} )).into());
                 }
                 need(s.within.is_none_or(|w| w > 0.0) && (s.within.is_none() || !s.held.is_empty()), "--within is metres above 0, and goes with --held")?;
                 if !s.held.is_empty() && !s.hits.is_empty() {
-                    return Err(refused("swing.heldHits","--hits",format!("--hits goes with --part, not --held; selected hits {:?}",s.hits)).into());
+                    return Err(refused("swing.heldHits","--hits","hits are incompatible with held selection",json!(s.hits),json!({"maxItems":0,"when":{"--held":true}})).into());
                 }
                 if let Some(f)=s.freq.filter(|f|!(*f>0.0 && *f<=30.0)){
-                    return Err(refused("swing.frequencyRange","--freq",format!("--freq received {f}; frequency must be above 0 and up to 30; --limp takes no --freq")).into());
+                    return Err(refused("swing.frequencyRange","--freq","frequency is outside the supported range",json!(f),json!({"type":"number","exclusiveMinimum":0,"maximum":30})).into());
                 }
                 if let Some(d)=s.damping.filter(|d|!(0.02..=5.0).contains(d)){
-                    return Err(refused("swing.dampingRange","--damping",format!("--damping received {d}; range 0.02 to 5")).into());
+                    return Err(refused("swing.dampingRange","--damping","damping is outside the supported range",json!(d),json!({"type":"number","minimum":0.02,"maximum":5})).into());
                 }
                 need(s.most.is_none_or(|m| m > 0.0 && m <= 170.0), "--most is degrees, up to 170")?;
-                need(!s.hits.is_empty() || s.gap.is_none() && s.friction.is_none(), "--gap and --friction say how it meets what --hits names, so give --hits too")?;
+                if s.hits.is_empty() && (s.gap.is_some() || s.friction.is_some()) {
+                    return Err(refused("swing.contactOptions","--hits","contact settings require a contact selection",json!({"--gap":s.gap,"--friction":s.friction}),json!({"type":"array","minItems":1})).into());
+                }
                 need(s.friction.is_none_or(|f| (0.0..=2.0).contains(&f)), "--friction is 0 to 2: 0.1 is wet ice, 0.5 dry skin, 1 rubber")?;
                 if let Some(f)=s.freq.filter(|_|s.limp){
-                    return Err(refused("swing.limpFrequency","--freq",format!("--limp takes no --freq; received {f}")).into());
+                    return Err(refused("swing.limpFrequency","--freq","limp response does not accept frequency",json!(f),json!({"not":{},"when":{"--limp":true}})).into());
                 }
                 return command(Path::new(&a.pos[1]), &s, a.get("out").map(Path::new));
             }
@@ -616,7 +643,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if a.pos.first().map(String::as_str) == Some("mend") {
                 use crate::touches::mend::{command, Args as Mend, USAGE};
                 need(a.pos.len() == 2 && a.get("clip").is_some(), USAGE)?;
-                let shapes = a.get("shapes").map(|n| n.parse::<usize>().ok().filter(|n| (1..=6).contains(n)).ok_or_else(|| anyhow!("--shapes is 1 to 6, got {n}"))).transpose()?.unwrap_or(3);
+                let shapes = a.get("shapes").map(|n| n.parse::<usize>().ok().filter(|n| (1..=6).contains(n)).ok_or_else(|| gb_core::diagnostic::Diagnostic::error("mend.shapeCount","motion mend","--shapes","shape count outside supported range",Some(json!(n)),json!({"type":"integer","minimum":1,"maximum":6})))).transpose()?.unwrap_or(3);
                 let m = Mend { clip: a.get("clip").unwrap().into(), bone: a.get("bone").map(String::from), between: a.get("between").map(String::from), from: a.num("from")?, to: a.num("to")?, shapes, form: a.flag("form"), id: a.get("id").map(String::from), voxel: a.num("voxel")? };
                 return command(Path::new(&a.pos[1]), &m, a.get("out").map(Path::new));
             }
@@ -650,7 +677,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 };
                 if let Some(out)=a.get("out"){
                     if result["applicable"] == false {
-                        bail!("rig.invalidEdit: {}", result["diagnostics"]);
+                        return Err(gb_core::diagnostic::Diagnostic::error("rig.inapplicableEdit","rig resolve","--out","edit did not produce an applicable candidate",Some(result["diagnostics"].clone()),json!({"applicable":true})).into());
                     }
                     let candidate=result.get("candidate").context("--out requires a validated change")?;
                     let source=Recipe::load(Path::new(&a.pos[1]))?;
@@ -942,7 +969,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 // reinterpret the recipe argument as a part automatically.
                 if e.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
                     && ops::describe_part(name).is_ok() {
-                    e.context(format!("To describe the generator rather than a recipe file, use globberator describe --part {name}"))
+                    e.context(gb_core::diagnostic::Diagnostic::error("describe.generatorAsRecipe","describe","recipe",format!("To describe the generator rather than a recipe file, use globberator describe --part {name}"),Some(json!(name)),json!({"oneOf":[{"format":"existing-recipe-file"},{"properties":{"--part":{"const":name}},"required":["--part"]}]})))
                 } else { e }
             })?;
             ops::describe_recipe(&Recipe::from_value(raw)?)
@@ -1078,7 +1105,12 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if let Some(v) = a.list("views") { need(!v.is_empty(), "--views needs at least one view")?; t.views = v; }
             else if t.show.is_some() && a.get("frames").is_none() { t.views.clear(); }
             if let Some(f) = a.frame_count()? { t.frames = f; if t.show.is_some(){t.show_frames=Some(f);} }
-            if let Some(p) = a.list("paths") { need(!p.is_empty() && t.clip.is_some(), "--paths needs --clip and at least one limb, part or bone")?; t.paths = p; if a.get("frames").is_none() { t.frames = 6; } }
+            if let Some(p) = a.list("paths") {
+                anyhow::ensure!(!p.is_empty() && t.clip.is_some(), gb_core::diagnostic::Diagnostic::error(
+                    "try.pathSelection","try","--paths","paths require a clip and at least one limb, part or bone",
+                    Some(json!({"paths":p,"clip":t.clip})),json!({"required":["--clip"],"paths":{"type":"array","minItems":1}})));
+                t.paths = p; if a.get("frames").is_none() { t.frames = 6; }
+            }
             t.hold_still = a.get("hold-still").map(String::from);
             need(t.hold_still.is_none() || !t.paths.is_empty(), "--hold-still needs --paths")?;
             t.clock = a.flag("clock");
@@ -1099,7 +1131,9 @@ fn run_command(argv: &[String]) -> Result<Value> {
                 Some(p) => { ops::apply_ops(&from, &ops_list(&read_json(p)?))? }
                 None => (from.clone(), vec![]),
             };
-            let before = match a.get("against") { Some(p) => Some(read_json(p)?), None if a.flag("compare") => { need(a.pos.len() == 2, "try --compare needs an edit: add OPS.json, or name the other recipe with --against")?; Some(from) } None => None };
+            let before = match a.get("against") { Some(p) => Some(read_json(p)?), None if a.flag("compare") => { if a.pos.len()!=2 {
+                    return Err(gb_core::diagnostic::Diagnostic::error("try.compareSource","try","--compare","try --compare needs an edit: add OPS.json, or name the other recipe with --against",Some(json!({"compare":true,"ops":a.pos.get(1),"against":a.get("against")})),json!({"anyOf":[{"required":["ops"]},{"required":["against"]}]})).into());
+                } Some(from) } None => None };
             let drawn = crate::try_edit::Bench::default().draw(before.as_ref(), &after, &t, a.flag("fine"))?;
             crate::try_edit::save(&out, &after, &drawn, json!({"from": a.pos[0], "changes": changes}))
         }

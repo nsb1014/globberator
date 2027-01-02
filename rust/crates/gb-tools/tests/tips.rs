@@ -41,7 +41,7 @@ fn a_contact_mode_the_tip_cannot_meet_is_refused() {
         let mut r = walker(tip);
         r.0["limbs"][0]["tip"]["contactMode"] = json!(mode);
         let e = gb_rig::layout(&r).err().unwrap_or_else(|| panic!("{what} accepted"));
-        assert!(e.to_string().contains("contact"), "{what}: {e}");
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,if what=="unknown mode"{"rig.tipContactMode"}else{"rig.tipContactsMissing"});assert!(d.path.starts_with("/limbs/0/tip/"));assert!(d.allowed.is_object());
     }
 }
 

@@ -144,7 +144,9 @@ fn excluded_ground_clip_and_omitted_airborne_clip_do_not_claim_clearance() {
     assert_eq!(file(&subset).animation_names(),vec!["quiet".to_owned()]);
     let err=cli(&["render","--glb",subset["glb"].as_str().unwrap(),"--show","overlap","--clip","crossed",
         "--out",d.join("missing").to_str().unwrap()]).unwrap_err();
-    assert!(err.to_string().contains("crossed"),"{err}");
+    let diag=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((diag.code,diag.path.as_str(),diag.received.clone()),("render.unknownClip","--clip",Some(json!("crossed"))));
+    assert_eq!(diag.allowed["enum"],json!(["quiet"]));
     let actual=view(&d,"selected-quiet",&subset,"overlap",Some("body,fore_R"),Some("quiet"),Some(0.5),0);
     assert_eq!(actual["clip"],"quiet");assert_eq!(actual["sampling"]["sampledCount"],1);
 }

@@ -48,8 +48,10 @@ fn scene_unused_export_and_query(){
     assert!(report["rows"].as_array().unwrap().iter().any(|x|x["lod"]==1&&x["object"]=="perch"));
     let mut invalid=r.clone();
     invalid["motion"]["clips"]["move"]["scene"]["probes"][0]["joint"]=json!("missing-joint");
-    let err=gb_tools::environment::audit(&gb_tools::render::read_glb_asset(&b).unwrap(),&Recipe::from_value(invalid).unwrap(),"move").unwrap_err().to_string();
-    assert!(err.contains("motion.clips.move.scene.probes[0].joint")&&err.contains("missing-joint"),"{err}");
+    let err=gb_tools::environment::audit(&gb_tools::render::read_glb_asset(&b).unwrap(),&Recipe::from_value(invalid).unwrap(),"move").unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.received.clone()),("scene.unknownProbeJoint","/motion/clips/move/scene/probes/0/joint",Some(json!("missing-joint"))));
+    assert!(!d.allowed["enum"].as_array().unwrap().contains(&json!("missing-joint")));
     let g=Source::from_glb(&b,0).unwrap().with_scene_recipe(&Recipe::from_value(r.clone()).unwrap()).unwrap();
     let a=Source::from_recipe(&Recipe::from_value(r).unwrap(),None,true).unwrap();
     let gm=g.scene(Some("move"),0.5,None).unwrap();
@@ -73,9 +75,15 @@ fn scene_unused_export_and_query(){
 fn scene_invalid_refuses_copy_and_outside(){
     let mut r=recipe();r["motion"]["clips"]["move"]["scene"]=scene();
     for (field,bad) in [("position",json!([1,2])),("rotation",json!([1,1,1,1])),("time",json!(-1.0))] {
-        let mut bad_r=r.clone();bad_r["motion"]["clips"]["move"]["scene"]["objects"]["ramp"]["keys"][0][field]=bad;
-        let err=gb_motion::environment::Environment::all(&Recipe::from_value(bad_r).unwrap()).unwrap_err().to_string();
-        assert!(err.contains("motion.clips.move.scene"),"{err}");
+        let mut bad_r=r.clone();bad_r["motion"]["clips"]["move"]["scene"]["objects"]["ramp"]["keys"][0][field]=bad.clone();
+        let err=gb_motion::environment::Environment::all(&Recipe::from_value(bad_r).unwrap()).unwrap_err();
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        if field=="time" {
+            assert_eq!((d.code,d.path.as_str()),("motion.sceneKeyClock","/motion/clips/move/scene/objects/ramp/keys"));
+            assert_eq!(d.received,Some(json!({"count":1,"firstTime":-1.0})));assert_eq!(d.allowed["properties"]["firstTime"]["const"],0);
+        }else{
+            assert_eq!(d.code,"motion.sceneKeyVector");assert_eq!(d.path,format!("/motion/clips/move/scene/objects/ramp/keys/0/{field}"));assert_eq!(d.received,Some(bad));assert_eq!(d.allowed["minItems"],3);assert_eq!(d.allowed["maxItems"],3);
+        }
     }
     let parsed=Recipe::from_value(r.clone()).unwrap();
     assert!(gb_tools::environment::query(&parsed,"move","ramp","+y",[99.,0.],0.).is_err());
@@ -84,7 +92,7 @@ fn scene_invalid_refuses_copy_and_outside(){
     let err=gb_motion::environment::Environment::all(&parsed).unwrap_err();
     let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed scene source reuse refusal");
     assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("motion.sceneSourceReuse","/motion/clips/copy/copy","copy"));
-    assert!(d.message.contains("move"),"{d}");
+    assert_eq!(d.received,Some(json!("move")));assert!(!d.allowed["enum"].as_array().unwrap().contains(&json!("move")));
 }
 
 #[test]
@@ -115,13 +123,18 @@ fn scene_does_not_remove_flat_ground_or_double_bake(){
 fn scene_degrees_and_actionable_errors(){
     let mut r=recipe();r["motion"]["clips"]["move"]["scene"]=scene();
     let parsed=Recipe::from_value(r.clone()).unwrap();
-    let error=gb_tools::environment::query(&parsed,"missing","no","+y",[0.,0.],0.).unwrap_err().to_string();
-    assert!(error.contains("missing")&&error.contains("move"),"{error}");
-    let error=gb_tools::environment::query(&parsed,"move","no","+y",[0.,0.],0.).unwrap_err().to_string();
-    assert!(error.contains("ramp")&&error.contains("perch"),"{error}");
+    let error=gb_tools::environment::query(&parsed,"missing","no","+y",[0.,0.],0.).unwrap_err();
+    let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.received.clone()),("scene.unknownClip","--clip",Some(json!("missing"))));assert_eq!(d.allowed["enum"],json!(["move"]));
+    let error=gb_tools::environment::query(&parsed,"move","no","+y",[0.,0.],0.).unwrap_err();
+    let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.received.clone()),("scene.unknownObject","--object",Some(json!("no"))));
+    assert!(d.allowed["enum"].as_array().unwrap().contains(&json!("ramp")) && d.allowed["enum"].as_array().unwrap().contains(&json!("perch")));
     r["motion"]["clips"]["move"]["scene"]["probes"][0]["face"]=json!("bad");
-    let error=gb_motion::environment::Environment::all(&Recipe::from_value(r.clone()).unwrap()).unwrap_err().to_string();
-    assert!(error.contains("motion.clips.move.scene.probes[0].face/point"),"{error}");
+    let error=gb_motion::environment::Environment::all(&Recipe::from_value(r.clone()).unwrap()).unwrap_err();
+    let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.received.clone()),("motion.sceneFace","/motion/clips/move/scene/probes/0/face",Some(json!("bad"))));
+    assert_eq!(d.allowed["enum"].as_array().unwrap().len(),6);assert!(!d.allowed["enum"].as_array().unwrap().contains(&json!("bad")));
     r["motion"]["clips"]["move"]["scene"]=scene();
     r["motion"]["clips"]["move"]["loop"]=json!(true);
     r["motion"]["clips"]["move"]["scene"]["objects"]["perch"]["keys"]=json!([

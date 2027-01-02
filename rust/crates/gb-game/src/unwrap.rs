@@ -2,7 +2,7 @@
 //! flatten with a two-pin least-squares conformal solve, and pack their padded
 //! column profiles. UV splitting only duplicates indices; it never moves a
 //! skinned vertex or interpolates its attributes.
-use anyhow::{bail, ensure, Result};
+use anyhow::{ensure, Result};
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 
@@ -798,15 +798,10 @@ pub(crate) fn unwrap(
         }
     }
     let Some(places) = answer else {
-        bail!(
-            "cannot pack {} UV charts with {} px padding in a {} px atlas. {}, or give fewer parts a separate surface",
-            charts.len(), padding, resolution,
-            if resolution < 512 || padding < 2 {
-                "Use a larger --texture".to_string()
-            } else {
-                format!("Set --texture-padding to {} or less. Default padding grows with texture size, so doubling a power-of-two --texture won't help. A larger texture may help with explicit fixed padding", padding / 2)
-            }
-        )
+        return Err(gb_core::diagnostic::Diagnostic::error("texture.atlasPacking","atlas","--texture",
+            "UV charts do not fit the requested atlas with its padding",
+            Some(serde_json::json!({"charts":charts.len(),"padding":padding,"resolution":resolution})),
+            serde_json::json!({"relation":"all charts fit within the atlas with the requested padding"})).into());
     };
     let mut u = Unwrap {
         xref: vec![],
@@ -932,8 +927,10 @@ mod tests {
     #[test]
     fn refuses_impossible_padding_and_bad_input_without_partial_atlas() {
         let p = [0., 0., 0., 1., 0., 0., 0., 1., 0.];
-        let e = unwrap(&p, &p, &[0, 1, 2], 8, 4, None).err().unwrap().to_string();
-        assert!(e.contains("cannot pack 1 UV charts") && e.contains("Use a larger --texture") && !e.contains("--texture-padding"), "{e}");
+        let e = unwrap(&p, &p, &[0, 1, 2], 8, 4, None).err().unwrap();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("texture.atlasPacking","--texture"));
+        assert_eq!(d.received,Some(serde_json::json!({"charts":1,"padding":4,"resolution":8})));
         assert_eq!(packing_margin(2048, 8), packing_margin(4096, 16));
         assert_eq!(packing_margin(4096, 4), (512, 0.5));
         assert!(unwrap(&p, &p, &[0, 1, 1000], 128, 2, None).is_err());
@@ -958,11 +955,15 @@ mod tests {
             t.extend([a, a+1, a+2, a, a+2, a+3]);
         }
         let run = |res, pad| unwrap(&p, &p, &t, res, pad, None);
-        let small = run(64, 2).err().unwrap().to_string();
-        assert!(small.contains("cannot pack 256 UV charts") && small.contains("Use a larger --texture"), "{small}");
+        let small = run(64,2).err().unwrap();
+        let d=small.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("texture.atlasPacking","--texture"));
+        assert_eq!(d.received,Some(serde_json::json!({"charts":256,"padding":2,"resolution":64})));
         assert_eq!(run(512, 2).unwrap().charts, 256);
-        let tight = run(1024, 64).err().unwrap().to_string();
-        assert!(tight.contains("Set --texture-padding to 32 or less") && tight.contains("explicit fixed padding"), "{tight}");
+        let tight = run(1024,64).err().unwrap();
+        let d=tight.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("texture.atlasPacking","--texture"));
+        assert_eq!(d.received,Some(serde_json::json!({"charts":256,"padding":64,"resolution":1024})));
         assert_eq!(run(1024, 8).unwrap().charts, 256);
         assert_eq!(run(4096, 64).unwrap().charts, 256);
     }

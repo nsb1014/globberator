@@ -357,17 +357,27 @@ fn a_correction_is_a_row_that_can_be_dialled_renamed_and_taken_out() {
     assert!(named["motion"]["corrections"][0]["bones"].as_object().unwrap().keys().eq(["wing_0_L"]), "{}", named["motion"]["corrections"]);
     assert!(len(sub(File::export(&named, "fold").joint("wing_end_L", 0.5), all)) < 1e-6);
     // What is wrong with a row is said where it is.
-    for (path, bad, want) in [("amount", json!(2), "/motion/corrections/0/amount"), ("clip", json!("fly"), "/motion/corrections/0"), ("bones", json!({"arm_9_L": [[0, 0, 0, 0]]}), "arm_9_L")] {
-        let mut r = next.clone();
-        r["motion"]["corrections"][0][path] = bad;
-        let p = save(&dir, "bad.json", &r);
-        let said = cli(&["build", p.to_str().unwrap(), "--out", dir.join("invalid-build").to_str().unwrap()]).map_or_else(|e| format!("{e:#}"), |v| v.to_string());
-        assert!(said.contains(want), "{path}: {said}");
+    for (path,bad,code,pointer,received) in [
+        ("amount",json!(2),"motion.correctionAmount","/motion/corrections/0/amount",json!(2)),
+        ("clip",json!("fly"),"motion.unknownClip","/motion/corrections/0/clip",json!("fly")),
+        ("bones",json!({"arm_9_L":[[0,0,0,0]]}),"rig.orphanBinding","/motion/corrections/0/bones/arm_9_L",json!("arm_9_L")),
+    ] {
+        let mut r=next.clone();r["motion"]["corrections"][0][path]=bad;
+        let p=save(&dir,"bad.json",&r);
+        let e=cli(&["build",p.to_str().unwrap(),"--out",dir.join("invalid-build").to_str().unwrap()]).unwrap_err();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{e:#}"));
+        assert_eq!((d.code,d.path.as_str(),d.received.clone()),(code,pointer,Some(received)));
     }
-    let wrong = |more: &[&str]| clear(&file, "fold", more).unwrap_err().to_string();
-    assert!(wrong(&["--joints", "arm_7_L"]).contains("no bone is called \"arm_7_L\""));
-    assert!(wrong(&["--between", "arm_L"]).contains("two parts"));
-    assert!(clear(&file, "nap", &[]).unwrap_err().to_string().contains("nap"));
+    let wrong=|more:&[&str]| {
+        let e=clear(&file,"fold",more).unwrap_err();e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap().clone()
+    };
+    let d=wrong(&["--joints","arm_7_L"]);
+    assert_eq!((d.code,d.path.as_str(),d.received),("clear.unknownJoint","--joints",Some(json!("arm_7_L"))));
+    let d=wrong(&["--between","arm_L"]);
+    assert_eq!((d.code,d.path.as_str(),d.received),("clear.pair","--between",Some(json!("arm_L"))));
+    let e=clear(&file,"nap",&[]).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.received.clone()),("motion.unavailable","/motion/clips/nap",Some(json!("nap"))));
 }
 
 /// A part bent past what is meant for it in its own seat isn't clear, with or without a change.

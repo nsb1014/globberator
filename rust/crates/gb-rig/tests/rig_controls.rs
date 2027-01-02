@@ -70,11 +70,10 @@ fn continuous_clay_uses_the_host_group() {
     assert!(l.joins.is_empty());
     assert!(l.primitives.iter().all(|p| p.group == 0));
     r.0["parts"][0]["surface"] = json!("typo");
-    assert!(layout(&r)
-        .err()
-        .unwrap()
-        .to_string()
-        .contains("plate.surface"));
+    let e=layout(&r).err().unwrap();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.received.as_ref()),("recipe.invalidField","/parts/0/surface",Some(&json!("typo"))));
+    assert_eq!(d.allowed,json!({"enum":["joined","continuous","independent","separate"]}));
 }
 
 #[test]

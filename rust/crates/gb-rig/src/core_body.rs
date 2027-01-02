@@ -4,7 +4,8 @@ use anyhow::{anyhow, ensure, Context, Result};
 use gb_clay::{BoneWeights, Prim};
 use gb_core::{json as j, math::*};
 use gb_parts::BoneSpec;
-use serde_json::Value;
+use serde_json::{Value,json};
+use gb_core::diagnostic::Diagnostic;
 use std::{f64::consts::TAU, sync::Arc};
 
 #[derive(Clone)]
@@ -44,7 +45,7 @@ pub fn build(body: &Value, cell: f64) -> Result<(Trunk, Vec<Prim>, Vec<Socket>)>
     let own = params.as_object_mut().context("body.params must be an object")?;
     let n = match own.remove("arms") {
         None => 5,
-        Some(v) => v.as_u64().filter(|n| (2..=64).contains(n)).context("radial_body: arms must be a whole number from 2 to 64")? as usize,
+        Some(v) => v.as_u64().filter(|n| (2..=64).contains(n)).ok_or_else(|| Diagnostic::error("rig.radialArmCount",id,"/body/params/arms","radial arm count must be an integer from 2 to 64",Some(v.clone()),json!({"type":"integer","minimum":2,"maximum":64})))? as usize,
     };
     let rigid = match own.remove("rigid") { None => false, Some(v) => v.as_bool().context("radial_body: rigid must be true or false")? };
     let prefix = match own.remove("armName") { None => "arm".to_string(), Some(v) => v.as_str().filter(|s| !s.is_empty()).context("radial_body: armName must be text")?.to_string() };
@@ -121,7 +122,7 @@ fn ends(prims: &[Prim], n: usize, cell: f64) -> Result<Vec<(V3, V3)>> {
         let a = TAU * i as f64 / n as f64;
         if n == 2 { [a.cos(), 0., 0.] } else { [a.sin(), 0., a.cos()] }
     }).collect();
-    let missing = |i: usize| format!("radial_body: no clay reaches direction {i} of {n}; its shapes must surround the origin, so check params.offset");
+    let missing = |i: usize| Diagnostic::error("rig.radialMissingDirection","radial_body","/body/params/shapes",format!("no clay reaches direction {i} of {n}"),Some(json!({"directionIndex":i,"directionCount":n})),json!({"description":"clay extends in every radial direction"}));
     // A body moved off the origin is refused here, before any sampling.
     for (i, normal) in normals.iter().enumerate() {
         let far: f64 = (0..3).map(|k| (normal[k] * lo[k]).max(normal[k] * hi[k])).sum();

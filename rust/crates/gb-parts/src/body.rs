@@ -74,29 +74,29 @@ pub fn caps(v: Option<&Value>, id: &str, path: &str) -> Result<[CapSpec; 2], Dia
             Some(v) if v == "round" => Ok(Caps::Ball),
             Some(v) if v == "flat" => Ok(Caps::Flat),
             Some(v) if v == "taper" => Ok(Caps::Taper),
-            Some(Value::Bool(_)) => Err(Diagnostic::error("recipe.invalidField", id, path, "boolean caps are no longer accepted", "Replace true with \"round\" or false with \"flat\"; omit the mode for \"taper\"")),
-            _ => Err(Diagnostic::error("recipe.invalidField", id, path, "expected \"round\", \"flat\" or \"taper\"", "round emits a rounded end, flat emits a flat end, and taper continues a narrowing profile")),
+            Some(Value::Bool(_)) => Err(Diagnostic::error("recipe.invalidField", id, path, "boolean caps are no longer accepted", v.cloned(), value!({"enum":["round","flat","taper"]}))),
+            _ => Err(Diagnostic::error("recipe.invalidField", id, path, "expected \"round\", \"flat\" or \"taper\"", v.cloned(), value!({"enum":["round","flat","taper"]}))),
         }
     }
     fn one(v: Option<&Value>, id: &str, path: &str) -> Result<CapSpec, Diagnostic> {
         let Some(obj) = v.and_then(Value::as_object) else { return Ok(mode(v, id, path)?.into()); };
         for key in obj.keys() {
             if !CAP_SPEC_KEYS.contains(&key.as_str()) {
-                return Err(Diagnostic::error("recipe.unknownField", id, format!("{path}/{}", pointer(key)), "cap specification has only mode and extent", "Write {mode: \"taper\", extent: 0.035} in recipe units"));
+                return Err(Diagnostic::error("recipe.unknownField", id, format!("{path}/{}", pointer(key)), "cap specification has only mode and extent", Some(value!(key)), value!({"enum":CAP_SPEC_KEYS})));
             }
         }
         let mode = mode(obj.get("mode"), id, &format!("{path}/mode"))?;
         let extent = obj.get("extent").map(|v| v.as_f64().filter(|n| n.is_finite() && *n >= 0.0 && (n / 0.97).is_finite())
-            .ok_or_else(|| Diagnostic::error("recipe.invalidField", id, format!("{path}/extent"), "cap extent must be a finite nonnegative number of recipe units", "Set extent to 0 for no added cap, or omit for the automatic extent"))).transpose()?;
+            .ok_or_else(|| Diagnostic::error("recipe.invalidField", id, format!("{path}/extent"), "cap extent must be a finite nonnegative number of recipe units", Some(v.clone()), value!({"type":"number","minimum":0})))).transpose()?;
         if mode == Caps::Flat && extent.is_some_and(|x| x > 0.0) {
-            return Err(Diagnostic::error("recipe.invalidField", id, format!("{path}/extent"), "flat caps cannot have a positive extent", "Flat caps allow extent 0; positive extent applies to taper and round modes"));
+            return Err(Diagnostic::error("recipe.invalidField", id, format!("{path}/extent"), "flat caps cannot have a positive extent", obj.get("extent").cloned(), value!({"const":0})));
         }
         Ok(CapSpec { mode, extent })
     }
     if let Some(obj) = v.and_then(Value::as_object).filter(|o| !o.contains_key("mode") && !o.contains_key("extent")) {
         for key in obj.keys() {
             if !CAP_END_KEYS.contains(&key.as_str()) {
-                return Err(Diagnostic::error("recipe.unknownField", id, format!("{path}/{}", pointer(key)), "caps has only start and end, or mode and extent", "Use the authored path order, e.g. {\"start\": \"flat\", \"end\": \"taper\"}"));
+                return Err(Diagnostic::error("recipe.unknownField", id, format!("{path}/{}", pointer(key)), "caps has only start and end, or mode and extent", Some(value!(key)), value!({"enum":CAP_END_KEYS})));
             }
         }
         Ok([one(obj.get("start"), id, &format!("{path}/start"))?, one(obj.get("end"), id, &format!("{path}/end"))?])
@@ -111,7 +111,7 @@ pub fn samples(v: Option<&Value>) -> Result<usize, Diagnostic> {
     match v {
         None => Ok(64),
         Some(v) => v.as_f64().filter(|n| n.is_finite() && n.fract() == 0.0 && (2.0..=4096.0).contains(n))
-            .map(|n| n as usize).ok_or_else(|| Diagnostic::error("recipe.invalidField", "body", "/body/params/samples", "samples must be an integer from 2 to 4096", "Use at least two trunk rings; the default is 64")),
+            .map(|n| n as usize).ok_or_else(|| Diagnostic::error("recipe.invalidField", "body", "/body/params/samples", "samples must be an integer from 2 to 4096", Some(v.clone()), value!({"type":"integer","minimum":2,"maximum":4096}))),
     }
 }
 

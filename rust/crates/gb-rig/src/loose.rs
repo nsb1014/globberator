@@ -118,48 +118,47 @@ pub fn areas(recipe: &Value, scene: &Scene, bones: &[BoneSpec]) -> Result<(Vec<A
     let (mut out, mut added): (Vec<Area>, Vec<BoneSpec>) = (vec![], vec![]);
     let Some(all) = recipe.get("loose") else { return Ok((out, added)) };
     let rid = json::s(recipe, "name").unwrap_or("recipe");
-    let bad = |path: String, message: String, fix: &str| err("recipe.invalidField", rid, path, message, fix);
-    let all = all.as_object().ok_or_else(|| bad("/loose".into(), "loose is an object".into(), "Write {\"NAME\": {\"mask\": {...}}}"))?;
+    let bad = |path: String, message: String, received: Option<Value>, allowed: Value| err("recipe.invalidField", rid, path, message, received, allowed);
+    let all = all.as_object().ok_or_else(|| bad("/loose".into(), "loose is an object".into(), Some(all.clone()), serde_json::json!({"type":"object"})))?;
     for (name, v) in all {
-        let root = format!("/loose/{name}");
-        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') { return Err(bad(root, "an area's name is letters, digits and _".into(), "Rename it")); }
-        if !v.is_object() { return Err(bad(root, "a loose area is an object".into(), "Write {\"mask\": {...}}")); }
+        let root = format!("/loose/{}", gb_core::diagnostic::pointer(name));
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') { return Err(bad(root, "an area's name is letters, digits and _".into(), Some(serde_json::json!(name)), serde_json::json!({"type":"string","pattern":"^[A-Za-z0-9_]+$"}))); }
+        if !v.is_object() { return Err(bad(root, "a loose area is an object".into(), Some(v.clone()), serde_json::json!({"type":"object"}))); }
         unknown(v, &KEYS, &root, rid, "a loose area")?;
         let n = |key: &str, default: f64, lo: f64, hi: f64| number(v, key, &root, name, default, lo, hi);
         let radius = n("radius", 2.0 * scene.voxel, 1e-6, 10.0)?;
         let falloff = n("falloff", 6.0 * scene.voxel, 2.0 * scene.voxel, 10.0)?;
         if v.get("along").is_none() { if let Some(k) = ["links", "speed"].iter().find(|k| v.get(**k).is_some()) {
-            return Err(bad(format!("{root}/{k}"), format!("{k} needs along"), "Add along: the bones the area runs along, such as [\"pelvis\", \"chest\"]"));
+            return Err(bad(format!("{root}/{k}"), format!("{k} needs along"), v.get(*k).cloned(), serde_json::json!({"not":{}})));
         } }
         let max = n("max", 0.5 * falloff, 1e-6, 10.0)?;
         if max > MOST * falloff + 1e-9 {
-            return Err(bad(format!("{root}/max"), format!("moving {max} with a falloff of {falloff} would fold the skin around the area"), &format!("Allowed max for this falloff is {:.3}; minimum falloff for this max is {:.3}", MOST * falloff, max / MOST)));
+            return Err(bad(format!("{root}/max"), format!("moving {max} with a falloff of {falloff} would fold the skin around the area"), Some(serde_json::json!(max)), serde_json::json!({"type":"number","maximum":MOST*falloff + 1e-9})));
         }
-        let Some(m) = v.get("mask") else { return Err(bad(format!("{root}/mask"), "a loose area needs a mask".into(), "Add mask: {\"sphere\": [x, y, z]}")) };
+        let Some(m) = v.get("mask") else { return Err(bad(format!("{root}/mask"), "a loose area needs a mask".into(), None, serde_json::json!({"type":"object"}))) };
         let firm = protect(scene, v, &root, name)?;
         for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
             let (f, anchor) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
             let mask = mask(scene, m, &f, radius, falloff + 2.0 * scene.voxel, &format!("{root}/mask"), name, suffix)?;
-            let Some(b) = mask.bounds().filter(|b| !b.is_empty()) else { return Err(bad(format!("{root}/mask"), "a loose area's mask has a size".into(), "Intersect it with a sphere or a capsule")) };
+            let Some(b) = mask.bounds().filter(|b| !b.is_empty()) else { return Err(bad(format!("{root}/mask"), "a loose area's mask has a size".into(), Some(m.clone()), serde_json::json!({"description":"bounded nonempty mask"}))) };
             let middle = scale(add(b.min, b.max), 0.5);
             let (freq, damping, inertia, gravity) = (n("freq", 3.0, 0.2, 12.0)?, n("damping", 0.3, 0.05, 2.0)?, n("inertia", 1.0, 0.0, 10.0)?, n("gravity", 1.0, 0.0, 10.0)?);
             if let Some(row) = v.get("along") {
-                let fix = "Write along: [\"pelvis\", \"chest\"], the bones it runs along in order";
                 let names: Vec<&str> = row.as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-                if names.len() < 2 || Some(names.len()) != row.as_array().map(Vec::len) { return Err(err("loose.invalidAlong",rid,format!("{root}/along"),format!("along has {} bone names; expected at least 2 bone names in an array",names.len()),"Along entries must all be bone names")); }
-                if v.get("host").is_some() { return Err(bad(format!("{root}/host"), format!("host {} conflicts with along",v["host"]), "host and along are mutually exclusive")); }
+                if names.len() < 2 || Some(names.len()) != row.as_array().map(Vec::len) { return Err(err("loose.invalidAlong",rid,format!("{root}/along"),format!("along has {} bone names; expected at least 2 bone names in an array",names.len()),Some(row.clone()), serde_json::json!({"type":"array","minItems":2,"items":serde_json::json!({"type":"string"})}))); }
+                if v.get("host").is_some() { return Err(bad(format!("{root}/host"), format!("host {} conflicts with along",v["host"]), v.get("host").cloned(), serde_json::json!({"not":{}}))); }
                 let on = names.iter().enumerate().map(|(i,h)| [h.to_string(), format!("{h}{suffix}")].iter().find_map(|h| bones.iter().find(|b| b.name == *h))
-                    .ok_or_else(|| err("loose.unknownAlongBone",rid,format!("{root}/along/{i}"),format!("no bone {h}"),"Along bone names must resolve in the rig"))).collect::<Result<Vec<_>>>()?;
+                    .ok_or_else(|| err("loose.unknownAlongBone",rid,format!("{root}/along/{i}"),format!("no bone {h}"),Some(serde_json::json!(h)), serde_json::json!({"enum":bones.iter().map(|b|b.name.as_str()).collect::<Vec<_>>()})))).collect::<Result<Vec<_>>>()?;
                 let mut path = vec![(on[0].position, 0.0)];
                 for b in &on[1..] { let (p, s) = *path.last().unwrap(); path.push((b.position, s + len(sub(b.position, p)))); }
-                if path.windows(2).any(|w| w[1].1 - w[0].1 < 1e-6) { return Err(bad(format!("{root}/along"), "two of the bones are in the same place".into(), fix)); }
+                if path.windows(2).any(|w| w[1].1 - w[0].1 < 1e-6) { return Err(bad(format!("{root}/along"), "two of the bones are in the same place".into(), Some(row.clone()), serde_json::json!({"description":"distance between successive bones at least 1e-6"}))); }
                 let long = path.last().unwrap().1;
                 let count = n("links", 5.0, 2.0, 12.0)?;
-                if count.fract() != 0.0 { return Err(bad(format!("{root}/links"), "links is a whole number".into(), "Use 2 to 12")); }
+                if count.fract() != 0.0 { return Err(bad(format!("{root}/links"), "links is a whole number".into(), Some(serde_json::json!(count)), serde_json::json!({"type":"integer","minimum":2,"maximum":12}))); }
                 let step = long / (count - 1.0);
                 // Neighbours may swing opposite ways, so they fold the skin sooner.
                 let max = if v.get("max").is_some() { max } else { max.min(0.5 * MOST * step) };
-                if max > MOST * step + 1e-9 { return Err(err("loose.linkMotionLimit",rid,format!("{root}/max"),format!("moving {max} with patches {step:.4} apart would fold the skin between them"),&format!("Allowed max for the current patch spacing is {:.3}",MOST*step))); }
+                if max > MOST * step + 1e-9 { return Err(err("loose.linkMotionLimit",rid,format!("{root}/max"),format!("moving {max} with patches {step:.4} apart would fold the skin between them"),Some(serde_json::json!(max)), serde_json::json!({"type":"number","maximum":MOST*step + 1e-9}))); }
                 let speed = n("speed", long * freq, 1e-6, 1000.0)?;
                 // Beside the path, where the skin is.
                 let first = Link { index: 0, count: count as usize, path, pull: (speed / step).powi(2) };
@@ -168,7 +167,7 @@ pub fn areas(recipe: &Value, scene: &Scene, bones: &[BoneSpec]) -> Result<(Vec<A
                     let link = Link { index, ..first.clone() };
                     let (at, host) = link.place();
                     let bone = format!("loose_{name}_{}{suffix}", index + 1);
-                    if bones.iter().chain(&added).any(|b| b.name == bone) { return Err(bad(root, format!("there is already a bone named {bone}"), "Rename the area")); }
+                    if bones.iter().chain(&added).any(|b| b.name == bone) { return Err(bad(root, format!("there is already a bone named {bone}"), Some(serde_json::json!(bone)), serde_json::json!({"description":"unique expanded bone name"}))); }
                     added.push(BoneSpec { leaf: true, ..BoneSpec::new(&bone, Some(&on[host].name), add(at, off)) });
                     out.push(Area { name: format!("{name}_{}{suffix}", index + 1), source_name:name.into(), bone, mask: mask.clone(), falloff, max, firm: firm.clone(), freq, damping, inertia, gravity, link: Some(link) });
                 }
@@ -176,12 +175,12 @@ pub fn areas(recipe: &Value, scene: &Scene, bones: &[BoneSpec]) -> Result<(Vec<A
             }
             let host = match (json::s(v, "host"), anchor) {
                 (Some(h), _) => [h.to_string(), format!("{h}{suffix}")].into_iter().find(|h| bones.iter().any(|b| b.name == *h))
-                    .ok_or_else(|| bad(format!("{root}/host"), format!("no bone {h}"), "Name the bone the area hangs on"))?,
+                    .ok_or_else(|| bad(format!("{root}/host"), format!("no bone {h}"), Some(serde_json::json!(h)), serde_json::json!({"enum":bones.iter().map(|b|b.name.as_str()).collect::<Vec<_>>()})))?,
                 (None, Some(a)) => a.bone,
-                (None, None) => return Err(bad(root, "a loose area needs to know what it hangs on".into(), "Add a frame, such as {\"joint\": BONE} or {\"station\": NAME}, or a host bone")),
+                (None, None) => return Err(bad(root, "a loose area needs to know what it hangs on".into(), Some(v.clone()), serde_json::json!({"anyOf":[{"required":["host"]},{"required":["frame"]}]}))),
             };
             let bone = format!("loose_{name}{suffix}");
-            if bones.iter().chain(&added).any(|b| b.name == bone) { return Err(bad(root, format!("there is already a bone named {bone}"), "Rename the area")); }
+            if bones.iter().chain(&added).any(|b| b.name == bone) { return Err(bad(root, format!("there is already a bone named {bone}"), Some(serde_json::json!(bone)), serde_json::json!({"description":"unique expanded bone name"}))); }
             added.push(BoneSpec { leaf: true, ..BoneSpec::new(&bone, Some(&host), middle) });
             out.push(Area { name: format!("{name}{suffix}"), source_name:name.into(), bone, mask, falloff, max, firm: firm.clone(), freq, damping, inertia, gravity, link: None });
         }
@@ -351,7 +350,7 @@ pub fn bind(areas: &[(usize, &Area)], skin: &Skin, index: &mut [u16], weights: &
         for (k, &(_, area)) in row.iter().enumerate() {
         if held[k] == 0 {
             return Err(err("loose.missesSkin", &area.name, format!("/loose/{}{}",gb_core::diagnostic::pointer(&area.source_name),if area.firm.is_empty(){"/mask"}else{""}), "the mask misses the skin".into(),
-                &format!("Generated patch {} has 0 weighted skin vertices",area.name)));
+                Some(serde_json::json!(held[k])), serde_json::json!({"type":"integer","minimum":1})));
         }
         report.push(json!({"name": area.name, "bone": area.bone, "vertices": held[k], "regions": from[k]}));
         }

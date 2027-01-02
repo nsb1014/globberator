@@ -169,10 +169,15 @@ fn bounded_names_and_canonical_coordinate_range() {
         ("long-utf8",BVH.replace("ROOT ns:joint",&format!("ROOT {}","é".repeat(513)))),
     ] {
         let err=call(&d,&bad,&mapping(),label).unwrap_err();
-        assert!(format!("{err:#}").contains("name exceeds 1024 bytes"),"{label}: {err:#}");
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{label}: {err:#}"));
+        assert_eq!((d.code,d.path.as_str()),("bvh.nameBytes","/hierarchy/name"));
+        assert_eq!(d.received,Some(json!(if label=="long-utf8"{1026}else{1025})));
+        assert_eq!(d.allowed["maximum"],1024);
     }
     let err=common::cli(&["motion","bvh-inspect",d.join("source.bvh").to_str().unwrap()]).unwrap_err();
-    assert!(format!("{err:#}").contains("name exceeds 1024 bytes"));
+    let diagnostic=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((diagnostic.code,diagnostic.path.as_str()),("bvh.nameBytes","/hierarchy/name"));
+    assert_eq!(diagnostic.received,Some(json!(1026)));
     let near_limit=wide.replace(&giant,&"n".repeat(1024));
     assert!(call(&d,&near_limit,&mapping(),"bounded-parent").is_ok());
     let inspection=common::cli(&["motion","bvh-inspect",d.join("source.bvh").to_str().unwrap()]).unwrap();
@@ -182,16 +187,31 @@ fn bounded_names_and_canonical_coordinate_range() {
 
     let mut m=mapping();m["landmarks"]["tip"]["offsetM"]=json!([10000.01,0.,0.]);
     let err=call(&d,BVH,&m,"offset-bound").unwrap_err();
-    assert!(format!("{err:#}").contains("landmarks.tip.offsetM"),"{err:#}");
+    let e=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((e.code,e.path.as_str()),("bvh.landmarkOffset","/landmarks/tip/offsetM"));
+    assert_eq!(e.received,Some(json!([10000.01,0.,0.])));
+    assert_eq!(e.allowed["items"]["maximum"],10000);
     let mut m=mapping();m["source"]["metersPerUnit"]=json!(100000.);
     let err=call(&d,BVH,&m,"units-bound").unwrap_err();
-    let msg=format!("{err:#}");assert!(msg.contains("landmark child position at source frame 0") && msg.contains("10000 metres"),"{msg}");
+    let e=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((e.code,e.path.as_str()),("bvh.landmarkPosition","/landmarks/child/joint"));
+    assert_eq!(e.received.as_ref().unwrap()["frame"],0);
+    assert!(e.received.as_ref().unwrap()["position"].as_array().unwrap().iter().any(|n|n.as_f64().unwrap().abs()>10000.));
+    assert_eq!(e.allowed["position"]["items"]["maximum"],10000);
     let mut m=mapping();m["source"]["targetOriginM"]=json!([20000.,0.,0.]);
     let err=call(&d,BVH,&m,"aligned-bound").unwrap_err();
-    let msg=format!("{err:#}");assert!(msg.contains("landmark child position at source frame 0") && msg.contains("origin conversion"),"{msg}");
+    let e=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((e.code,e.path.as_str()),("bvh.landmarkPosition","/landmarks/child/joint"));
+    assert_eq!(e.received.as_ref().unwrap()["frame"],0);
+    assert!(e.received.as_ref().unwrap()["position"].as_array().unwrap().iter().any(|n|n.as_f64().unwrap().abs()>10000.));
+    assert_eq!(e.allowed["position"]["items"]["maximum"],10000);
     let large_translation=BVH.replace("90 2 90 3 90 2","90 200000 90 3 90 2");
     let err=call(&d,&large_translation,&mapping(),"translation-bound").unwrap_err();
-    let msg=format!("{err:#}");assert!(msg.contains("landmark child position at source frame 2"),"{msg}");
+    let e=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((e.code,e.path.as_str()),("bvh.landmarkPosition","/landmarks/child/joint"));
+    assert_eq!(e.received.as_ref().unwrap()["frame"],2);
+    assert!(e.received.as_ref().unwrap()["position"].as_array().unwrap().iter().any(|n|n.as_f64().unwrap().abs()>10000.));
+    assert_eq!(e.allowed["position"]["items"]["maximum"],10000);
     // The limit is on actual output positions, not raw capture coordinates.
     // Explicit root-relative conversion may safely remove large source travel.
     let mut m=mapping();m["source"]["frame"]=json!("rootRelative");m["rootTranslation"]=json!(false);
@@ -348,7 +368,10 @@ fn explicit_position_channel_conventions_match_nonzero_offset_world_positions(){
         "clip":"act","length":0.5,"rotations":["branch"],"rootTranslation":true,
         "landmarks":{"root":{"joint":0,"bone":"pelvis"},"child":{"joint":1,"bone":"branch"},"tip":{"joint":2,"bone":"tip"}}});
     let err=call(&d,&relative,&m,"missing-convention").unwrap_err();
-    assert!(format!("{err:#}").contains("positionChannels:absolute or relative"));
+    let e=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((e.code,e.path.as_str()),("bvh.positionConvention","/positionChannels"));
+    assert!(e.received.is_none());
+    assert_eq!(e.allowed["enum"],json!(["absolute","relative"]));
     m["positionChannels"]=json!("relative");let(r,a)=call(&d,&relative,&m,"relative-six").unwrap();
     assert_eq!(r["positionChannels"],"relative");
     let i=common::cli(&["motion","bvh-inspect",d.join("source.bvh").to_str().unwrap()]).unwrap();

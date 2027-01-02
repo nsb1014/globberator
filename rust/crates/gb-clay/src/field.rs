@@ -2,7 +2,9 @@
 //! order. Each primitive touches only the cells inside its padded box; slabs
 //! along z are filled in parallel, so results are deterministic.
 use crate::prim::{Bounds, Prim, Role};
-use anyhow::{bail, Result};
+use anyhow::Result;
+use gb_core::diagnostic::Diagnostic;
+use serde_json::json;
 use rayon::prelude::*;
 
 pub const OUTSIDE: f32 = 1e3;
@@ -113,15 +115,23 @@ pub struct Grid {
 
 impl Grid {
     pub fn new(bounds: Bounds, voxel: f64) -> Result<Self> {
-        if !voxel.is_finite() || voxel <= 0. { bail!("voxel size must be finite and positive"); }
+        if !voxel.is_finite() || voxel <= 0. {return Err(Diagnostic::error("clay.invalidVoxel","clay","/clay/voxel",
+            "Voxel size must be finite and positive",Some(if voxel.is_finite(){json!(voxel)}else{json!(voxel.to_string())}),json!({"type":"number","exclusiveMinimum":0})).into());}
         let origin = [0, 1, 2].map(|k| bounds.min[k] - voxel);
         let ext = [0, 1, 2].map(|k| (bounds.max[k] - bounds.min[k]) / voxel);
-        if ext.iter().any(|n| !n.is_finite() || *n < 0. || *n > 1_000_000.) { bail!("invalid or unreasonably large grid bounds"); }
+        if ext.iter().any(|n| !n.is_finite() || *n < 0. || *n > 1_000_000.) {
+            return Err(Diagnostic::error("clay.gridExtent","clay","/clay/voxel","Grid extent in cells is outside bounds",
+                Some(json!({"voxel":voxel,"extent":ext.map(|x|if x.is_finite(){json!(x)}else{json!(x.to_string())})})),
+                json!({"extent":{"items":{"minimum":0,"maximum":1_000_000}}})).into());
+        }
         let dims = ext.map(|n| n.ceil() as usize + 3);
         let count = dims.iter().try_fold(1usize, |n, d| n.checked_mul(*d));
-        let Some(count) = count else { bail!("grid dimensions overflow"); };
+        let Some(count) = count else {return Err(Diagnostic::error("clay.gridOverflow","clay","/clay/voxel","Grid dimension product overflows",
+            Some(json!({"dimensions":dims,"voxel":voxel})),json!({"sampleCount":{"maximum":usize::MAX}})).into());};
         if count > 1_000_000_000 || dims[0] * dims[1] > 16_000_000 {
-            bail!("grid of {}×{}×{} is too large; raise the voxel size", dims[0], dims[1], dims[2]);
+            return Err(Diagnostic::error("clay.gridBudget","clay","/clay/voxel","Grid dimensions exceed sample budget",
+                Some(json!({"dimensions":dims,"samples":count,"sliceSamples":dims[0]*dims[1],"voxel":voxel})),
+                json!({"samples":{"maximum":1_000_000_000},"sliceSamples":{"maximum":16_000_000}})).into());
         }
         // The small dense path is faster for coarse previews.
         let sparse = count > 8_000_000;
@@ -136,7 +146,10 @@ impl Grid {
         let mut g = Self::new(bounds, voxel)?;
         if g.bricks.is_some() {
             let count = g.dims[0] * g.dims[1] * g.dims[2];
-            if count > 64_000_000 { bail!("a sculpted grid of {}×{}×{} is too large; raise the voxel size", g.dims[0], g.dims[1], g.dims[2]); }
+            if count > 64_000_000 {
+                return Err(Diagnostic::error("clay.denseGridBudget","clay","/clay/voxel","Dense sculpting grid exceeds sample budget",
+                    Some(json!({"dimensions":g.dims,"samples":count,"voxel":voxel})),json!({"samples":{"maximum":64_000_000}})).into());
+            }
             g.bricks = None;
             g.values = vec![OUTSIDE; count];
         }

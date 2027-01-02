@@ -5,7 +5,8 @@
 use anyhow::{Context,Result,ensure};
 use gb_core::{json as j, math::*,Recipe,joint_intent::{self,Declaration,BoxRange}};
 use serde::{Deserialize,Serialize};
-use serde_json::Value;
+use serde_json::{Value,json};
+use gb_core::diagnostic::Diagnostic;
 use crate::{Asset, LimbEntry, skeleton::{Constraint,Joint}};
 use std::{collections::BTreeMap, f64::consts::PI};
 const ID: Quat = [0.,0.,0.,1.];
@@ -29,7 +30,8 @@ pub enum Limit {
     Swing { axis: V3, cone: f64, twist: [f64; 2] },
 }
 
-pub fn angle_wrap(a: f64) -> f64 { let mut a = a % (2.0 * PI); if a > PI { a -= 2.0 * PI; } if a <= -PI { a += 2.0 * PI; } a }
+pub fn angle_wrap(a: f64) -> f64 { let mut a = a % (2.0 * PI); if a > PI { a -= 2.0 * PI; }
+    if a <= -PI { a += 2.0 * PI; } a }
 
 /// Choose the signed equivalent nearest the permitted interval, then the
 /// prior chart (if supplied). A physical half-turn is not automatically the
@@ -273,7 +275,7 @@ impl JointIntent{
     fn apply(&mut self,d:&Declaration,basis:[V3;3],source:&str,pair:Option<[V3;2]>)->Result<()>{
         if d.rotation.is_some()||!d.unresolved.is_empty(){
             ensure!(matches!(self.rotation,RotationIntent::Undeclared),
-                "{source}: conflicting rotation declaration; use one source for an actual joint (existing {:?})",self.rotation);
+                Diagnostic::error("rig.conflictingRotation","joint",source,"multiple rotation declarations target this joint",Some(json!(d)),json!({"description":"at most one rotation declaration per resolved joint","existing":self.rotation})));
             let unresolved=|reason:String|RotationIntent::Unresolved{source:source.into(),reason};
             self.rotation=if !d.unresolved.is_empty(){unresolved(format!("missing explicit {}",d.unresolved.join(", ")))}
             else{
@@ -456,7 +458,7 @@ impl JointTable {
             let defs=raw.as_object().context("rig.constraints: expected a map of exact resolved bone names")?;
             for (name,value) in defs{
                 let path=format!("/rig/constraints/{}",gb_core::diagnostic::pointer(name));
-                let &i=asset.bone_index.get(name).with_context(||format!("{path}: unknown resolved bone; use rig resolve"))?;
+                let &i=asset.bone_index.get(name).ok_or_else(||Diagnostic::error("rig.unknownJoint",name,path.clone(),"unknown resolved bone",Some(json!(name)),json!({"enum":asset.bones.iter().map(|b|b.name.as_str()).collect::<Vec<_>>()})))?;
                 let d=joint_intent::read(value,name,&path,false)?;
                 ensure!(d.rotation.is_some()||d.translation.is_some()||d.scale.is_some(),"{path}: empty declaration");
                 ensure!(d.unresolved.is_empty(),"{path}: missing explicit {}",d.unresolved.join(", "));
@@ -479,12 +481,18 @@ impl JointTable {
                 for (k,joint) in joints.iter().enumerate(){
                     let member=format!("{path}/joints/{k}");
                     let name=joint.as_str().with_context(||format!("{member}: expected an exact resolved bone name"))?;
-                    ensure!(seen.insert(name),"{member}: duplicate joint {name}");
-                    let &i=asset.bone_index.get(name).with_context(||format!("{member}: unknown resolved bone {name}; use rig resolve"))?;
+                    use gb_core::diagnostic::Diagnostic;
+                    ensure!(seen.insert(name),Diagnostic::error("rig.duplicateGroupJoint",name,&member,"joint occurs more than once in group",Some(joint.clone()),serde_json::json!({"uniqueItems":true})));
+                    let &i=asset.bone_index.get(name).ok_or_else(||Diagnostic::error("rig.unknownBone",name,&member,"unknown resolved bone",Some(joint.clone()),serde_json::json!({"enum":asset.bones.iter().map(|b|b.name.as_str()).collect::<Vec<_>>()})))?;
                     let source=format!("{path}/constraint");
                     let d=joint_intent::read(&group["constraint"],name,&source,false)?;
-                    ensure!(d.rotation.is_some()||d.translation.is_some()||d.scale.is_some(),"{source}: empty declaration for {name}");
-                    ensure!(d.unresolved.is_empty(),"{source}: missing explicit {} for {name}",d.unresolved.join(", "));
+                    ensure!(d.rotation.is_some()||d.translation.is_some()||d.scale.is_some(),Diagnostic::error("rig.emptyGroupConstraint",name,&source,"constraint has no channel declaration",Some(group["constraint"].clone()),serde_json::json!({"anyOf":[{"required":["type"]},{"required":["translation"]},{"required":["scale"]}]})));
+                    ensure!(d.unresolved.is_empty(),Diagnostic::error("rig.incompleteGroupConstraint",name,&source,"constraint is missing explicit fields",Some(group["constraint"].clone()),serde_json::json!({"required":d.unresolved})));
+                    let existing=&rows[i].intent;
+                    let conflicts=(d.rotation.is_some()&&!matches!(existing.rotation,RotationIntent::Undeclared))||
+                        (d.translation.is_some()&&existing.translation.source.is_some())||
+                        (d.scale.is_some()&&existing.scale.source.is_some());
+                    ensure!(!conflicts,Diagnostic::error("rig.conflictingGroupConstraint",name,&member,"more than one declaration for the same joint channel",Some(group["constraint"].clone()),serde_json::json!({"maxDeclarationsPerChannel":1})));
                     rows[i].intent.apply(&d,IDENTITY_FRAME,&source,None)
                         .with_context(||format!("{member}: joint {name}, constraint at {source}"))?;
                 }
@@ -498,13 +506,11 @@ impl JointTable {
             }
             if let Some(slide)=&row.linear_slide{
                 ensure!(row.intent.translation.source.is_none(),
-                    "{}: conflicting direct translation intent {:?} and native linear slide {}; use one displacement declaration",
-                    row.name,row.intent.translation.source,slide.source);
+                    Diagnostic::error("rig.conflictingSlide",&row.name,row.intent.translation.source.as_deref().unwrap_or(&slide.source),"direct translation conflicts with native slide",Some(json!(row.intent.translation)),json!({"description":"one displacement declaration per joint","existing":slide})));
             }
             if let Some(glide)=&row.surface_glide{
                 ensure!(row.intent.translation.source.is_none()&&matches!(row.intent.rotation,RotationIntent::Undeclared),
-                    "{}: surface glide {} determines carrier translation and rotation; do not declare competing direct carrier intent",
-                    row.name,glide.name);
+                    Diagnostic::error("rig.conflictingGlide",&row.name,format!("/rig/constraints/{}",gb_core::diagnostic::pointer(&row.name)),"surface glide and direct carrier intent conflict",Some(json!(row.intent)),json!({"description":"one displacement and rotation authority per joint","existing":glide})));
             }
         }
         Ok(Self{rows,limbs})

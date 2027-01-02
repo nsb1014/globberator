@@ -35,7 +35,7 @@ pub(super) fn prepare(spec:&Spec,asset:&Asset,meters:f64,marks:&[Landmark])->Res
         ensure!(marks.iter().all(|m|m.fit_position),"motion fit: fitPosition:false requires explicit directions using that evidence");
         return Ok(vec![]);
     };
-    ensure!(spec.units=="meters","motion fit: directions require metre observations; calibrated image directions are not supported");
+    ensure!(spec.units=="meters",gb_core::diagnostic::Diagnostic::error("fit.directionUnits",&spec.clip,"/units","directions require metre observations",Some(json!(spec.units)),json!({"const":"meters"})));
     ensure!((1..=32).contains(&raw.len()),"motion fit: map 1..32 explicit directions");
     let mut out=vec![];
     for (name,d) in raw {
@@ -46,7 +46,7 @@ pub(super) fn prepare(spec:&Spec,asset:&Asset,meters:f64,marks:&[Landmark])->Res
         let rest=|i:usize|scale(add(asset.bones[marks[i].bone].rest,marks[i].local),meters);
         let lever_m=len(sub(rest(to),rest(from)));
         ensure!(lever_m.is_finite()&&lever_m>MIN_SPAN_M,
-            "motion fit: direction {name} has coincident target-rest points; select a nonzero mapped segment");
+            gb_core::diagnostic::Diagnostic::error("fit.directionRestSpan",name,format!("/directions/{}",gb_core::diagnostic::pointer(name)),"coincident rest endpoints",Some(json!(lever_m)),json!({"type":"number","exclusiveMinimum":MIN_SPAN_M})));
         out.push(Direction{name:name.clone(),from,to,lever_m,weight:d.weight,rigid_same_bone:marks[from].bone==marks[to].bone});
     }
     ensure!(marks.iter().enumerate().all(|(i,m)|m.fit_position||out.iter().any(|d|d.from==i||d.to==i)),
@@ -77,7 +77,7 @@ pub(super) fn targets(marks:&[Landmark],directions:&[Direction],points:&BTreeMap
 pub(super) fn unit(d:&Direction,points:&[V3])->Result<(V3,f64)>{
     let v=sub(points[d.to],points[d.from]);let span=len(v);
     ensure!(span.is_finite()&&span>MIN_SPAN_M,
-        "motion fit: direction {} target pair is coincident in this pose; direction is undefined",d.name);
+        gb_core::diagnostic::Diagnostic::error("fit.directionPoseSpan",&d.name,format!("/directions/{}",gb_core::diagnostic::pointer(&d.name)),"coincident posed endpoints",Some(json!(span)),json!({"type":"number","exclusiveMinimum":MIN_SPAN_M})));
     Ok((scale(v,1./span),span))
 }
 

@@ -105,7 +105,7 @@ pub fn measure(asset: &Asset, clip: &Clip, skin: Option<&Arc<Skin>>, felt: &[Fel
         let on = if path.is_empty() { None } else {
             let name = h["holds"].as_str().and_then(|s| s.strip_prefix("skin")).unwrap_or("").trim_start_matches(':');
             let mirror = own["mirror"] == true;
-            let found = skin.and_then(|s| Patch::new(s, name, &[], &parents, own["gap"].as_f64().unwrap_or(0.0)).ok()).and_then(|patch| {
+            let found = skin.and_then(|s| Patch::new(s, name, &[], &parents, own["gap"].as_f64().unwrap_or(0.0),"/motion/clips").ok()).and_then(|patch| {
                 let spot = |c: &[(usize, f64); 3]| -> Option<Spot> {
                     let s = patch.named(*c);
                     if !mirror { return Some(s); }

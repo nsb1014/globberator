@@ -52,14 +52,14 @@ pub(super) struct RotationKeys {
     chords: Vec<V3>,
 }
 impl RotationKeys {
-    pub(super) fn new(keys:&[[f64;4]]) -> Result<Self> {
+    pub(super) fn new(keys:&[[f64;4]],source:&str) -> Result<Self> {
         let mut quats: Vec<Quat>=vec![];
         for key in keys {
             let [x,y,z]=[key[1],key[2],key[3]].map(f64::to_radians);
             let mut q=quat_normalize(euler(x,y,z).to_quat());
             if let Some(prev)=quats.last() {
                 let d=qdot(*prev,q);
-                ensure!(d.abs()>1e-9,"continuous rotation has an ambiguous 180-degree key pair; add intermediate orientations (each turn less than 180 degrees)");
+                ensure!(d.abs()>1e-9,gb_core::diagnostic::Diagnostic::error("motion.continuousHalfTurn","track",format!("{source}/keys/{}",quats.len()),"ambiguous continuous rotation key pair",Some(serde_json::json!({"previous":keys[quats.len()-1],"next":key,"absoluteDot":d.abs()})),serde_json::json!({"properties":{"absoluteDot":{"exclusiveMinimum":1e-9}}})));
                 if d<0. {q=q.map(|v|-v);}
             }
             quats.push(q);
@@ -126,9 +126,9 @@ pub(super) struct RotationCurve<'a> {
 impl RotationCurve<'_> {
     /// Conservative guard against an additive continuous turn too fast for
     /// the baked linear quaternion sampler, even if endpoints look alike.
-    pub(super) fn check_sampling(&self,step:f64)->Result<()> {
+    pub(super) fn check_sampling(&self,step:f64,source:&str)->Result<()> {
         ensure!(self.top_speed*step < 179f64.to_radians(),
-            "continuous rotation changes too far between baked samples; increase fps or spread the orientation keys");
+            gb_core::diagnostic::Diagnostic::error("motion.continuousSampling","track",source,"continuous rotation changes too far between baked samples",Some(serde_json::json!({"step":step,"angleDegrees":(self.top_speed*step).to_degrees()})),serde_json::json!({"properties":{"angleDegrees":{"exclusiveMaximum":179}}})));
         Ok(())
     }
     pub(super) fn sample(&self,t:f64)->Quat {
@@ -148,7 +148,7 @@ mod tests {
     use super::*;
     #[test]
     fn chart_jacobian_matches_body_velocity_at_noncommuting_keys() {
-        let keys=RotationKeys::new(&[[0.,0.,150.,0.],[0.27,20.,170.,12.],[0.83,45.,-165.,34.],[1.,50.,-145.,60.]]).unwrap();
+        let keys=RotationKeys::new(&[[0.,0.,150.,0.],[0.27,20.,170.,12.],[0.83,45.,-165.,34.],[1.,50.,-145.,60.]],"/test").unwrap();
         let c=keys.curve(false);
         let dt=1e-6;
         for &t in &keys.times[1..keys.times.len()-1] {

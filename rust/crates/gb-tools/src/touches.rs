@@ -117,10 +117,10 @@ impl Shown {
     fn load_for(path: &Path, a: &Args, bake_clips: bool) -> Result<(Shown, Option<Recipe>)> {
         let bytes = gb_core::asset_io::asset_or_recipe(path).with_context(|| path.display().to_string())?;
         if bytes.starts_with(b"glTF") {
-            let glb=GlbAsset::load(&bytes).map_err(|e|anyhow::anyhow!("{}: {e:#}",path.display()))?.with_source(path);
+            let glb=GlbAsset::load(&bytes).with_context(||path.display().to_string())?.with_source(path);
             return Ok((Shown::from_file(glb)?, None));
         }
-        ensure!(!a.every_lod && a.lod.unwrap_or(0) == 0, "a recipe has only its clay to measure. Build it, then give the GLB to measure a detail level");
+        ensure!(!a.every_lod && a.lod.unwrap_or(0) == 0, Diagnostic::error("touch.recipeLod","motion touch","--lod","a recipe has only its clay to measure",Some(if a.every_lod {json!("all")} else {json!(a.lod.unwrap_or(0))}),json!({"const":0})));
         let recipe = Recipe::load(path)?;
         let whole = recipe.expanded()?.into_owned();
         let asset = gb_rig::assemble(&whole, &gb_rig::AssembleOptions { voxel: a.voxel, ..Default::default() })?;
@@ -138,7 +138,7 @@ impl Shown {
         let meshes: Vec<String> = glb.mesh_nodes().into_iter().map(|n| n.1).collect();
         let level = |(i, n): (usize, &String)| n.rsplit_once("_LOD").is_some_and(|(_, k)| k == i.to_string());
         ensure!(meshes.len() < 2 || j::arr(extras, "lods").len() == meshes.len() || meshes.iter().enumerate().all(level),
-            "the file has {} meshes, {}, and doesn't say that they are detail levels of one thing, so what touches between them can't be told. Join them into one mesh, or name them NAME_LOD0, NAME_LOD1 and so on if they are levels", meshes.len(), meshes.join(", "));
+            Diagnostic::error("touch.ambiguousLods","motion touch","input","the file's meshes do not form a recognized detail-level hierarchy",Some(json!(meshes)),json!({"anyOf":[{"maxItems":1},{"recognizedLodMetadata":true},{"orderedNames":"NAME_LOD0, NAME_LOD1, ..."}]})));
         let names: Vec<&str> = j::arr(extras, "regions").iter().map(|r| r.as_str().unwrap_or("")).collect();
         let built = Built {
             carriers: extras["glides"].as_object().into_iter().flatten().filter_map(|(_, g)| g["carriedBy"].as_str().map(String::from)).collect(),
@@ -269,7 +269,8 @@ impl Side {
 }
 
 /// The sides a name stands for: one, or one for each of a pair.
-fn sides(l: &Level, name: &str) -> Result<Vec<Side>> {
+fn sides(l: &Level, name: &str) -> Result<Vec<Side>> { sides_at(l,name,"--between") }
+fn sides_at(l: &Level, name: &str, path:&str) -> Result<Vec<Side>> {
     let find = |n: &str| -> Option<Side> {
         let mut s = Side { name: n.to_string(), parts: vec![], bones: vec![] };
         for piece in n.split('+') {
@@ -287,8 +288,8 @@ fn sides(l: &Level, name: &str) -> Result<Vec<Side>> {
     // Each piece that has two sides goes to its own.
     let sided = |side: &str| name.split('+').map(|p| if find(p).is_some() { p.to_string() } else { format!("{p}{side}") }).collect::<Vec<_>>().join("+");
     let both: Vec<Side> = ["_L", "_R"].iter().filter_map(|s| find(&sided(s))).collect();
-    ensure!(!both.is_empty(), "no part or bone is called {name:?} on {}. Showing {} of {} part groups: {}. Use motion touch INPUT --list --lod {} for all part, group and bone names. Write bone:NAME for the skin a bone moves",
-        l.name, l.groups.len().min(6), l.groups.len(), l.groups.iter().take(6).map(|g| g.0.as_str()).collect::<Vec<_>>().join(", "), l.index);
+    ensure!(!both.is_empty(), Diagnostic::error("touch.unknownSelection",name,path,format!("no part or bone is called {name:?} on {}",l.name),Some(json!(name)),
+        json!({"type":"string","examplesOfAvailableGroups":l.groups.iter().take(6).map(|g|g.0.as_str()).collect::<Vec<_>>(),"groupCount":l.groups.len(),"lod":l.index,"selectorKinds":["part","group","bone:NAME"],"listCommand":"motion touch --list"})));
     Ok(both)
 }
 
@@ -303,29 +304,29 @@ fn pairs(l: &Level, a: &str, b: &str) -> Result<Vec<[Side; 2]>> {
 pub(crate) fn dangling(recipe: &Recipe, layout: &gb_rig::Layout) -> Vec<Diagnostic> {
     let touches = match Meant::read(recipe) {
         Ok(touches) => touches,
-        Err(e) => return vec![e.downcast::<Diagnostic>().unwrap_or_else(|e| Diagnostic::error("recipe.invalidField", recipe.name(), "/motion/touches", e.to_string(), "Correct the row"))],
+        Err(e) => return vec![e.downcast::<Diagnostic>().unwrap_or_else(|e| Diagnostic::error("motion.invalidTouchRows", recipe.name(), "/motion/touches", e.to_string(), recipe.get("motion").get("touches").cloned(), json!({"type":"array","items":{"type":"object"}})))],
     };
     // A row not yet expanded is one part here. Once it is, its pieces are named.
     let parts: Vec<String> = layout.regions.iter().cloned().chain(grouped(&layout.regions, &rows(recipe)).into_iter().map(|g| g.0)).collect();
     let is = |n: &str| match n.strip_prefix("bone:") { Some(b) => layout.bones.iter().any(|x| x.name == b), None => parts.iter().any(|p| p == n) };
     let mut out = vec![];
     match gb_motion::correct::read(recipe) {
-        Err(e) => out.push(e.downcast::<Diagnostic>().unwrap_or_else(|e| Diagnostic::error("recipe.invalidField", recipe.name(), "/motion/corrections", e.to_string(), "Correct the row"))),
+        Err(e) => out.push(e.downcast::<Diagnostic>().unwrap_or_else(|e| Diagnostic::error("motion.invalidCorrectionRows", recipe.name(), "/motion/corrections", e.to_string(), recipe.get("motion").get("corrections").cloned(), json!({"type":"array","items":{"type":"object"}})))),
         Ok(rows) => for c in rows {
-            for (b, _) in c.bones.iter().filter(|b| !layout.bones.iter().any(|x| x.name == b.0)) { out.push(Diagnostic::error("rig.orphanBinding", b, format!("{}/bones/{}", c.path, gb_core::diagnostic::pointer(b)), "no bone has this name", "Name a bone of the creature, or run motion clear again")); }
+            for (b, _) in c.bones.iter().filter(|b| !layout.bones.iter().any(|x| x.name == b.0)) { out.push(Diagnostic::error("rig.orphanBinding", b, format!("{}/bones/{}", c.path, gb_core::diagnostic::pointer(b)), "no bone has this name", Some(json!(b)), json!({"enum":layout.bones.iter().map(|x| x.name.as_str()).collect::<Vec<_>>()}))); }
             if recipe.get("motion")["clips"].get(&c.clip).is_none() {
-                out.push(Diagnostic::error("motion.unknownClip", &c.clip, format!("{}/clip", c.path), "no clip has this name", "Use a declared clip in motion.clips, or remove the correction"));
+                out.push(Diagnostic::error("motion.unknownClip", &c.clip, format!("{}/clip", c.path), "no clip has this name", Some(json!(c.clip)), json!({"enum":recipe.get("motion")["clips"].as_object().into_iter().flat_map(|o|o.keys()).collect::<Vec<_>>()})));
             }
         },
     }
     for m in &touches {
         for (k, name) in m.between.iter().enumerate() {
             for n in name.split('+').filter(|n| !is(n) && !["_L", "_R"].iter().any(|s| is(&format!("{n}{s}")))) {
-                out.push(Diagnostic::error("rig.orphanBinding", n, format!("{}/between/{k}", m.path), "no part or bone has this name", format!("Use a part ({}), or bone:NAME for the skin a bone moves", layout.regions.join(", "))));
+                out.push(Diagnostic::error("rig.orphanBinding", n, format!("{}/between/{k}", m.path), "no part or bone has this name", Some(json!(name)), json!({"type":"string","partNames":parts,"boneNames":layout.bones.iter().map(|x| format!("bone:{}",x.name)).collect::<Vec<_>>()})));
             }
         }
         for (k, c) in m.clips.iter().enumerate().filter(|(_, c)| recipe.get("motion")["clips"].get(c.as_str()).is_none()) {
-            out.push(Diagnostic::error("motion.unknownClip", c, format!("{}/clips/{k}", m.path), "no clip has this name", "Use a declared clip in motion.clips, or leave clips out for all of them"));
+            out.push(Diagnostic::error("motion.unknownClip", c, format!("{}/clips/{k}", m.path), "no clip has this name", Some(json!(c)), json!({"enum":recipe.get("motion")["clips"].as_object().into_iter().flat_map(|o|o.keys()).collect::<Vec<_>>()})));
         }
     }
     out
@@ -556,13 +557,13 @@ impl Patches {
 }
 
 /// Two sides as a pair to measure, or why they can't be.
-fn pair_up(l: &Level, patches: &Patches, sides: &[Side; 2], seat: Option<f64>) -> std::result::Result<Pair, String> {
+fn pair_up(l: &Level, patches: &Patches, sides: &[Side; 2], seat: Option<f64>) -> std::result::Result<Pair, Diagnostic> {
     let [x, y] = sides;
     let own = x.same(y);
     let apart = own || x.bones.is_empty() && y.bones.is_empty() && !x.parts.iter().any(|p| y.parts.contains(p));
-    if !apart && (0..l.part.len()).any(|f| x.has(l, f) && y.has(l, f)) { return Err(format!("{} and {} share skin, so they can't be measured against each other. Name parts that have none in common", x.name, y.name)); }
+    if !apart && (0..l.part.len()).any(|f| x.has(l, f) && y.has(l, f)) { return Err(Diagnostic::error("touch.sharedSkin","motion touch","--between",format!("{} and {} share skin, so they can't be measured against each other. Name parts that have none in common",x.name,y.name),Some(json!([x.name,y.name])),json!({"disjointSkin":true}))); }
     let (a, b) = (patches.get(l, x), patches.get(l, y));
-    for (s, p) in [(x, &a), (y, &b)] { if p.is_empty() { return Err(format!("{} has no skin on {}", s.name, l.name)); } }
+    for (s, p) in [(x, &a), (y, &b)] { if p.is_empty() { return Err(Diagnostic::error("touch.emptySkin",s.name.clone(),"--between",format!("{} has no skin on {}",s.name,l.name),Some(json!(s.name)),json!({"hasSkin":true,"lod":l.index}))); } }
     Ok(Pair::new(&l.mesh, a, (!own).then_some(b), seat, &|f, g| { let (p, q) = (l.part[f as usize], l.part[g as usize]); p == q || l.onto.contains(&(p, q)) }))
 }
 
@@ -788,7 +789,7 @@ pub fn command(path: &Path, recipe: Option<Recipe>, a: &Args, like: Option<&Valu
             match pair {
                 Ok(pair) => built.push(Two { sides, pair, judge }),
                 Err(why) if !scan => bail!(why),
-                Err(why) => for m in judge.meant { unmeasured.push(json!({"between": [sides[0].name, sides[1].name], "lod": index, "path": m.path, "why": why})); },
+                Err(why) => for m in judge.meant { unmeasured.push(json!({"between": [sides[0].name, sides[1].name], "lod": index, "path": m.path, "why": why.message, "diagnostic": why})); },
             }
         }
         let still = OnceLock::new();
@@ -986,7 +987,7 @@ fn compare(s: &Shown, l: &Level, patches: &Patches, said: &Said, a: &Args, befor
         if !s.clips().iter().any(|c| c == clip) { v["gone"] = json!("the clip is not in this file"); out.push(v); continue; }
         let (Ok(xs), Ok(ys)) = (sides(l, x), sides(l, y)) else { v["gone"] = json!("a part is not in this file"); out.push(v); continue };
         let two = [xs[0].clone(), ys[0].clone()];
-        let pair = match pair_up(l, patches, &two, a.seat) { Ok(p) => p, Err(why) => { v["gone"] = json!(why); out.push(v); continue } };
+        let pair = match pair_up(l, patches, &two, a.seat) { Ok(p) => p, Err(why) => { v["gone"] = json!(why.message); out.push(v); continue } };
         let judge = judge(&two, Some(&pair), said, s.unit, enough);
         let pose = s.pose(l.index, Some((clip, t)))?;
         let after = tell(s, l, &pair, [x, y], &judge, clip, &look(l, &pair, &judge, clip, t, &pose, false))?;

@@ -165,14 +165,12 @@ fn mistakes_are_named() {
         let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{code}: {err:#}"));
         assert_eq!((d.code,d.path.as_str(),d.id.as_str()),(code,path,id),"{err:#}");
         if code=="pads.tooDeep"{
-            let nums=|s:&str|s.split_whitespace().filter_map(|word|word.trim_end_matches(',').parse::<f64>().ok()).collect::<Vec<_>>();
-            assert_eq!(nums(&d.message).first().copied(),Some(0.3));
-            assert!(nums(&d.fix).last().is_some_and(|v|v.is_finite()&&*v>0.&&*v<0.3),"{d:?}");
+            assert_eq!(d.received.as_ref().and_then(Value::as_f64),Some(0.3));
+            assert!(d.allowed["maximum"].as_f64().unwrap()<0.3);
         }else if code=="pads.missesSkin"{
-            let nums:Vec<_>=d.fix.split_whitespace().filter_map(|word|word.trim_end_matches(';').parse::<usize>().ok()).collect();
-            assert!(nums.len()==2&&nums[0]<nums[1]&&nums[1]==3,"{d:?}");
+            assert_eq!(d.allowed["minimum"],3); assert!(d.received.as_ref().and_then(Value::as_u64).unwrap()<3);
         }else if code=="motion.settleUnknownPad"{
-            assert!(d.message.contains("belly"),"{d:?}");
+            assert!(d.allowed["enum"].as_array().unwrap().contains(&json!("belly")));
         }
     }
 }
@@ -239,8 +237,7 @@ fn a_body_settles_only_in_its_times_on_the_ground() {
         let ends = build(make(clip(json!([[0, 0.5], [1.5, 2]]), settle(0.25), looped))).unwrap();
         assert!(ends.lowest(0, 0.0).abs() < 0.003 && ends.lowest(0, 2.0).abs() < 0.003 && ends.lowest(0, 1.0) > 0.05);
     }
-    let e = format!("{:#}", build(make(clip(json!(false), settle(0.25), false))).err().expect("it built"));
-    assert!(e.contains("never on the ground") && e.contains("down"), "{e}");
+    let e=build(make(clip(json!(false),settle(0.25),false))).err().expect("it built");let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.settleGroundConflict");assert!(d.path.ends_with("/ground"));assert_eq!(d.received.as_ref(),Some(&json!(false)));assert_eq!(d.allowed["not"]["const"],false);
 }
 
 /// Skin that two pads share is lifted once, and the weight can pass between them.
@@ -281,8 +278,7 @@ fn settle_requires_ground_and_never_infers_it_from_the_clip_name() {
         common::intent(&mut r,"chest",json!({"type":"hinge","axis":[1,0,0],"min":-50,"max":50}));
         build(r)
     };
-    let e = format!("{:#}", swim(json!(false), settle.clone()).err().expect("it built"));
-    assert!(e.contains("ground") && e.contains("rest"), "{e}");
+    let e=swim(json!(false),settle.clone()).err().expect("it built");let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.settleGroundConflict");assert!(d.path.ends_with("/ground"));assert_eq!(d.received.as_ref(),Some(&json!(false)));assert_eq!(d.allowed["not"]["const"],false);
     assert_eq!(swim(json!(false), json!([])).unwrap().report["grounded"], false);
     // Said to be on the ground, it rests there and the pad goes flat.
     let b = swim(json!(true), settle.clone()).unwrap();

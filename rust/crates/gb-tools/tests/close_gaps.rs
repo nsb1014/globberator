@@ -153,7 +153,7 @@ fn local_detail_cannot_remove_the_default_distal_fillet_but_explicit_floors_can(
     for bad in [json!({"a":-0.1}),json!({"a":"0"}),json!({"not_a_join":0}),json!(0)] {
         fixed["clay"]["joinFloor"]=bad;
         let result=gb_rig::assemble(&Recipe::from_value(fixed.clone()).unwrap(),&Default::default());
-        assert!(result.err().unwrap().to_string().contains("/clay/joinFloor"));
+        let e=result.err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert!(d.path.starts_with("/clay/joinFloor"));assert!(d.allowed.is_object());
     }
 }
 

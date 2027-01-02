@@ -55,8 +55,11 @@ fn generated_texture_paths_and_explicit_names_preserve_labels_and_bytes() {
     for request in ["CON", "view:detail", "trail.", &long] {
         let invalid = tmp.join("refused");
         let err = cli(&["build", p(&recipe), "--out", p(&invalid), "--name", request, "--dense"]).unwrap_err();
-        let msg = format!("{err:#}");
-        assert!(msg.contains("--name") && msg.contains("portable"), "{msg}");
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("output.invalidName","--name"));
+        assert_eq!(d.received,Some(json!(request)));
+        assert_eq!(d.allowed["maxBytesWithSuffix"],255);
+        assert_eq!(d.allowed["suffix"],".report.json");
         assert!(!invalid.exists());
     }
 

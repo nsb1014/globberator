@@ -42,10 +42,10 @@ impl Direct {
                 if let Some(bone) = key.strip_prefix("bone:") {
                     ensure!(bone.ends_with(".rotation") || bone.ends_with(".translation"),
                         "{path}: spineless rest clips support bone rotation and translation; slides and glides are not supported yet");
-                    bones.push(BoneTrack::parse(bone, v, &names, &parents, field == "overlay", &ways).context(path)?);
+                    bones.push(BoneTrack::parse(bone, v, &names, &parents, field == "overlay", &ways,&format!("/motion/clips/{}/{field}/{}",pointer(name),pointer(key))).context(path)?);
                 } else if let Some(shape) = key.strip_prefix("shape:") {
-                    bones.push(BoneTrack::shape(shape, v, &shape_names, field == "overlay").context(path)?);
-                } else { bail!("{path}: spineless rest clips use bone:NAME.rotation, bone:NAME.translation or shape:NAME"); }
+                    bones.push(BoneTrack::shape(shape, v, &shape_names, field == "overlay",&format!("/motion/clips/{}/{field}/{}",pointer(name),pointer(key))).context(path)?);
+                } else { bail!(Diagnostic::error("motion.spinelessTrack",name,format!("/motion/clips/{}/{field}/{}",pointer(name),pointer(key)),"unsupported spineless track",Some(json!(key)),json!({"type":"string","pattern":"^(bone:.+\\.(rotation|translation)|shape:.+)$"}))); }
             }
         }
         let path = root_path(name, spec)?;
@@ -60,9 +60,9 @@ impl Direct {
         ensure!(duration.is_finite() && duration > 0. && (duration as f32).is_finite() && duration as f32 > 0.,
             "{at}.length: expected positive duration that fits glTF numbers");
         let frames = (duration * fps).round().max(2.);
-        ensure!((frames+1.) * names.len() as f64 <= 8_000_000., "{at}: more than 8 million bone samples");
+        ensure!((frames+1.) * names.len() as f64 <= 8_000_000., Diagnostic::error("motion.boneSampleLimit",name,format!("/motion/clips/{}/length",pointer(name)),"bone sample budget exceeded",Some(json!((frames+1.)*names.len() as f64)),json!({"type":"number","maximum":8000000})));
         ensure!(duration as f32 / frames as f32 > 0., "{at}: key times are too short to distinguish in glTF");
-        if let Some(path) = &path { ensure!((path.last().unwrap()[0] - duration).abs() < 1e-9, "{at}.rootMotion: last key must equal clip length {duration}"); }
+        if let Some(path) = &path { root_end(name,path,duration)?; }
         let looped = match spec.get("loop") {
             None => false,
             Some(v) => v.as_bool().with_context(|| format!("{at}.loop: expected true or false"))?,
@@ -72,23 +72,20 @@ impl Direct {
         let ops = if let Some(rows) = spec.get("ops") {
             let rows = rows.as_array().with_context(|| format!("{at}.ops: expected an array"))?;
             for (i, op) in rows.iter().enumerate() {
-                ensure!(j::s(op, "op") != Some("follow"),
-                    "{at}.ops[{i}].op: spineless clips currently support hold, plant and release, not follow; use authored bone rotation or translation keys with chain and delay to pass the movement down the chain");
-                ensure!(matches!(j::s(op, "op"), Some("hold" | "plant" | "release")),
-                    "{at}.ops[{i}].op: spineless clips currently support hold, plant and release; use direct bone tracks for other authored motion");
+                ensure!(matches!(j::s(op,"op"),Some("hold"|"plant"|"release")),Diagnostic::error("motion.spinelessOp",name,format!("/motion/clips/{}/ops/{i}/op",pointer(name)),"unsupported spineless op",op.get("op").cloned(),json!({"enum":["hold","plant","release"]})));
             }
             let table = gb_rig::joint_limits::JointTable::new(asset, recipe)?;
             let rig = AnimRig::authored_context(asset, recipe, table)?;
             for (i, op) in rows.iter().enumerate().filter(|(_, o)| matches!(j::s(o, "op"), Some("plant" | "release"))) {
                 let key = j::s(op, "limb").unwrap_or("");
                 ensure!(rig.limbs.iter().any(|l| l.key == key && l.role == "leg" && l.contacts.is_some()),
-                    "{at}.ops[{i}].limb: {key:?} is not a declared ground support with heel and toe contacts; use hold for other limbs");
+                    Diagnostic::error("motion.spinelessSupport",name,format!("/motion/clips/{}/ops/{i}/limb",pointer(name)),"not a declared ground support",op.get("limb").cloned(),json!({"enum":rig.limbs.iter().filter(|l|l.role=="leg"&&l.contacts.is_some()).map(|l|&l.key).collect::<Vec<_>>() })));
             }
             super::super::ops::compile_checked(&rig, &parents, name, spec, false, duration, looped)?.map(|ops| (rig, ops))
         } else { None };
         let sliding = looped && ops.as_ref().is_some_and(|(_, c)| c.ops.iter().any(|o| o.hold.as_ref().is_some_and(|h| h.at.as_ref().is_some_and(|w| w.slides()))));
         let frames = if sliding { frames.max(MIN_CYCLE_KEYS as f64) } else { frames };
-        ensure!((frames+1.) * names.len() as f64 <= 8_000_000., "{at}: more than 8 million bone samples");
+        ensure!((frames+1.) * names.len() as f64 <= 8_000_000., Diagnostic::error("motion.boneSampleLimit",name,format!("/motion/clips/{}/length",pointer(name)),"bone sample budget exceeded",Some(json!((frames+1.)*names.len() as f64)),json!({"type":"number","maximum":8000000})));
         ensure!(duration as f32 / frames as f32 > 0., "{at}: key times are too short to distinguish in glTF");
         Ok(Self { bones, names, shape_names, duration, frames: frames as usize, looped, ground, path, ops })
     }
@@ -158,7 +155,7 @@ impl Direct {
                 super::super::hold::prepare_loop_paths(&mut ops, &rig, sub(trans[self.frames][0], trans[0][0]));
             }
             let felt = rig.felt.get(&name).map_or(&[][..], |f| f);
-            let solved = super::super::hold::apply(&rig, parents, &ops, duration, self.looped, &mut quats, &mut trans, &scales, &shapes, felt)
+            let solved = super::super::hold::apply(&rig, parents, &ops, duration, self.looped, &mut quats, &mut trans, &scales, &shapes, felt,&name)
                 .with_context(|| format!("clip {name}"))?;
             rig.links.apply(&mut quats, &mut trans, &scales);
             let holds = super::super::hold::report(&rig, parents, &ops, &solved, duration, self.looped, &quats, &trans, &scales, &shapes, felt);

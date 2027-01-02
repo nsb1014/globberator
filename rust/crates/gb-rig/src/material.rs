@@ -167,60 +167,61 @@ pub fn covers(recipe: &Value, scene: &Scene) -> Result<Vec<Cover>> {
     let mut out = vec![];
     let Some(all) = recipe.get("material") else { return Ok(out) };
     let rid = json::s(recipe, "name").unwrap_or("recipe");
-    let bad = |path: String, message: String, fix: &str| err("recipe.invalidField", rid, path, message, fix);
-    let all = all.as_object().ok_or_else(|| bad("/material".into(), "material is an object".into(), "Write {\"NAME\": {\"color\": [r, g, b]}}"))?;
+    let bad = |path: String, message: String, received: Option<Value>, allowed: Value| err("recipe.invalidField", rid, path, message, received, allowed);
+    let all = all.as_object().ok_or_else(|| bad("/material".into(), "material is an object".into(), Some(all.clone()), serde_json::json!({"type":"object"})))?;
     for (name, v) in all {
-        let root = format!("/material/{name}");
-        if !v.is_object() { return Err(bad(root, "a material layer is an object".into(), "Write {\"color\": [r, g, b]}")); }
+        let root = format!("/material/{}", gb_core::diagnostic::pointer(name));
+        if !v.is_object() { return Err(bad(root, "a material layer is an object".into(), Some(v.clone()), serde_json::json!({"type":"object"}))); }
         unknown(v, &KEYS, &root, rid, "a material layer")?;
         let n = |key: &str, default: f64, lo: f64, hi: f64| number(v, key, &root, name, default, lo, hi);
         let pattern = match v.get("pattern") {
             None => Pattern::Tint,
             Some(value) => match value.as_str().and_then(|name| PATTERNS.iter().position(|p| *p == name)) {
                 Some(i) => [Pattern::Plain, Pattern::Scales, Pattern::Fur, Pattern::Wrinkles][i],
-                None => return Err(bad(format!("{root}/pattern"), format!("no pattern {}", v["pattern"]), &format!("Use one of: {}", PATTERNS.join(", ")))),
+                None => return Err(bad(format!("{root}/pattern"), format!("no pattern {}", v["pattern"]), v.get("pattern").cloned(), serde_json::json!({"enum":PATTERNS}))),
             },
         };
         if !pattern.tiled() {
             if let Some(k) = ["size", "length", "depth", "flow", "vary"].iter().find(|k| v.get(**k).is_some()) {
-                return Err(bad(format!("{root}/{k}"), format!("{k} does nothing without tiles"), "The field requires pattern scales, fur or wrinkles"));
+                return Err(bad(format!("{root}/{k}"), format!("{k} does nothing without tiles"), v.get(*k).cloned(), serde_json::json!({"not":{}})));
             }
-            if pattern == Pattern::Tint && v.get("color").is_none() && v.get("roughness").is_none() && v.get("aoStrength").is_none() { return Err(bad(root, "this layer changes nothing".into(), "A tint layer requires color, roughness, or aoStrength")); }
+            if pattern == Pattern::Tint && v.get("color").is_none() && v.get("roughness").is_none() && v.get("aoStrength").is_none() { return Err(bad(root, "this layer changes nothing".into(), Some(v.clone()), serde_json::json!({"description":"tint layer has color, roughness or aoStrength"}))); }
         } else if v.get("size").is_none() {
-            return Err(bad(format!("{root}/size"), "a pattern needs a size".into(), "Give the width of one scale, tuft or plate of skin in recipe units"));
+            return Err(bad(format!("{root}/size"), "a pattern needs a size".into(), None, serde_json::json!({"type":"number","minimum":1e-4,"maximum":10.0})));
         }
         let size = n("size", 0.0, 1e-4, 10.0)?;
         let length = n("length", size * match pattern { Pattern::Fur => 6.0, Pattern::Wrinkles => 1.0, _ => 1.2 }, 1e-4, 10.0)?;
-        if pattern.tiled() && !(0.25..=20.0).contains(&(length / size)) { return Err(bad(format!("{root}/length"), format!("a length of {length} does not suit a size of {size}"), "length/size must be within 0.25..20")); }
+        if pattern.tiled() && !(0.25..=20.0).contains(&(length / size)) { return Err(bad(format!("{root}/length"), format!("a length of {length} does not suit a size of {size}"), Some(serde_json::json!(length)), serde_json::json!({"type":"number","minimum":0.25*size,"maximum":20.0*size}))); }
         let depth = n("depth", size * match pattern { Pattern::Fur => 0.4, Pattern::Wrinkles => 0.12, _ => 0.2 }, 0.0, 1.0)?;
         let triple = |key: &str| -> Result<Option<V3>> {
             v.get(key).map(|x| json::v3(x).filter(|p| x.as_array().is_some_and(|a| a.len() == 3) && p.iter().all(|c| c.is_finite()))
-                .ok_or_else(|| bad(format!("{root}/{key}"), format!("{key} must be three numbers, got {x}"), "Supply [x, y, z]"))).transpose()
+                .ok_or_else(|| bad(format!("{root}/{key}"), format!("{key} must be three numbers, got {x}"), Some(x.clone()), crate::sculpt::vector_schema(3)))).transpose()
         };
         let color = triple("color")?;
-        if color.is_some_and(|c| c.iter().any(|x| !(0.0..=1.0).contains(x))) { return Err(bad(format!("{root}/color"), "a color's red, green and blue go from 0 to 1".into(), "Divide 0 to 255 values by 255")); }
+        if color.is_some_and(|c| c.iter().any(|x| !(0.0..=1.0).contains(x))) { return Err(bad(format!("{root}/color"), "a color's red, green and blue go from 0 to 1".into(), v.get("color").cloned(), serde_json::json!({"type":"array","minItems":3,"maxItems":3,"items":serde_json::json!({"type":"number","minimum":0.0,"maximum":1.0})}))); }
         let flow = triple("flow")?;
-        if flow.is_some_and(|f| len(f) < 1e-9) { return Err(bad(format!("{root}/flow"), "flow has no direction".into(), "Give the way the tips point")); }
+        if flow.is_some_and(|f| len(f) < 1e-9) { return Err(bad(format!("{root}/flow"), "flow has no direction".into(), v.get("flow").cloned(), serde_json::json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"description":"nonzero direction"}))); }
         let patches = match v.get("patches") {
             None => None,
             Some(b) => {
                 let at = format!("{root}/patches");
-                if !b.is_object() { return Err(bad(at, "patches is an object".into(), "Write {\"size\": 0.2, \"share\": 0.4}")); }
+                if !b.is_object() { return Err(bad(at, "patches is an object".into(), Some(b.clone()), serde_json::json!({"type":"object"}))); }
                 unknown(b, &PATCH_KEYS, &at, rid, "a layer's patches")?;
-                if b.get("size").is_none() { return Err(bad(format!("{at}/size"), "patches need a size".into(), "Give about how wide one is, in recipe units")); }
+                if b.get("size").is_none() { return Err(bad(format!("{at}/size"), "patches need a size".into(), None, serde_json::json!({"type":"number","minimum":1e-4,"maximum":100.0}))); }
                 let n = |key: &str, default: f64, lo: f64, hi: f64| number(b, key, &at, name, default, lo, hi);
                 let size = n("size", 0.0, 1e-4, 100.0)?;
                 let along = match b.get("along") { None => [0.0, -1.0, 0.0], Some(x) => json::v3(x).filter(|d| x.as_array().is_some_and(|a| a.len() == 3) && d.iter().all(|c| c.is_finite()) && len(*d) > 1e-9)
-                    .ok_or_else(|| bad(format!("{at}/along"), format!("along is a direction, got {x}"), "Supply [x, y, z]"))? };
-                let seed = b.get("seed").map_or(Ok(0), |s| s.as_u64().ok_or_else(|| bad(format!("{at}/seed"), "seed is a whole number".into(), "seed is an unsigned integer")))?;
+                    .ok_or_else(|| bad(format!("{at}/along"), format!("along is a direction, got {x}"), Some(x.clone()), serde_json::json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"description":"nonzero direction"})))? };
+                let seed = b.get("seed").map_or(Ok(0), |s| s.as_u64().ok_or_else(|| bad(format!("{at}/seed"), "seed is a whole number".into(), Some(s.clone()), serde_json::json!({"type":"integer","minimum":0}))))?;
                 Some(Patches::new(size, norm(along), n("length", size, 1e-4, 100.0)?, n("share", 0.5, 0.02, 0.98)?, n("edge", 0.4, 0.0, 1.0)?, seed))
             }
         };
         let mut on = vec![];
         for (i, w) in v.get("on").map(|o| o.as_array().cloned().unwrap_or_else(|| vec![o.clone()])).unwrap_or_default().iter().enumerate() {
+            let raw=w;
             let w = w.as_str().unwrap_or("");
             let found: Vec<String> = scene.regions.iter().filter(|r| *r == w || r.strip_suffix("_L").or_else(|| r.strip_suffix("_R")) == Some(w)).cloned().collect();
-            if found.is_empty() { return Err(bad(format!("{root}/on/{i}"), format!("no region {w:?}"), &format!("Name one or more of: {}", scene.regions.join(", ")))); }
+            if found.is_empty() { return Err(bad(if v["on"].is_array(){format!("{root}/on/{i}")}else{format!("{root}/on")}, format!("no region {w:?}"), Some(raw.clone()), serde_json::json!({"enum":scene.regions}))); }
             on.extend(found);
         }
         let radius = n("radius", 2.0 * scene.voxel, 1e-6, 10.0)?;
@@ -232,7 +233,7 @@ pub fn covers(recipe: &Value, scene: &Scene) -> Result<Vec<Cover>> {
                 masks.push(mask(scene, m, &f, radius, falloff + 2.0 * scene.voxel, &format!("{root}/mask"), name, suffix)?);
             }
         } else if let Some(k) = ["frame", "radius", "falloff", "pair"].iter().find(|k| v.get(**k).is_some()) {
-            return Err(bad(format!("{root}/{k}"), format!("{k} does nothing without a mask"), "The field requires a mask"));
+            return Err(bad(format!("{root}/{k}"), format!("{k} does nothing without a mask"), v.get(*k).cloned(), serde_json::json!({"not":{}})));
         }
         out.push(Cover { name: name.clone(), on, masks, falloff, protect: protect(scene, v, &root, name)?, strength: n("strength", 1.0, 0.0, 1.0)?, color,
             roughness: v.get("roughness").map(|_| n("roughness", 0.85, 0.0, 1.0)).transpose()?,
@@ -279,12 +280,16 @@ mod field_fact_tests {
         let p = c.patches.as_ref().unwrap();
         assert_eq!((p.size,p.length,p.share,p.seed),(0.2,0.3,0.4,1));
         layer["patches"]["unknown"] = j!(1);
-        let e = resolved(layer.clone()).err().unwrap().to_string();
-        assert!(e.contains("unknown"), "{e}");
+        let e = resolved(layer.clone()).err().unwrap();
+        let d = e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str(),d.received.as_ref()),("recipe.unknownField","/material/test/patches/unknown",Some(&j!("unknown"))));
+        assert_eq!(d.allowed,j!({"enum":["size","share","edge","along","length","seed"]}));
         layer["patches"].as_object_mut().unwrap().shift_remove("unknown");
         layer["metallic"] = j!(0.5);
-        let e = resolved(layer).err().unwrap().to_string();
-        assert!(e.contains("metallic"), "{e}");
+        let e = resolved(layer).err().unwrap();
+        let d = e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str(),d.received.as_ref()),("recipe.unknownField","/material/test/metallic",Some(&j!("metallic"))));
+        assert_eq!(d.allowed,j!({"enum":["on","frame","mask","protect","radius","falloff","pair","color","roughness","aoStrength","vary","pattern","size","length","depth","flow","strength","patches","note"]}));
     }
 
     #[test]

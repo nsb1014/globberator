@@ -174,11 +174,11 @@ fn current(preset: &Value, r: &Value) -> Result<(Value, Value, Vec<String>)> {
 /// everything the preset has now, or a better version would be lost.
 pub fn may_replace(recipe: &Value, file: &str, id: &str, preset: &Value) -> Result<()> {
     let (index, row) = j::arr(recipe, "presets").iter().enumerate().find(|(_,r)| r["preset"] == file && r["as"] == id && r["kind"] == preset["kind"])
-        .with_context(|| format!("{id} is not a tracked copy of {file}; changes from the preset cannot be distinguished"))?;
+        .ok_or_else(||gb_core::diagnostic::Diagnostic::error("preset.untrackedCopy",id,"/presets","not a tracked copy",Some(json!({"preset":file,"as":id,"kind":preset["kind"]})),json!({"relation":"matching tracked copy exists"})))?;
     ensure!(row.get("remap").is_none(), "{id} uses remapped names; replacement requires a tracked copy with the preset's original names");
     if current(preset, row)?.0 != row["base"] {
         return Err(gb_core::diagnostic::Diagnostic::error("preset.staleTrackedBase", id, format!("/presets/{index}/base"),
-            format!("{file} has changed since {id} took it"), "Replacement requires a matching tracked base").into());
+            format!("{file} has changed since {id} took it"), Some(row["base"].clone()), json!({"const":current(preset,row)?.0})).into());
     }
     Ok(())
 }

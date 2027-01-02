@@ -775,7 +775,20 @@ fn mistakes_are_named() {
         (json!({"copy": "strike", "timing": [[0, 0], [1e-6, 1]]}), "too close"),
         (json!({"copy": "strike", "ops": []}), "takes only"),
     ] {
-        let e = format!("{:#}", build(recipe(json!({"bad": spec}))).err().unwrap());
-        assert!(e.contains(say), "{say}: {e}");
+        let e=build(recipe(json!({"bad":spec}))).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{say}: {e:#}"));assert!(d.path.starts_with("/motion/clips/"));assert!(d.received.is_some());assert!(d.allowed.is_object());
+        match say {
+            "nothing"=>{assert_eq!(d.code,"motion.copySource");assert_eq!(d.received,Some(json!("nothing")));},
+            "circle"=>assert_eq!(d.code,"motion.copyCycle"),
+            "speed"=>{assert_eq!(d.code,"motion.copySpeed");assert_eq!(d.received.as_ref().and_then(Value::as_f64),Some(0.));},
+            "one of speed, length and timing"=>{assert_eq!(d.code,"motion.copyTimingChoice");assert_eq!(d.allowed["maxItems"],1);},
+            "must go up"=>{assert_eq!(d.code,"motion.copyTimingOrder");assert_eq!(d.path,"/motion/clips/bad/timing/1/0");},
+            "does not loop"=>assert_eq!(d.code,"motion.copySourceTime"),
+            "source timing endpoints do not close"=>assert_eq!(d.code,"motion.copyLoop"),
+            "more than 8 million bone samples: estimated"|"8 million"=>assert!(matches!(d.code,"motion.copyBoneBudget"|"motion.keyBudget"|"motion.aggregateBudget")),
+            "too short"=>assert_eq!(d.code,"motion.copyKeyGap"),
+            "too close"=>assert_eq!(d.code,"motion.copyTimingGap"),
+            "takes only"=>{assert_eq!(d.code,"motion.copyField");assert_eq!(d.received,Some(json!("ops")));},
+            _=>unreachable!(),
+        }
     }
 }

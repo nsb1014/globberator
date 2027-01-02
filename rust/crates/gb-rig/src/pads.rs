@@ -64,22 +64,22 @@ pub struct Pad {
 pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Pad>> {
     let Some(all) = recipe.get("pads") else { return Ok(vec![]) };
     let rid = json::s(recipe, "name").unwrap_or("recipe");
-    let bad = |path: String, message: &str, fix: &str| err("recipe.invalidField", rid, path, message.into(), fix);
+    let bad = |path: String, message: &str, received: Option<Value>, allowed: Value| err("recipe.invalidField", rid, path, message.into(), received, allowed);
     let mut out = vec![];
-    for (name, v) in all.as_object().ok_or_else(|| bad("/pads".into(), "pads is an object", "Write {\"NAME\": {\"depth\": 0.04}}"))? {
+    for (name, v) in all.as_object().ok_or_else(|| bad("/pads".into(), "pads is an object", Some(all.clone()), serde_json::json!({"type":"object"})))? {
         let root = format!("/pads/{}", gb_core::diagnostic::pointer(name));
-        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') { return Err(bad(root, "a pad's name is letters, digits and _", "Rename it")); }
-        if !v.is_object() { return Err(bad(root, "a pad is an object", "Write {\"depth\": 0.04}")); }
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') { return Err(bad(root, "a pad's name is letters, digits and _", Some(serde_json::json!(name)), serde_json::json!({"type":"string","pattern":"^[A-Za-z0-9_]+$"}))); }
+        if !v.is_object() { return Err(bad(root, "a pad is an object", Some(v.clone()), serde_json::json!({"type":"object"}))); }
         unknown(v, &KEYS, &root, rid, "a pad")?;
         let n = |key: &str, default: f64, lo: f64, hi: f64| number(v, key, &root, name, default, lo, hi);
-        if v.get("depth").is_none() { return Err(bad(format!("{root}/depth"), "a pad needs a depth: how far its skin can be pressed in", "Add depth, in recipe units")); }
+        if v.get("depth").is_none() { return Err(bad(format!("{root}/depth"), "a pad needs a depth: how far its skin can be pressed in", None, serde_json::json!({"type":"number","minimum":1e-6,"maximum":10.0}))); }
         let depth = n("depth", 0.0, 1e-6, 10.0)?;
         let radius = n("radius", 2.0 * scene.voxel, 1e-6, 10.0)?;
         let falloff = n("falloff", (6.0 * scene.voxel).max(2.0 * depth), 1e-6, 10.0)?;
         let count = n("count", 4.0, 1.0, 16.0)?;
-        if count.fract() != 0.0 { return Err(bad(format!("{root}/count"), "count is a whole number", "Use 1 to 16")); }
+        if count.fract() != 0.0 { return Err(bad(format!("{root}/count"), "count is a whole number", Some(serde_json::json!(count)), serde_json::json!({"type":"integer","minimum":1,"maximum":16}))); }
         let down = match v.get("down") { None => [0.0, -1.0, 0.0], Some(d) => json::v3(d).filter(|d| len(*d) > 1e-9).map(norm)
-            .ok_or_else(|| bad(format!("{root}/down"), "down is a direction", "Write [x, y, z]: the way the pad faces the ground, in the rest pose"))? };
+            .ok_or_else(|| bad(format!("{root}/down"), "down is a direction", v.get("down").cloned(), serde_json::json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"description":"nonzero direction"})))? };
         let firm = protect(scene, v, &root, name)?;
         let whole = json!({"region": "body"});
         for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
@@ -130,7 +130,7 @@ pub(crate) fn apply(asset: &mut Asset) -> Result<()> {
     let pads = asset.layout.pads.clone();
     for pad in &pads {
         if let Some(s) = asset.layout.shapes.iter().find(|s| s.name.starts_with("pad_")) {
-            return Err(err("recipe.invalidField", &s.name, format!("/shapes/{}", s.name), "names that start with pad_ belong to pads".into(), "Rename the shape"));
+            return Err(err("recipe.invalidField", &s.name, format!("/shapes/{}", s.name), "names that start with pad_ belong to pads".into(), Some(serde_json::json!(s.name)), serde_json::json!({"type":"string","not":{"pattern":"^pad_"}})));
         }
         let (moves, row) = flatten(asset, pad)?;
         asset.shapes.extend(moves.into_iter().enumerate().map(|(k, moves)| {
@@ -166,12 +166,12 @@ fn flatten(asset: &Asset, pad: &Pad) -> Result<(Vec<Vec<[f32; 3]>>, Value)> {
     let clay = asset.mesh_start.first().copied().unwrap_or(n);
     let on: Vec<f64> = (0..clay).into_par_iter().map(|v| pad.share(asset, v)).collect();
     let core: Vec<usize> = (0..clay).filter(|&v| on[v] > BEARS).collect();
-    if core.len() < 3 { return Err(err("pads.missesSkin", &pad.name, path, "the mask misses the skin".into(), &format!("Mask has {} qualifying skin vertices; at least 3 required", core.len()))); }
+    if core.len() < 3 { return Err(err("pads.missesSkin", &pad.name, path, "the mask misses the skin".into(), Some(serde_json::json!(core.len())), serde_json::json!({"type":"integer","minimum":3}))); }
     let up = scale(pad.down, -1.0);
     let tall = |v: usize| dot(at(v), up);
     let (lo, hi) = core.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), &v| (a.min(tall(v)), b.max(tall(v))));
     if pad.depth > MOST * (hi - lo) {
-        return Err(err("pads.tooDeep", &pad.name, format!("{path}/depth"), format!("a depth of {} is most of the skin's own thickness, {:.4}", pad.depth, hi - lo), &format!("Maximum depth for this local thickness is {:.4}", MOST * (hi - lo))));
+        return Err(err("pads.tooDeep", &pad.name, format!("{path}/depth"), format!("a depth of {} is most of the skin's own thickness, {:.4}", pad.depth, hi - lo), Some(serde_json::json!(pad.depth)), serde_json::json!({"type":"number","maximum":MOST*(hi-lo)})));
     }
     let long = longest(&core.iter().map(|&v| at(v)).collect::<Vec<_>>(), up);
     let across = cross(up, long);

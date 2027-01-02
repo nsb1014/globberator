@@ -1,4 +1,5 @@
 use serde::Serialize;
+use serde_json::{json, Value};
 use std::fmt::{Display, Formatter};
 
 /// A machine-readable finding with a JSON Pointer into the source recipe.
@@ -9,7 +10,9 @@ pub struct Diagnostic {
     pub id: String,
     pub path: String,
     pub message: String,
-    pub fix: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub received: Option<Value>,
+    pub allowed: Value,
 }
 
 impl Diagnostic {
@@ -18,7 +21,8 @@ impl Diagnostic {
         id: impl Into<String>,
         path: impl Into<String>,
         message: impl Into<String>,
-        fix: impl Into<String>,
+        received: Option<Value>,
+        allowed: Value,
     ) -> Self {
         Self {
             code,
@@ -26,7 +30,8 @@ impl Diagnostic {
             id: id.into(),
             path: path.into(),
             message: message.into(),
-            fix: fix.into(),
+            received,
+            allowed,
         }
     }
 }
@@ -38,9 +43,10 @@ impl Diagnostic {
         id: impl Into<String>,
         path: impl Into<String>,
         message: impl Into<String>,
-        fix: impl Into<String>,
+        received: Option<Value>,
+        allowed: Value,
     ) -> Self {
-        Self { severity: "warning", ..Self::error(code, id, path, message, fix) }
+        Self { severity: "warning", ..Self::error(code, id, path, message, received, allowed) }
     }
 }
 
@@ -48,8 +54,8 @@ impl Display for Diagnostic {
     fn fmt(&self, out: &mut Formatter<'_>) -> std::fmt::Result {
         write!(
             out,
-            "{} {}: {}. {}",
-            self.code, self.path, self.message, self.fix
+            "{} {}: {}",
+            self.code, self.path, self.message
         )
     }
 }
@@ -61,12 +67,12 @@ pub fn pointer(token: &str) -> String {
 }
 
 /// Deliberately removed automatic gait input, not an unknown option.
-pub fn removed_support_schedule(name: &str) -> Diagnostic {
+pub fn removed_support_schedule(name: &str, received: Option<Value>) -> Diagnostic {
     Diagnostic::error("motion.removedSupportSchedule", name, format!("/motion/clips/{}/supportSchedule", pointer(name)),
         format!("motion.clips.{name}.supportSchedule was removed; automatic gait generation is not supported"),
-        "Clip field schema: globberator describe --field motion.clips")
+        received, json!({"not":{}}))
 }
-pub fn removed_gait_control(id: &str, path: &str, dotted: &str) -> Diagnostic {
+pub fn removed_gait_control(id: &str, path: &str, dotted: &str, received: Option<Value>) -> Diagnostic {
     Diagnostic::error("motion.removedGaitControl", id, path, format!("{dotted} was removed with automatic gait generation"),
-        "Clip field schema: globberator describe --field motion.clips")
+        received, json!({"not":{}}))
 }

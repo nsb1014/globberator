@@ -8,7 +8,10 @@ mod bodies;
 
 fn error_json(error: &anyhow::Error) -> serde_json::Value {
     let mut result = serde_json::json!({"error": format!("{error:#}")});
-    if let Some(diagnostic) = error.downcast_ref::<gb_core::diagnostic::Diagnostic>() {
+    if let Some(diagnostic) = error.downcast_ref::<gb_core::diagnostic::Diagnostic>().or_else(|| error.chain().find_map(|cause| {
+        cause.downcast_ref::<gb_core::diagnostic::Diagnostic>().or_else(||
+            cause.downcast_ref::<std::io::Error>().and_then(|io| io.get_ref()?.downcast_ref()))
+    })) {
         result["diagnostic"] = serde_json::json!(diagnostic);
     }
     result
@@ -67,7 +70,7 @@ fn main() {
         return;
     }
     if argv[0] == "mcp" {
-        if let Err(e) = gb_core::file_access::initialize_mcp(&argv[1..]).map_err(anyhow::Error::from).and_then(|_| mcp::serve()) { eprintln!("{}", serde_json::json!({"error": e.to_string()})); std::process::exit(1); }
+        if let Err(e) = gb_core::file_access::initialize_mcp(&argv[1..]).map_err(anyhow::Error::from).and_then(|_| mcp::serve()) { eprintln!("{}", error_json(&e)); std::process::exit(1); }
         return;
     }
     match gb_tools::cmd::dispatch(&argv) {

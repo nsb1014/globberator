@@ -1,8 +1,8 @@
 //! GLB validation: a structural check in Rust, plus the Khronos validator
 //! when Node and tools/node_modules are available.
 use crate::import::{harmless, list, worlds};
-use anyhow::{bail, ensure, Context, Result};
-use gb_core::json as j;
+use anyhow::Result;
+use gb_core::{json as j,diagnostic::{Diagnostic,pointer}};
 use gb_gltf::Glb;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -16,9 +16,10 @@ pub fn structural(bytes: &[u8]) -> Vec<String> {
 /// The native writer has no external or extension-only accessor storage.
 /// When inspecting another tool's file, distinguish data outside this reader's
 /// coverage from malformed embedded data. Khronos validation remains separate.
-fn structural_glb(glb: &Glb, outside: bool) -> (Vec<String>, Vec<String>) {
+fn structural_glb(glb: &Glb, outside: bool) -> (Vec<String>, Vec<String>, Vec<Diagnostic>) {
     let mut issues = vec![];
     let mut unmeasured = vec![];
+    let mut diagnostics=vec![];
     let mut unavailable = std::collections::HashSet::new();
     let acc = glb.json["accessors"].as_array().map(|a| a.len()).unwrap_or(0);
     let compressed = glb.json["extensionsRequired"].as_array().is_some_and(|a|
@@ -36,22 +37,24 @@ fn structural_glb(glb: &Glb, outside: bool) -> (Vec<String>, Vec<String>) {
         match glb.read(i) {
             Ok((values, components)) => {
                 if let Some(k) = values.iter().position(|v| !v.is_finite()) {
-                    issues.push(format!("accessor {i}: nonfinite value at element {}, component {}", k / components, k % components));
+                    let d=Diagnostic::error("glb.nonfiniteAccessor","accessor",format!("/accessors/{i}"),"Accessor contains nonfinite value",
+                        Some(json!({"element":k/components,"component":k%components,"value":values[k].to_string()})),json!({"type":"number","finite":true}));
+                    issues.push(d.to_string());diagnostics.push(d);
                 }
             }
             Err(e) => {
                 // A GLB may reference an external buffer; no reader or
                 // validator callback here follows file or network URIs.
                 let why = e.to_string();
-                if outside && (why.contains("stored outside the GLB") || why.contains("conventional fallback buffer")) {
+                if outside && e.downcast_ref::<Diagnostic>().is_some_and(|d|matches!(d.code,"glb.externalBuffer"|"glb.meshoptFallback")) {
                     unavailable.insert(i);
                     unmeasured.push(format!("accessor {i}: {why}"));
-                } else { issues.push(format!("accessor {i}: {why}")); }
+                } else { issues.push(format!("accessor {i}: {why}")); if let Some(d)=e.downcast_ref::<Diagnostic>(){diagnostics.push(d.clone());} }
             }
         }
     }
     for (mi, m) in glb.json["meshes"].as_array().into_iter().flatten().enumerate() {
-        for p in m["primitives"].as_array().into_iter().flatten() {
+        for (pi,p) in m["primitives"].as_array().into_iter().flatten().enumerate() {
             let n = p["attributes"]["POSITION"].as_u64().map(|a| glb.json["accessors"][a as usize]["count"].as_u64().unwrap_or(0)).unwrap_or(0);
             if let Some(ia) = p["indices"].as_u64() {
                 let id = ia as usize;
@@ -86,11 +89,14 @@ fn structural_glb(glb: &Glb, outside: bool) -> (Vec<String>, Vec<String>) {
                             continue;
                         }
                         if let Some(k) = w.iter().position(|v| *v < 0.0) {
-                            issues.push(format!("mesh {mi}: negative skin weight at vertex {}, influence {}", k / 4, k % 4));
+                            let d=Diagnostic::error("glb.negativeWeight","weight",format!("/accessors/{wa}"),"Negative skin weight",
+                                Some(json!({"vertex":k/4,"influence":k%4,"weight":w[k]})),json!({"weight":{"minimum":0}}));
+                            issues.push(d.to_string());diagnostics.push(d);
                         }
                         if single {
-                            if w.chunks_exact(4).any(|c| (c.iter().sum::<f64>() - 1.0).abs() > 2e-3) {
-                                issues.push(format!("mesh {mi}: weights not normalised"));
+                            if let Some((vertex,sum))=w.chunks_exact(4).map(|c|c.iter().sum::<f64>()).enumerate().find(|(_,sum)|(sum-1.).abs()>2e-3) {
+                                let d=Diagnostic::error("glb.weightSum","weight",format!("/accessors/{wa}"),"Skin weights are not normalized",Some(json!({"vertex":vertex,"sum":sum})),json!({"target":1,"absoluteTolerance":2e-3}));
+                                issues.push(d.to_string());diagnostics.push(d);
                             }
                         } else if let Some(sums) = &mut total {
                             for (sum, c) in sums.iter_mut().zip(w.chunks_exact(4)) { *sum += c.iter().sum::<f64>(); }
@@ -99,49 +105,58 @@ fn structural_glb(glb: &Glb, outside: bool) -> (Vec<String>, Vec<String>) {
                     Err(_) => { complete = false; }
                 }
             }
-            if complete && total.is_some_and(|sums|sums.iter().any(|v| (*v - 1.0).abs() > 2e-3)) {
-                issues.push(format!("mesh {mi}: weights not normalised"));
+            if complete {
+                if let Some((vertex,sum))=total.as_ref().and_then(|sums|sums.iter().copied().enumerate().find(|(_,sum)|(sum-1.).abs()>2e-3)) {
+                    let d=Diagnostic::error("glb.weightSum","weight",format!("/meshes/{mi}/primitives/{pi}/attributes"),"Skin weights are not normalized",Some(json!({"vertex":vertex,"sum":sum})),json!({"target":1,"absoluteTolerance":2e-3}));
+                    issues.push(d.to_string());diagnostics.push(d);
+                }
             }
         }
     }
-    (issues, unmeasured)
+    (issues, unmeasured, diagnostics)
 }
 
 /// Stored associations checked independently of whether the renderer can
 /// draw the declared geometry. This is not whole-spec glTF validation.
-fn reference_errors(doc: &Value) -> Vec<String> {
+fn reference_errors(doc: &Value) -> Vec<Diagnostic> {
     use crate::import::list;
     let mut issues = vec![];
-    if doc["asset"]["version"] != "2.0" { issues.push("asset.version is not glTF 2.0".into()); }
-    if let Err(e) = gb_gltf::hierarchy(doc, None) { issues.push(e.to_string()); }
+    if doc["asset"]["version"] != "2.0" {
+        issues.push(Diagnostic::error("glb.assetVersion","asset","/asset/version","Asset version is not glTF 2.0",doc["asset"].get("version").cloned(),json!({"const":"2.0"})));
+    }
+    if let Err(e) = gb_gltf::hierarchy(doc, None) {
+        if let Some(d)=e.downcast_ref::<Diagnostic>() {issues.push(d.clone());}
+    }
+    let reference=|path:String,v:&Value,table:&str|Diagnostic::error("glb.reference",table,path,"Referenced entry outside table",
+        Some(v.clone()),json!({"type":"integer","minimum":0,"exclusiveMaximum":list(doc,table).len(),"table":table}));
     let within = |v: &Value, table: &str| v.as_u64().and_then(|n|usize::try_from(n).ok()).is_some_and(|n|n<list(doc,table).len());
     for (i,n) in list(doc,"nodes").iter().enumerate() {
         for (key, table) in [("mesh","meshes"),("skin","skins"),("camera","cameras")] {
             if n.get(key).is_some_and(|v| !within(v,table)) {
-                issues.push(format!("node {i}: {key} reference is outside {table}"));
+                issues.push(reference(format!("/nodes/{i}/{key}"),&n[key],table));
             }
         }
     }
     if doc.get("scene").is_some_and(|v| !within(v,"scenes")) {
-        issues.push("default scene reference is outside scenes".into());
+        issues.push(reference("/scene".into(),&doc["scene"],"scenes"));
     }
     for (i,scene) in list(doc,"scenes").iter().enumerate() {
-        for n in list(scene,"nodes") {
-            if !within(n,"nodes") { issues.push(format!("scene {i}: root node reference is outside nodes")); }
+        for (k,n) in list(scene,"nodes").iter().enumerate() {
+            if !within(n,"nodes") { issues.push(reference(format!("/scenes/{i}/nodes/{k}"),n,"nodes")); }
         }
     }
     for (i,s) in list(doc,"skins").iter().enumerate() {
-        for v in list(s,"joints") {
-            if !within(v,"nodes") { issues.push(format!("skin {i}: joint reference is outside nodes")); }
+        for (k,v) in list(s,"joints").iter().enumerate() {
+            if !within(v,"nodes") { issues.push(reference(format!("/skins/{i}/joints/{k}"),v,"nodes")); }
         }
         for (key,table) in [("skeleton","nodes"),("inverseBindMatrices","accessors")] {
-            if s.get(key).is_some_and(|v| !within(v,table)) { issues.push(format!("skin {i}: {key} reference is outside {table}")); }
+            if s.get(key).is_some_and(|v| !within(v,table)) { issues.push(reference(format!("/skins/{i}/{key}"),&s[key],table)); }
         }
     }
     for (i,m) in list(doc,"meshes").iter().enumerate() {
         for (k,p) in list(m,"primitives").iter().enumerate() {
             if p.get("indices").is_some_and(|v| !within(v,"accessors")) {
-                issues.push(format!("mesh {i} primitive {k}: indices reference is outside accessors"));
+                issues.push(reference(format!("/meshes/{i}/primitives/{k}/indices"),&p["indices"],"accessors"));
             }
             // Additional influences are valid when both attributes of each
             // set exist. A lone JOINTS_n or WEIGHTS_n is a malformed
@@ -151,13 +166,13 @@ fn reference_errors(doc: &Value) -> Vec<String> {
                     let other=name.strip_prefix("JOINTS_").map(|n|format!("WEIGHTS_{n}"))
                         .or_else(||name.strip_prefix("WEIGHTS_").map(|n|format!("JOINTS_{n}")));
                     if let Some(other)=other.filter(|a|!attrs.contains_key(a)) {
-                        issues.push(format!("mesh {i} primitive {k}: {name} has no matching {other} attribute"));
+                        issues.push(Diagnostic::error("glb.pairedAttribute",name,format!("/meshes/{i}/primitives/{k}/attributes/{}",pointer(&other)),"Influence attribute is missing its pair",None,json!({"required":true,"pairedWith":name})));
                     }
                 }
             }
-            for attrs in std::iter::once(&p["attributes"]).chain(list(p,"targets").iter()) {
+            for (n,attrs) in std::iter::once(&p["attributes"]).chain(list(p,"targets").iter()).enumerate() {
                 for (key,v) in attrs.as_object().into_iter().flatten() {
-                    if !within(v,"accessors") { issues.push(format!("mesh {i} primitive {k}: {key} reference is outside accessors")); }
+                    if !within(v,"accessors") { let field=if n==0{"attributes".into()}else{format!("targets/{}",n-1)};issues.push(reference(format!("/meshes/{i}/primitives/{k}/{field}/{}",pointer(key)),v,"accessors")); }
                 }
             }
         }
@@ -167,16 +182,16 @@ fn reference_errors(doc: &Value) -> Vec<String> {
     let nodes = list(doc,"nodes");
     let scene = doc["scene"].as_u64().unwrap_or(0) as usize;
     let metadata = &doc["scenes"][scene]["extras"]["globberator"];
-    for socket in list(metadata,"sockets") {
+    for (i,socket) in list(metadata,"sockets").iter().enumerate() {
         let (Some(name),Some(host)) = (socket["name"].as_str(),socket["bone"].as_str()) else { continue };
         let found:Vec<_> = nodes.iter().enumerate().filter(|(_,n)| n["name"]==name).map(|(i,_)| i).collect();
         match found.as_slice() {
-            [] => issues.push(format!("export.missingSocket: {name}, expected parent {host}")),
+            [] => issues.push(Diagnostic::error("export.missingSocket",name,format!("/scenes/{scene}/extras/globberator/sockets/{i}"),"Socket missing",Some(json!(0)),json!({"count":1,"parent":host}))),
             [node] if !nodes.iter().any(|p|p["name"]==host &&
                 list(p,"children").iter().any(|c|c.as_u64()==Some(*node as u64))) =>
-                issues.push(format!("export.socketHost: {name}, expected parent {host}")),
+                issues.push(Diagnostic::error("export.socketHost",name,format!("/nodes/{node}"),"Socket host differs from metadata",Some(json!(nodes.iter().filter(|p|list(p,"children").iter().any(|c|c.as_u64()==Some(*node as u64))).map(|p|&p["name"]).collect::<Vec<_>>())),json!({"parent":host}))),
             [_] => {},
-            _ => issues.push(format!("export.ambiguousSocket: {name}, expected parent {host}")),
+            _ => issues.push(Diagnostic::error("export.ambiguousSocket",name,format!("/scenes/{scene}/extras/globberator/sockets/{i}"),"Socket name is ambiguous",Some(json!(found.len())),json!({"count":1,"parent":host}))),
         }
     }
     issues
@@ -243,10 +258,16 @@ mod tests {
         }
         let configured = |dir: &Path| locate_tools(Some(dir.as_os_str()), Some(&rust.join("globberator")), &out, &source);
         assert_eq!(configured(&tools).unwrap(), tools);
-        assert!(configured(Path::new("")).unwrap_err().contains("empty"));
-        assert!(configured(&rust).unwrap_err().contains("missing validate.mjs"));
+        let d=configured(Path::new("")).unwrap_err();
+        assert_eq!(d.code,"validator.emptyTools");
+        assert_eq!(d.received,Some(json!("")));
+        let d=configured(&rust).unwrap_err();
+        assert_eq!(d.code,"validator.scriptMissing");
+        assert_eq!(d.allowed["requiredFile"],"validate.mjs");
         fs::remove_file(deps.join("package.json")).unwrap();
-        assert!(configured(&tools).unwrap_err().contains("missing installed gltf-validator"));
+        let d=configured(&tools).unwrap_err();
+        assert_eq!(d.code,"validator.packageMissing");
+        assert_eq!(d.allowed["requiredFile"],"node_modules/gltf-validator/package.json");
     }
 
     #[test]
@@ -260,16 +281,18 @@ mod tests {
         assert!(reference_errors(&glb.json).is_empty());
         let read = reader_preflight(glb,&[]);
         assert_eq!(read["status"],"unsupported","{read}");
-        assert!(read["reason"].as_str().unwrap().contains("points"),"{read}");
+        assert_eq!(read["diagnostic"]["code"],"glb.primitiveMode");
+        assert_eq!(read["diagnostic"]["received"],0);
+        assert_eq!(read["diagnostic"]["allowed"]["const"],4);
     }
 
     #[test]
     fn validity_preserves_actual_socket_and_hierarchy_contracts() {
         let mut glb = Glb::parse(&triangle().to_glb().unwrap()).unwrap();
         glb.json["scenes"][0]["extras"] = json!({"globberator":{"sockets":[{"name":"socket_X","bone":"root"}]}});
-        assert!(reference_errors(&glb.json).iter().any(|e|e.contains("export.missingSocket")));
+        assert!(reference_errors(&glb.json).iter().any(|e|e.code=="export.missingSocket"));
         glb.json["nodes"][0]["children"] = json!([0]);
-        assert!(reference_errors(&glb.json).iter().any(|e|e.contains("cycle")));
+        assert!(reference_errors(&glb.json).iter().any(|e|e.code=="glb.hierarchyCycle"));
     }
 
     #[test]
@@ -315,8 +338,8 @@ mod tests {
         let bad_data = validate_file(&path,&[]).unwrap();
         assert_eq!(bad_data["valid"],false,"{bad_data}");
         assert!(bad_data["validation"]["errors"].as_u64().unwrap()>0,"{bad_data}");
-        assert!(bad_data["validation"]["messages"].as_array().unwrap().iter()
-            .any(|m|m.as_str().is_some_and(|m|m.contains("nonfinite value"))),"{bad_data}");
+        let d=bad_data["validation"]["diagnostics"].as_array().unwrap().iter().find(|d|d["code"]=="glb.nonfiniteAccessor").unwrap();
+        assert_eq!(d["received"],json!({"element":0,"component":0,"value":"NaN"}));
         assert_eq!(bad_data["readCompatibility"]["status"],"not assessed");
         assert_eq!(std::fs::read(&path).unwrap(),bad_glb);
         std::fs::write(&path,b"not a glb").unwrap();
@@ -324,8 +347,11 @@ mod tests {
         assert!(bad["validation"]["errors"].as_u64().unwrap()>0,"{bad}");
         assert_eq!(bad["valid"],false,"{bad}");
         assert_eq!(bad["requiredClipsReadable"],false,"{bad}");
-        assert_eq!(bad["validation"]["validator"],"structural only (Khronos not run: invalid GLB container)");
-        assert_eq!(bad["validation"]["messages"],json!(["GLB header: not a GLB file"]));
+        assert_eq!(bad["validation"]["diagnostics"][0]["code"],"glb.magic");
+        assert_eq!(bad["validation"]["errors"],1);
+        assert_eq!(bad["validation"]["diagnostics"][0]["path"],"/header/magic");
+        assert_eq!(bad["validation"]["diagnostics"][0]["received"],json!([110,111,116,32]));
+        assert_eq!(bad["validation"]["diagnostics"][0]["allowed"]["const"],json!([103,108,84,70]));
         assert_eq!(bad["readCompatibility"]["status"],"not assessed");
         assert_eq!(bad["unmeasuredRequiredClips"],json!(["missing"]));
         assert!(ensure_valid(&bad["validation"]).is_err());
@@ -339,14 +365,22 @@ mod tests {
         assert!(structural(&doc.to_glb().unwrap()).is_empty());
         doc.meshes[0].normals[5] = f32::NAN;
         doc.meshes[0].weights[4..8].copy_from_slice(&[-0.25, 1.25, 0., 0.]);
-        let issues = structural(&doc.to_glb().unwrap());
-        assert!(issues.iter().any(|e| e.contains("nonfinite value at element 1, component 2")), "{issues:?}");
-        assert!(issues.iter().any(|e| e.contains("negative skin weight at vertex 1, influence 0")), "{issues:?}");
-        assert!(!issues.iter().any(|e| e.contains("not normalised")), "{issues:?}");
+        let glb=Glb::parse(&doc.to_glb().unwrap()).unwrap();
+        let (_,_,diagnostics)=structural_glb(&glb,false);
+        let d=diagnostics.iter().find(|d|d.code=="glb.nonfiniteAccessor").unwrap();
+        assert_eq!(d.received,Some(json!({"element":1,"component":2,"value":"NaN"})));
+        let d=diagnostics.iter().find(|d|d.code=="glb.negativeWeight").unwrap();
+        assert_eq!(d.received,Some(json!({"vertex":1,"influence":0,"weight":-0.25})));
+        assert_eq!(d.allowed["weight"]["minimum"],0);
+        assert!(!diagnostics.iter().any(|e|e.code=="glb.weightSum"));
     }
 }
 
-const UNAVAILABLE: &str = "run npm ci --prefix rust/tools in a Globberator checkout, then set GLOBBERATOR_TOOLS to that rust/tools folder";
+const UNAVAILABLE: &str = "Khronos validator tools not found";
+fn validator_unavailable()->Diagnostic {
+    Diagnostic::warning("validator.notInstalled","Khronos","GLOBBERATOR_TOOLS",UNAVAILABLE,None,
+        json!({"optional":true,"requiredFiles":["validate.mjs","node_modules/gltf-validator/package.json"]}))
+}
 
 /// Recognize this Rust workspace, not merely a directory named "tools".
 /// The checkout (like an explicitly configured tools directory) must itself be trusted.
@@ -363,11 +397,13 @@ fn checkout(root: &Path) -> bool {
         && text.lines().any(|l| l.trim() == "[workspace]")
 }
 
-fn installed(dir: &Path) -> Result<(), &'static str> {
-    if !dir.is_dir() { Err("not a directory") }
-    else if !dir.join("validate.mjs").is_file() { Err("missing validate.mjs") }
-    else if !dir.join("node_modules/gltf-validator/package.json").is_file() { Err("missing installed gltf-validator") }
-    else { Ok(()) }
+fn installed(dir: &Path) -> Result<(), Diagnostic> {
+    let (code,file)=if !dir.is_dir(){("validator.toolsDirectory",None)}
+        else if !dir.join("validate.mjs").is_file(){("validator.scriptMissing",Some("validate.mjs"))}
+        else if !dir.join("node_modules/gltf-validator/package.json").is_file(){("validator.packageMissing",Some("node_modules/gltf-validator/package.json"))}
+        else{return Ok(())};
+    Err(Diagnostic::warning(code,"Khronos","GLOBBERATOR_TOOLS","Khronos validator tools unavailable",
+        Some(json!(dir)),json!({"directory":true,"requiredFile":file})))
 }
 
 /// Cargo outputs can live in profile/, profile/deps/, or the per-unit
@@ -389,14 +425,16 @@ fn cargo_profile(dir: &Path) -> Option<&Path> {
 
 /// A local build may use a separate CARGO_TARGET_DIR and/or target triple.
 /// Never probe the saved source path for a copy installed outside that build location.
-fn locate_tools(configured: Option<&std::ffi::OsStr>, exe: Option<&Path>, out_dir: &Path, source: &Path) -> Result<PathBuf, String> {
+fn locate_tools(configured: Option<&std::ffi::OsStr>, exe: Option<&Path>, out_dir: &Path, source: &Path) -> Result<PathBuf, Diagnostic> {
     if let Some(value) = configured {
-        if value.is_empty() { return Err("GLOBBERATOR_TOOLS is empty".into()); }
-        let dir = std::path::absolute(Path::new(value)).map_err(|e| format!("GLOBBERATOR_TOOLS: {e}"))?;
-        installed(&dir).map_err(|why| format!("GLOBBERATOR_TOOLS {}: {why}", dir.display()))?;
+        if value.is_empty() {
+            return Err(Diagnostic::warning("validator.emptyTools","Khronos","GLOBBERATOR_TOOLS","Khronos tools directory is empty",Some(json!("")),json!({"type":"string","minLength":1})));
+        }
+        let dir = std::path::absolute(Path::new(value)).map_err(|e|Diagnostic::warning("validator.toolsPath","Khronos","GLOBBERATOR_TOOLS",format!("Cannot resolve tools path: {e}"),Some(json!(Path::new(value))),json!({"directory":true})))?;
+        installed(&dir)?;
         return Ok(dir);
     }
-    let dir = exe.and_then(Path::parent).ok_or(UNAVAILABLE)?;
+    let dir = exe.and_then(Path::parent).ok_or_else(validator_unavailable)?;
     let profile = cargo_profile(dir).unwrap_or(dir);
     if Some(profile) == cargo_profile(out_dir) && checkout(source) {
         let tools = source.join("tools");
@@ -411,16 +449,17 @@ fn locate_tools(configured: Option<&std::ffi::OsStr>, exe: Option<&Path>, out_di
         let tools = root.join("tools");
         if checkout(&root) && installed(&tools).is_ok() { return Ok(tools); }
     }
-    Err(UNAVAILABLE.into())
+    Err(validator_unavailable())
 }
 
-fn tools_dir() -> Result<PathBuf, String> {
+fn tools_dir() -> Result<PathBuf, Diagnostic> {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).expect("gb-tools crate under rust/crates");
     let configured = std::env::var_os("GLOBBERATOR_TOOLS");
     // MCP can switch cwd to an asset project. Only the server launcher,
     // not a project-relative path, may select the executable validator.
     if gb_core::file_access::scoped() && configured.as_deref().is_some_and(|v| !v.is_empty() && !Path::new(v).is_absolute()) {
-        return Err("GLOBBERATOR_TOOLS must be an absolute trusted tools directory for MCP".into());
+        return Err(Diagnostic::warning("validator.relativeTools","Khronos","GLOBBERATOR_TOOLS","MCP validator tools path must be absolute",
+            configured.as_ref().map(|v|json!(Path::new(v))),json!({"absolute":true,"directory":true})));
     }
     locate_tools(configured.as_deref(), std::env::current_exe().ok().as_deref(), Path::new(env!("OUT_DIR")), source)
 }
@@ -450,7 +489,7 @@ pub fn validate_export_bytes(bytes: &[u8], name: &str) -> Value {
         Err(e) => vec![e.to_string()],
         Ok(glb) => {
             let mut issues = structural_glb(&glb, false).0;
-            issues.extend(reference_errors(&glb.json));
+            issues.extend(reference_errors(&glb.json).into_iter().map(|d|d.to_string()));
             issues.extend(socket_findings_doc(&glb.json).into_iter().map(|f| f.to_string()));
             if issues.is_empty() {
                 // Every clip we actually serialized must be readable. This
@@ -498,38 +537,52 @@ pub fn ensure_valid(report: &Value) -> anyhow::Result<()> {
 /// file does not hold, before anything is measured.
 pub(crate) fn readable(g: &Glb) -> Result<()> {
     let doc = &g.json;
-    if let Some(x) = list(doc, "extensionsRequired").iter().filter_map(Value::as_str).find(|x| !harmless(x)) {
-        bail!("the file needs {x}, which native review cannot read");
+    if let Some((i,x)) = list(doc, "extensionsRequired").iter().enumerate().filter_map(|(i,v)|v.as_str().map(|x|(i,x))).find(|(_,x)| !harmless(x)) {
+        return Err(Diagnostic::error("glb.reviewExtension","extension",format!("/extensionsRequired/{i}"),"Required extension unsupported for native review",
+            Some(json!(x)),json!({"relation":"native reader supports required extension"})).into());
     }
-    let index = |v: &Value, of: &str| -> Result<usize> {
-        v.as_u64().map(|i| i as usize).filter(|&i| i < list(doc, of).len()).with_context(|| format!("the file points to {of} entry {v}, which it does not have"))
+    let index = |v: &Value, of: &str,path:String| -> Result<usize> {
+        v.as_u64().map(|i| i as usize).filter(|&i| i < list(doc, of).len()).ok_or_else(||Diagnostic::error("glb.reference",of,path,"Referenced entry outside table",Some(v.clone()),json!({"minimum":0,"exclusiveMaximum":list(doc,of).len()})).into())
     };
     let nodes = list(doc,"nodes");
     // Reader compatibility: do not render geometry native review does not
     // understand. Actual accessor shape, range and joint validity are shared
-    // with ordinary native playback (including the structured error case).
-    for n in nodes {
-        for c in list(n,"children"){index(c,"nodes")?;}
-        if let Some(mi)=n.get("mesh"){index(mi,"meshes")?;}
+    // with ordinary native playback.
+    for (ni,n) in nodes.iter().enumerate() {
+        for (ci,c) in list(n,"children").iter().enumerate(){index(c,"nodes",format!("/nodes/{ni}/children/{ci}"))?;}
+        if let Some(mi)=n.get("mesh"){index(mi,"meshes",format!("/nodes/{ni}/mesh"))?;}
         let name=n["name"].as_str().unwrap_or("a mesh");
-        if n["extensions"].get("EXT_mesh_gpu_instancing").is_some(){bail!("{name} is drawn many times with EXT_mesh_gpu_instancing, which native review cannot read");}
-        for p in list(&doc["meshes"][n["mesh"].as_u64().unwrap_or(u64::MAX) as usize],"primitives"){
-            ensure!(p["mode"].as_u64().unwrap_or(4)==4,"{name} holds points, lines or triangle strips; native review accepts triangles");
-            ensure!(p["attributes"].get("JOINTS_1").is_none(),"{name} has more than four bone weights per vertex; native review accepts at most four");
-            if let Some(v)=p.get("indices"){index(v,"accessors")?;}
-            if n.get("skin").is_some(){ensure!(p["attributes"].get("JOINTS_0").is_some()&&p["attributes"].get("WEIGHTS_0").is_some(),"{name} has a skeleton but no skin weights");}
+        if n["extensions"].get("EXT_mesh_gpu_instancing").is_some(){
+            return Err(Diagnostic::error("glb.reviewInstancing",name,format!("/nodes/{ni}/extensions/EXT_mesh_gpu_instancing"),"GPU instancing unsupported for native review",Some(json!("EXT_mesh_gpu_instancing")),json!({"mustExist":false})).into());
+        }
+        let mi=n["mesh"].as_u64().unwrap_or(u64::MAX) as usize;
+        for (pi,p) in list(&doc["meshes"][mi],"primitives").iter().enumerate(){
+            let path=format!("/meshes/{mi}/primitives/{pi}");
+            if p["mode"].as_u64().unwrap_or(4)!=4 {return Err(Diagnostic::error("glb.primitiveMode",name,format!("{path}/mode"),"Native review accepts triangle primitives",p.get("mode").cloned(),json!({"const":4})).into());}
+            if p["attributes"].get("JOINTS_1").is_some(){return Err(Diagnostic::error("glb.reviewInfluenceCount",name,format!("{path}/attributes/JOINTS_1"),"Native review supports at most four influences per vertex",p["attributes"].get("JOINTS_1").cloned(),json!({"mustExist":false,"maximumInfluences":4})).into());}
+            if let Some(v)=p.get("indices"){index(v,"accessors",format!("{path}/indices"))?;}
+            if n.get("skin").is_some() && !(p["attributes"].get("JOINTS_0").is_some()&&p["attributes"].get("WEIGHTS_0").is_some()) {
+                return Err(Diagnostic::error("glb.reviewSkinWeights",name,format!("{path}/attributes"),"Skinned mesh is missing joint or weight attributes",
+                    Some(json!({"joints":p["attributes"].get("JOINTS_0"),"weights":p["attributes"].get("WEIGHTS_0")})),json!({"required":["JOINTS_0","WEIGHTS_0"]})).into());
+            }
         }
     }
-    ensure!(nodes.iter().any(|n| n.get("mesh").is_some()), "the file has no mesh to draw");
+    if !nodes.iter().any(|n| n.get("mesh").is_some()) {
+        return Err(Diagnostic::error("glb.reviewNoMesh","mesh","/nodes","File has no mesh nodes",Some(json!(0)),json!({"minimum":1})).into());
+    }
     worlds(doc)?;
     Ok(())
 }
 
 /// Why a clip cannot be played by native review, if it cannot.
-pub(crate) fn unplayable(doc: &Value, clip: &Value) -> Option<String> {
+fn unplayable(doc: &Value, clip: &Value, index: usize) -> Option<Diagnostic> {
+    let id=clip["name"].as_str().unwrap_or("animation");
+    let base=format!("/animations/{index}");
+    let reason=|code, path:String, message, received, allowed| Diagnostic::error(code,id,path,message,received,allowed);
     let (accessors, samplers) = (list(doc, "accessors"), list(clip, "samplers"));
-    if list(clip, "channels").is_empty() { return Some("it moves nothing".into()); }
-    for c in list(clip, "channels") {
+    if list(clip, "channels").is_empty() { return Some(reason("glb.emptyClip",format!("{base}/channels"),"it moves nothing",Some(json!([])),json!({"minItems":1}))); }
+    for (ci,c) in list(clip, "channels").iter().enumerate() {
+        let path=format!("{base}/channels/{ci}");
         match c["target"]["path"].as_str() {
             Some("translation" | "rotation" | "scale") => {}
             Some("weights") => {
@@ -538,18 +591,18 @@ pub(crate) fn unplayable(doc: &Value, clip: &Value) -> Option<String> {
                 let s = c["sampler"].as_u64().and_then(|i| samplers.get(i as usize));
                 let count = |k: &str| s.and_then(|s| s[k].as_u64()).and_then(|i| accessors.get(i as usize)).and_then(|a| a["count"].as_u64()).unwrap_or(0) as usize;
                 let each = if s.is_some_and(|s| s["interpolation"] == "CUBICSPLINE") { 3 } else { 1 };
-                if targets == 0 || count("input") == 0 || count("input").checked_mul(targets).and_then(|v|v.checked_mul(each)) != Some(count("output")) { return Some("it moves morph targets its mesh does not have".into()); }
+                if targets == 0 || count("input") == 0 || count("input").checked_mul(targets).and_then(|v|v.checked_mul(each)) != Some(count("output")) { return Some(reason("glb.morphChannel",format!("{path}/target/path"),"it moves morph targets its mesh does not have",Some(json!({"targets":targets,"inputCount":count("input"),"outputCount":count("output"),"interpolationMultiplier":each})),json!({"targets":{"minimum":1},"inputCount":{"minimum":1},"outputCount":{"equalsProduct":["inputCount","targets","interpolationMultiplier"]}}))); }
                 continue;
             }
-            _ => return Some("it animates something other than bones".into()),
+            _ => return Some(reason("glb.animationTarget",format!("{path}/target/path"),"it animates something other than bones",c["target"].get("path").cloned(),json!({"enum":["translation","rotation","scale","weights"]}))),
         }
         let node = c["target"]["node"].as_u64().map(|n| n as usize);
-        if node.is_none_or(|n| n >= list(doc, "nodes").len()) { return Some("it moves a node the file does not have".into()); }
-        if doc["nodes"][node.unwrap()].get("matrix").is_some() { return Some("it moves a node with a fixed matrix".into()); }
-        let Some(s) = c["sampler"].as_u64().and_then(|i| samplers.get(i as usize)) else { return Some("a track has no keys".into()) };
+        if node.is_none_or(|n| n >= list(doc, "nodes").len()) { return Some(reason("glb.animationNode",format!("{path}/target/node"),"it moves a node the file does not have",c["target"].get("node").cloned(),json!({"type":"integer","minimum":0,"exclusiveMaximum":list(doc,"nodes").len()}))); }
+        if doc["nodes"][node.unwrap()].get("matrix").is_some() { return Some(reason("glb.animationMatrix",format!("/nodes/{}/matrix",node.unwrap()),"it moves a node with a fixed matrix",doc["nodes"][node.unwrap()].get("matrix").cloned(),json!({"mustExist":false}))); }
+        let Some(s) = c["sampler"].as_u64().and_then(|i| samplers.get(i as usize)) else { return Some(reason("glb.animationSampler",format!("{path}/sampler"),"a track has no keys",c.get("sampler").cloned(),json!({"type":"integer","minimum":0,"exclusiveMaximum":samplers.len()}))) };
         let count = |k: &str| s[k].as_u64().and_then(|i| accessors.get(i as usize)).and_then(|a| a["count"].as_u64()).unwrap_or(0);
         let each = if s["interpolation"] == "CUBICSPLINE" { 3 } else { 1 };
-        if count("input") == 0 || count("input").checked_mul(each) != Some(count("output")) { return Some("a track's keys and values do not match".into()); }
+        if count("input") == 0 || count("input").checked_mul(each) != Some(count("output")) { return Some(reason("glb.animationKeyCount",format!("{path}/sampler"),"a track's keys and values do not match",Some(json!({"inputCount":count("input"),"outputCount":count("output"),"interpolationMultiplier":each})),json!({"inputCount":{"minimum":1},"outputCount":{"equalsProduct":["inputCount","interpolationMultiplier"]}}))); }
     }
     None
 }
@@ -591,12 +644,18 @@ fn required_clips(glb: &Glb, expected: &[String]) -> (Vec<String>, Vec<Value>, V
     let mut readable = vec![];
     let animations = crate::import::list(&glb.json,"animations");
     for name in expected {
-        let mut candidates = animations.iter().filter(|a| a["name"].as_str()==Some(name.as_str()));
-        let Some(clip) = candidates.next() else { missing.push(name.clone()); continue; };
-        let reason = if candidates.next().is_some() { Some("more than one animation has this name".into()) }
-            else { self::unplayable(&glb.json,clip).or_else(||glb.playback_clip(clip).err().map(|e|e.to_string())) };
-        if let Some(why) = reason {
-            unplayable.push(json!({"clip":name,"why":why}));
+        let mut candidates = animations.iter().enumerate().filter(|(_,a)| a["name"].as_str()==Some(name.as_str()));
+        let Some((index,clip)) = candidates.next() else { missing.push(name.clone()); continue; };
+        let count=1+candidates.count();
+        let reason = if count>1 {
+            Some(Diagnostic::error("glb.ambiguousClip",name,"/animations","more than one animation has this name",Some(json!({"name":name,"count":count})),json!({"count":{"const":1}})))
+        } else { self::unplayable(&glb.json,clip,index) };
+        if let Some(d) = reason {
+            unplayable.push(json!({"clip":name,"why":d.message,"diagnostic":d}));
+        } else if let Err(e)=glb.playback_clip(clip) {
+            let mut report=json!({"clip":name,"why":e.to_string()});
+            if let Some(d)=e.downcast_ref::<Diagnostic>() { report["diagnostic"]=json!(d); }
+            unplayable.push(report);
         } else { readable.push(name.clone()); }
     }
     (missing, unplayable, readable)
@@ -618,7 +677,7 @@ pub fn validate_file(path: &Path, expected: &[String]) -> anyhow::Result<Value> 
             // The Rust container reader already has the precise error.
             // Calling Node/Khronos on non-GLB bytes only adds a crash trace.
             let validation = json!({"validator":"structural only (Khronos not run: invalid GLB container)",
-                "errors":1,"warnings":0,"infos":0,"messages":[e.to_string()]});
+                "errors":1,"warnings":0,"infos":0,"messages":[e.to_string()],"diagnostics":e.downcast_ref::<Diagnostic>().into_iter().collect::<Vec<_>>()});
             return Ok(json!({"glb":path.display().to_string(),"valid":false,"validation":validation,
                 "readCompatibility":{"status":"not assessed","reason":"invalid GLB container"},
                 "expectedClips":expected,"requiredClipsReadable":expected.is_empty(),
@@ -627,8 +686,10 @@ pub fn validate_file(path: &Path, expected: &[String]) -> anyhow::Result<Value> 
                 "unmeasuredAccessors":[],"coverage":"GLB container only; native reader and Khronos not run because the container is invalid."}));
         }
     };
-    let (mut issues, mut unmeasured) = structural_glb(&glb,true);
-    issues.extend(reference_errors(&glb.json));
+    let (mut issues, mut unmeasured, mut diagnostics) = structural_glb(&glb,true);
+    let refs=reference_errors(&glb.json);
+    issues.extend(refs.iter().map(ToString::to_string));
+    diagnostics.extend(refs);
     issues.extend(socket_findings_doc(&glb.json).into_iter().map(|f| f.to_string()));
     // The canonical native geometry preflight checks referenced attribute
     // widths/counts, skin joint indices and other conventional associations.
@@ -638,9 +699,10 @@ pub fn validate_file(path: &Path, expected: &[String]) -> anyhow::Result<Value> 
     if issues.is_empty() {
         if !unmeasured.is_empty() || compressed {
             unmeasured.push("native geometry association checks omitted because some data is outside embedded conventional reader coverage".into());
-        } else if let Err(e)=glb.playback_geometry() { issues.push(e.to_string()); }
+        } else if let Err(e)=glb.playback_geometry() { issues.push(e.to_string()); if let Some(d)=e.downcast_ref::<Diagnostic>(){diagnostics.push(d.clone());} }
     }
-    let validation = validation_report(&bytes,&name,issues);
+    let mut validation = validation_report(&bytes,&name,issues);
+    validation["diagnostics"]=json!(diagnostics);
     let (missing, unplayable, readable) = required_clips(&glb,expected);
     let (compatibility, measured, unmeasured_clips) = if validation["errors"] != 0 {
         (json!({"status":"not assessed","reason":"file validation reported errors"}),vec![],readable)
@@ -663,8 +725,8 @@ pub fn validate_file(path: &Path, expected: &[String]) -> anyhow::Result<Value> 
 
 fn reader_preflight(mut glb: Glb, requested: &[String]) -> Value {
     // Existing review support restrictions are deliberately not file errors.
-    let rejected = |why: String| json!({"status":"unsupported","reason":why});
-    if let Err(e) = readable(&glb) { return rejected(e.to_string()); }
+    let rejected = |e:anyhow::Error| json!({"status":"unsupported","reason":format!("{e:#}"),"diagnostic":e.downcast_ref::<Diagnostic>()});
+    if let Err(e) = readable(&glb) { return rejected(e); }
     // Foreign geometry review accepts conventional triangles, with the
     // explicitly supported material extension. Native LODs use native rules.
     let doc=&glb.json;
@@ -672,8 +734,8 @@ fn reader_preflight(mut glb: Glb, requested: &[String]) -> Value {
         crate::import::list(doc,"scenes").iter().any(|s|s["extras"]["globberator"].is_object()) ||
         crate::import::list(doc,"nodes").iter().any(|n|n["extras"]["globberator"]["lod"].is_u64());
     if !native {
-        if let Some(extension) = crate::import::list(doc,"extensionsRequired").iter().find(|v|**v!="KHR_materials_pbrSpecularGlossiness") {
-            return rejected(format!("native review does not support required extension {extension}"));
+        if let Some((i,extension)) = crate::import::list(doc,"extensionsRequired").iter().enumerate().find(|(_,v)|**v!="KHR_materials_pbrSpecularGlossiness") {
+            return rejected(Diagnostic::error("glb.reviewExtension","extension",format!("/extensionsRequired/{i}"),"Required extension unsupported for native review",Some(extension.clone()),json!({"enum":["KHR_materials_pbrSpecularGlossiness"]})).into());
         }
     }
     if let Some(a)=glb.json["animations"].as_array_mut() {
@@ -681,7 +743,7 @@ fn reader_preflight(mut glb: Glb, requested: &[String]) -> Value {
     }
     match gb_render::GlbAsset::from_glb(glb) {
         Ok(asset) => json!({"status":"supported","limitations":asset.render_limitations_for(&requested.iter().map(String::as_str).collect::<Vec<_>>()).unwrap_or_default()}),
-        Err(e) => rejected(format!("{e:#}"))
+        Err(e) => rejected(e)
     }
 }
 
@@ -706,7 +768,10 @@ fn validation_report(bytes: &[u8], name: &str, issues: Vec<String>) -> Value {
             }
             v
         }
-        None => json!({"validator": format!("structural only (Khronos validator unavailable: {})", tools.as_ref().err().map(String::as_str).unwrap_or("could not run Node validation")), "errors": issues.len(), "warnings": 0, "infos": 0, "messages": issues}),
+        None => {
+            let reason=tools.err().unwrap_or_else(|| Diagnostic::warning("validator.runUnavailable","Khronos","GLOBBERATOR_TOOLS","Could not run optional Khronos validation",None,json!({"optional":true})));
+            json!({"validator":format!("structural only (Khronos validator unavailable: {})",reason.message), "validatorDiagnostic":reason,"errors":issues.len(),"warnings":0,"infos":0,"messages":issues})
+        },
     }
 }
 

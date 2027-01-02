@@ -97,7 +97,10 @@ pub fn validate_texture_padding(opts: &BuildOptions) -> Result<()> {
     gb_game::lod::validate_texture_size(opts.texture)?;
     gb_game::bake::validate_ao_rays(opts.ao_rays)?;
     if let Some(padding) = opts.texture_padding {
-        anyhow::ensure!(!opts.dense, "--texture-padding requires a textured build, not --dense; omit the padding or --dense");
+        if opts.dense {
+            return Err(gb_core::diagnostic::Diagnostic::error("build.texturePaddingDense","build","--texture-padding","Texture padding requires a textured build",
+                Some(serde_json::json!({"padding":padding,"dense":true})),serde_json::json!({"dense":{"const":false}})).into());
+        }
         gb_game::lod::validate_padding(opts.texture, padding)?;
     }
     Ok(())
@@ -105,12 +108,6 @@ pub fn validate_texture_padding(opts: &BuildOptions) -> Result<()> {
 
 pub fn build_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> {
     build_asset_impl(recipe, opts, false)
-}
-
-/// Internal clay-coloured GLB for inspection, using exactly the delivered LOD
-/// geometry, rig, and clips. No texture bake or unrelated delivery reports.
-pub(crate) fn build_review_asset(recipe: &Recipe, opts: &BuildOptions) -> Result<BuildResult> {
-    build_asset_impl(recipe, opts, true)
 }
 
 fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool) -> Result<BuildResult> {

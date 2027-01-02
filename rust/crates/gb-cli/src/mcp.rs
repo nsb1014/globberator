@@ -531,8 +531,10 @@ mod tests {
         assert_eq!(refused["content"].as_array().unwrap().len(),1);
         assert_eq!(refused["content"][0]["type"],"text");
         let refusal:Value=serde_json::from_str(refused["content"][0]["text"].as_str().unwrap()).unwrap();
-        let message=refusal["error"].as_str().unwrap();
-        assert!(message.contains("MCP file access refused") && !message.contains("stopped unexpectedly"));
+        let diagnostic=&refusal["diagnostic"];
+        assert_eq!((diagnostic["code"].as_str(),diagnostic["path"].as_str()),(Some("file.scopeRefusal"),Some("/fileAccess")));
+        assert_eq!(diagnostic["received"]["path"],json!(dir.parent().unwrap()));
+        assert_eq!(diagnostic["received"]["access"],"read");
         assert_eq!(call("render", &args),expected);
     }
 
@@ -658,13 +660,14 @@ mod tests {
         }
         assert!(list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "validate"));
         assert!(!list["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"]=="check" || t["name"]=="inspect"));
-        for (tool,args,word) in [("check",json!({"glb":"not-opened.glb"}),"validate --glb FILE"),
-            ("inspect",json!({"recipe":"not-opened.json","out":"d"}),"--show"),
-            ("keep",json!({"check":"d"}),"--check has been removed"),
-            ("kept",json!({"recipe":"r","override":true}),"--override has been removed")] {
+        for (tool,args,code) in [("check",json!({"glb":"not-opened.glb"}),"command.retired"),
+            ("inspect",json!({"recipe":"not-opened.json","out":"d"}),"command.retired"),
+            ("keep",json!({"check":"d"}),"argument.retired"),
+            ("kept",json!({"recipe":"r","override":true}),"argument.retired")] {
             let refused = call(tool,&args);
             assert_eq!(refused["isError"],true);
-            assert!(refused["content"][0]["text"].as_str().unwrap().contains(word),"{refused}");
+            let e:Value=serde_json::from_str(refused["content"][0]["text"].as_str().unwrap()).unwrap();
+            assert_eq!(e["diagnostic"]["code"],code);
         }
         assert!(call("guide", &json!({"topic": "start"}))["isError"].as_bool().unwrap());
         assert!(call("help", &json!({"command": "motion fit"}))["content"][0]["text"].as_str().unwrap().contains("--observations"));
@@ -742,7 +745,11 @@ mod tests {
             "held":"hinge","medium":"water","density":0});
         let result = call("motion", &args);
         assert_eq!(result["isError"], true);
-        assert!(result["content"][0]["text"].as_str().unwrap().contains("--held and fluid"), "{result}");
+        let e: Value = serde_json::from_str(result["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(e["diagnostic"]["code"], "swing.heldFluid");
+        assert_eq!(e["diagnostic"]["path"], "--held");
+        assert_eq!(e["diagnostic"]["received"], json!(["hinge"]));
+        assert_eq!(e["diagnostic"]["allowed"], json!({"maxItems":0,"when":{"--medium":true}}));
     }
     /// The table that makes the tools is tested beside it. This asks the server.
     #[test]
@@ -767,10 +774,12 @@ mod tests {
         assert!(answer["isError"] == false && read(&answer).contains("\"kg\""), "{answer}");
         std::fs::remove_file(path).unwrap();
         assert!(read(&call("help", &json!({"command": "motion mend"}))).contains("--bone BONE"));
-        for (tool, args, says) in [("motion", json!({"action": "mend", "recipe": "r"}), "needs clip"), ("motion", json!({"action": "fly"}), "It has list"), ("kept", json!({"recipe": "r", "id": "1", "override": true}), "--override has been removed"),
-            ("kept", json!({"recipe": ["r", "--override"], "id": "1", "note": "x"}), "recipe must be text"), ("kept", json!({"recipe": "r", "id": "1", "note": "--override"}), "not start with --"), ("rig", json!({"action": "mass", "recipe": "r", "columns": "many"}), "columns must be a number")] {
+        for (tool, args, code) in [("motion", json!({"action": "mend", "recipe": "r"}), "argument.missing"), ("motion", json!({"action": "fly"}), "command.unknownAction"), ("kept", json!({"recipe": "r", "id": "1", "override": true}), "argument.retired"),
+            ("kept", json!({"recipe": ["r", "--override"], "id": "1", "note": "x"}), "argument.invalidValue"), ("kept", json!({"recipe": "r", "id": "1", "note": "--override"}), "argument.invalidValue"), ("rig", json!({"action": "mass", "recipe": "r", "columns": "many"}), "argument.invalidValue")] {
             let answer = call(tool, &args);
-            assert!(answer["isError"] == true && read(&answer).contains(says), "{answer}");
+            assert_eq!(answer["isError"],true);
+            let e:Value=serde_json::from_str(&read(&answer)).unwrap();
+            assert_eq!(e["diagnostic"]["code"],code,"{answer}");
         }
     }
     fn to_argv(name: &str, args: &Value) -> Vec<String> { super::to_argv(name, args).unwrap() }
@@ -839,7 +848,10 @@ mod tests {
         assert!(listed["lods"][0]["parts"].as_array().unwrap().contains(&json!("body")),"{listed}");
         let incompatible = call("motion",&json!({"action":"touch","recipe":at("walker.json"),"list":true,"between":["fore_L,body"]}));
         assert_eq!(incompatible["isError"],true,"{incompatible}");
-        assert!(incompatible["content"][0]["text"].as_str().unwrap().contains("--list only discovers names"),"{incompatible}");
+        let d:Value=serde_json::from_str(incompatible["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert_eq!(d["diagnostic"]["code"],"touch.listOptions");
+        assert_eq!(d["diagnostic"]["path"],"--list");
+        assert_eq!(d["diagnostic"]["received"]["--between"],json!(["fore_L,body"]));
         let broad=ok("motion",json!({"action":"touch","recipe":at("walker.json"),"clips":"walk","voxel":0.04})).0;
         let shown=broad["pairs"].as_array().unwrap().len();
         assert!(shown<=12 && broad["pairCount"].as_u64().unwrap()>=shown as u64 && broad["shownPairs"]==shown,"{broad}");
@@ -875,7 +887,8 @@ mod tests {
                 assert_eq!(error, crate::error_json(&cli.unwrap_err()));
                 assert_eq!(error["diagnostic"]["code"], "rig.unknownTip");
                 assert_eq!(error["diagnostic"]["path"], "/limbs/0/tip/part");
-                assert_eq!(error["diagnostic"]["fix"], "The accepted tip generator is prims.");
+                assert_eq!(error["diagnostic"]["received"], arg);
+                assert_eq!(error["diagnostic"]["allowed"]["const"], "prims");
             }
         }
         std::fs::remove_file(tip_path).unwrap();
@@ -917,7 +930,10 @@ mod tests {
         let removed = call("new", &json!({"out": removed_out, "template": "quadruped"}));
         assert_eq!(removed["isError"], true, "{removed}");
         let err_text = removed["content"][0]["text"].as_str().unwrap();
-        assert!(err_text.contains("new --template blank"), "{err_text}");
+        let e:Value=serde_json::from_str(err_text).unwrap();
+        assert_eq!(e["diagnostic"]["code"],"recipe.removedTemplate");
+        assert_eq!(e["diagnostic"]["received"],"quadruped");
+        assert_eq!(e["diagnostic"]["allowed"]["enum"],json!(["blank"]));
         assert!(!removed_out.exists(), "removed quadruped starter must not write output");
         std::fs::remove_dir_all(dir).unwrap();
     }
@@ -935,7 +951,7 @@ mod tests {
         assert_eq!(to_argv("preset",&json!({"action":"update","recipe":"r","uid":"horn","out":"o"})),["preset","update","r","--uid","horn","--out","o"]);
         assert_eq!(to_argv("preset",&json!({"action":"apply","preset":"p","recipe":"r","inputs":{"length":0.1}})),["preset","apply","r","p","--inputs","{\"length\":0.1}"]);
         assert_eq!(to_argv("reference",&json!({"action":"promote","name":"v1","dir":"out"})),["reference","promote","v1","--dir","out"]);
-        assert!(super::to_argv("inspect",&json!({"recipe":"r","out":"o"})).unwrap_err().to_string().contains("--show"));
+        assert_eq!(super::to_argv("inspect",&json!({"recipe":"r","out":"o"})).unwrap_err().downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap().code,"command.retired");
         assert_eq!(to_argv("render",&json!({"recipe":"r","show":"overlap","between":"arm,body","out":"o"})),["render","r","--show","overlap","--between","arm,body","--out","o"]);
         assert_eq!(to_argv("study",&json!({"recipe":"r","spec":"s","out":"o","draft":true})),["study","r","--spec","s","--out","o","--draft"]);
         assert_eq!(to_argv("optimize",&json!({"recipe":"r","spec":"s","out":"o"})),["optimize","r","--spec","s","--out","o"]);

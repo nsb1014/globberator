@@ -225,7 +225,7 @@ fn painted_weights_reach_both_sides_and_give_a_girdle_its_skin() {
     // A malformed stroke is an error, never ignored.
     value["skin"] = json!({"paint": [{"op": "set", "bone": "fore_upper", "value": 0.5, "region": {"radius": 2}}]});
     let err = gb_tools::build_asset(&gb_core::Recipe::from_value(value).unwrap(), &opts).err().expect("unknown region key");
-    assert!(err.to_string().contains("unknown key radius"), "{err}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("recipe.unknownField","/skin/paint/0/region/radius"));assert_eq!(d.received.as_ref(),Some(&json!("radius")));assert!(!d.allowed["enum"].as_array().unwrap().contains(&json!("radius")));
 }
 
 /// Each defect passes the bend tests and still looks wrong: a leg bolted on

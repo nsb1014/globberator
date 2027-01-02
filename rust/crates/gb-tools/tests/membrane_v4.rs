@@ -463,7 +463,7 @@ fn authored_sockets_take_attach_and_swap_and_keep_rest_through_reparent() {
     let swapped = ok["candidate"]["parts"].as_array().unwrap().iter().find(|p| p["uid"] == "claw").unwrap().clone();
     assert_eq!((swapped["part"].as_str(), &swapped["mount"]), (Some("prims"), &json!({"socket": "hand"})));
     let err = cli(&["rig", "resolve", seated.to_str().unwrap(), "--limb", "claw", "--tip", "bat_hindfoot", "--revision", &rev]).unwrap_err();
-    assert!(format!("{err:#}").contains("rig.unknownTip"), "{err:#}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"rig.unknownTip");let index=rec["parts"].as_array().unwrap().iter().position(|p|p["uid"]=="claw").unwrap();assert_eq!(d.path,format!("/parts/{index}/part"));assert_eq!(d.received.as_ref(),Some(&json!("bat_hindfoot")));
 
     // Reparent fin_a onto fin, keeping world rest: the claw stays put and
     // the preview names the socket it sits on.

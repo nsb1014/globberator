@@ -2,7 +2,7 @@
 use anyhow::{ensure, Context, Result};
 use gb_core::{math::*, Recipe};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json,Value};
 use std::collections::BTreeMap;
 use gb_core::field_fact::{FieldFact, FieldGroup};
 
@@ -75,7 +75,7 @@ mod field_tests {
         let anchor = json!({"face":"+y","point":[0,0]});
         let parsed: Anchor = serde_json::from_value(anchor.clone()).unwrap();
         assert_eq!(keys(serde_json::to_value(parsed).unwrap()), fact_keys(ANCHOR));
-        assert!(Target::new(Some(&scene),"floor",&anchor,"test",1.).is_ok());
+        assert!(Target::new(Some(&scene),"floor",&anchor,"test",1.,"/test").is_ok());
         for g in field_groups() { for f in g.fields {
             assert!(!f.fact.is_empty());
             if let Some(example) = f.example { serde_json::from_str::<Value>(example).unwrap(); }
@@ -116,14 +116,23 @@ impl Environment {
         let at=format!("motion.clips.{name}.scene");
         ensure!(raw.get("copy").is_none() && raw.get("blend").is_none(), "{at}: scene declarations are unsupported on copies or blends");
         let length=raw["length"].as_f64().filter(|x|x.is_finite()&&*x>0.).with_context(||format!("{at}: declare positive clip length in seconds"))?;
-        let s:Self=serde_json::from_value(v.clone()).with_context(||format!("{at}: invalid scene declaration"))?;
+        let ptr=format!("/motion/clips/{}/scene",gb_core::diagnostic::pointer(name));
+        let s:Self=match serde_json::from_value(v.clone()){
+            Ok(s)=>s,
+            Err(e)=>{
+                for (id,o) in v["objects"].as_object().into_iter().flatten(){for (i,k) in o["keys"].as_array().into_iter().flatten().enumerate(){
+                    for field in ["position","rotation"] {if let Some(value)=k.get(field){if serde_json::from_value::<V3>(value.clone()).is_err(){return Err(gb_core::diagnostic::Diagnostic::error("motion.sceneKeyVector",name,format!("{ptr}/objects/{}/keys/{i}/{field}",gb_core::diagnostic::pointer(id)),"scene key requires three numbers",Some(value.clone()),json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}})).into());}}}
+                }}
+                return Err(anyhow::Error::from(e).context(format!("{at}: invalid scene declaration")));
+            }
+        };
         ensure!(!s.objects.is_empty()&&s.objects.len()<=32&&s.probes.len()<=32,"{at}: use 1–32 objects and at most 32 probes");
         let bound=|x:f64| x.is_finite() && x.abs()<=1e4;
         let dimension=|x:f64| bound(x)&&x>=1e-5;
         for (id,o) in &s.objects {
             ensure!(!id.is_empty()&&id.len()<=128,"{at}: invalid object name");
             ensure!(match o.shape {Shape::Box{size}=>size.into_iter().all(dimension),Shape::Cylinder{radius,height}=>dimension(radius)&&dimension(height)},"{at}.{id}: invalid dimensions (metres)");
-            ensure!(!o.keys.is_empty()&&o.keys.len()<=128&&o.keys[0].time==0.,"{at}.{id}: give 1–128 keys starting at zero");
+            ensure!(!o.keys.is_empty()&&o.keys.len()<=128&&o.keys[0].time==0.,gb_core::diagnostic::Diagnostic::error("motion.sceneKeyClock",name,format!("{ptr}/objects/{}/keys",gb_core::diagnostic::pointer(id)),"scene keys require initial time zero",Some(json!({"count":o.keys.len(),"firstTime":o.keys.first().map(|k|k.time)})),json!({"properties":{"count":{"minimum":1,"maximum":128},"firstTime":{"const":0}}})));
             for k in &o.keys { ensure!(k.time.is_finite()&&k.time>=0.&&k.time<=length&&k.position.into_iter().all(bound)&&k.rotation.into_iter().all(bound),"{at}.{id}: invalid time, metre position or rotation degrees [x,y,z]"); }
             ensure!(o.keys.windows(2).all(|w|w[0].time<w[1].time),"{at}.{id}: keys must increase strictly");
             if raw["loop"]==true && o.keys.len()>1 {let a=&o.keys[0];let b=o.keys.last().unwrap(); ensure!(b.time==length&&len(sub(a.position,b.position))<1e-8&&(a.orientation().iter().zip(b.orientation()).map(|(x,y)|x*y).sum::<f64>().abs()-1.).abs()<1e-5,"{at}.{id}: a loop must close its object pose");}
@@ -132,7 +141,7 @@ impl Environment {
             let path=format!("{at}.probes[{i}]");
             let o=s.objects.get(&p.object).with_context(||format!("{path}.object: unknown object {:?}; have {:?}",p.object,s.objects.keys().collect::<Vec<_>>()))?;
             ensure!(!p.joint.is_empty()&&p.start.is_finite()&&p.end.is_finite()&&0.<=p.start&&p.start<=p.end&&p.end<=length,"{path}: invalid probe interval or joint");
-            o.shape.surface(&p.face,p.point).map_err(|err|anyhow::anyhow!("{path}.face/point: {err}"))?;
+            o.shape.surface(&p.face,p.point).map_err(|err|scene_surface_error(&o.shape,&p.face,p.point,&format!("{ptr}/probes/{i}"),name,err))?;
         }
         Ok(Some(s))
     }
@@ -144,7 +153,7 @@ impl Environment {
             for (i,op) in raw["ops"].as_array().into_iter().flatten().enumerate() {
                 if let Some(id)=op["to"].as_str().and_then(|s|s.strip_prefix("scene:")) {
                     ensure!(op["op"]=="hold","motion.clips.{name}: scene targets require a direct hold");
-                    Target::new(out.get(name),id,&op["at"],&format!("motion.clips.{name}.ops[{i}]"),1.)?;
+                    Target::new(out.get(name),id,&op["at"],&format!("motion.clips.{name}.ops[{i}]"),1.,&format!("/motion/clips/{}/ops/{i}",gb_core::diagnostic::pointer(name)))?;
                 }
             }
         }
@@ -156,7 +165,7 @@ impl Environment {
                 return Err(gb_core::diagnostic::Diagnostic::error(
                     "motion.sceneSourceReuse",name,format!("/motion/clips/{}/{field}",gb_core::diagnostic::pointer(name)),
                     format!("source clip {source:?} declares a scene; cannot copy, mirror, blend or retime a scene clip"),
-                    "Scene clips do not support source reuse").into());
+                    Some(json!(source)),json!({"enum":clips.as_object().unwrap().keys().filter(|n|!out.contains_key(*n)).collect::<Vec<_>>() })).into());
             }
         }
         Ok(out)
@@ -225,6 +234,17 @@ impl Shape {
     }
 }
 
+fn scene_surface_error(shape:&Shape,face:&str,point:[f64;2],source:&str,id:&str,error:anyhow::Error)->anyhow::Error {
+    let faces:&[&str]=match shape{Shape::Box{..}=>&["+x","-x","+y","-y","+z","-z"],Shape::Cylinder{..}=>&["side","+y","-y"]};
+    if !faces.contains(&face){return gb_core::diagnostic::Diagnostic::error("motion.sceneFace",id,format!("{source}/face"),"unknown scene face",Some(json!(face)),json!({"enum":faces})).into();}
+    let allowed=match *shape{
+        Shape::Box{size}=>{let axis=match &face[1..]{"x"=>0,"y"=>1,_=>2};let a=size[(axis+1)%3]*0.5;let b=size[(axis+2)%3]*0.5;json!({"prefixItems":[{"minimum":-a,"maximum":a},{"minimum":-b,"maximum":b}]})},
+        Shape::Cylinder{height,..} if face=="side"=>json!({"prefixItems":[{"minimum":-std::f64::consts::TAU,"maximum":std::f64::consts::TAU},{"minimum":-height*0.5,"maximum":height*0.5}]}),
+        Shape::Cylinder{radius,..}=>json!({"description":"Point lies within cylinder cap","radius":radius}),
+    };
+    gb_core::diagnostic::Diagnostic::error("motion.scenePoint",id,format!("{source}/point"),error.to_string(),Some(json!(point)),allowed).into()
+}
+
 /// A finite material point on a rigid reference object. Captured only in the
 /// internal hold measurement record, never the exported scene metadata.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -235,11 +255,11 @@ pub(crate) struct Target { pub name:String, object:Object, anchor:V3, normal:V3,
 struct Anchor { face:String, point:[f64;2] }
 
 impl Target {
-    pub fn new(scene:Option<&Environment>,id:&str,at:&Value,path:&str,metres_per_unit:f64)->Result<Self> {
+    pub fn new(scene:Option<&Environment>,id:&str,at:&Value,path:&str,metres_per_unit:f64,source:&str)->Result<Self> {
         let scene=scene.with_context(||format!("{path}: declare a scene to hold scene:{id}"))?;
-        let object=scene.objects.get(id).with_context(||format!("{path}.to: unknown scene object {id:?}; have {:?}",scene.objects.keys().collect::<Vec<_>>()))?;
+        let object=scene.objects.get(id).ok_or_else(||gb_core::diagnostic::Diagnostic::error("motion.sceneUnknownTarget",id,format!("{source}/to"),"unknown scene object",Some(json!(format!("scene:{id}"))),json!({"enum":scene.objects.keys().map(|n|format!("scene:{n}")).collect::<Vec<_>>() })))?;
         let Anchor{face,point}=serde_json::from_value(at.clone()).with_context(||format!(r#"{path}.at: expected {{"face":"+y","point":[u,v]}}"#))?;
-        let (anchor,normal,_)=object.shape.surface(&face,point).with_context(||format!("{path}.at.face/point"))?;
+        let (anchor,normal,_)=object.shape.surface(&face,point).map_err(|err|scene_surface_error(&object.shape,&face,point,&format!("{source}/at"),id,err))?;
         ensure!(metres_per_unit.is_finite()&&metres_per_unit>0.,"{path}: scene holds need positive metresPerUnit");
         Ok(Self{name:format!("scene:{id}"),object:object.clone(),anchor,normal,metres_per_unit})
     }
@@ -280,7 +300,7 @@ mod target_tests {
         }}}});
         let env=Environment::new("move",&spec).unwrap().unwrap();
         let at=json!({"face":"+y","point":[0.3,0.4]});
-        let target=Target::new(Some(&env),"ramp",&at,"hold",0.25).unwrap();
+        let target=Target::new(Some(&env),"ramp",&at,"hold",0.25,"/test").unwrap();
         let saved:Target=serde_json::from_value(serde_json::to_value(&target).unwrap()).unwrap();
         for t in [0.,0.13,0.51,0.99,1.] {
             let (q,p)=env.objects["ramp"].pose(t);
@@ -295,7 +315,7 @@ mod target_tests {
             let back=quat_rotate(quat_conj(rotation),sub(w,translation));
             assert!(len(sub(back,scale(goal,0.25)))<1e-12);
         }
-        assert!(Target::new(Some(&env),"ramp",&json!({"face":"+y","point":[9.,0.]}),"hold",1.).is_err());
-        assert!(Target::new(Some(&env),"ramp",&at,"hold",0.).is_err());
+        assert!(Target::new(Some(&env),"ramp",&json!({"face":"+y","point":[9.,0.]}),"hold",1.,"/test").is_err());
+        assert!(Target::new(Some(&env),"ramp",&at,"hold",0.,"/test").is_err());
     }
 }

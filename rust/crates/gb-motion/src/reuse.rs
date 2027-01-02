@@ -3,7 +3,7 @@ use crate::{Channel, Clip, Track};
 use anyhow::{bail, ensure, Context, Result};
 use gb_core::json as j;
 use gb_core::math::*;
-use gb_core::{Recipe, field_fact::{FieldFact, FieldGroup}};
+use gb_core::{diagnostic::{Diagnostic,pointer},Recipe, field_fact::{FieldFact, FieldGroup}};
 use gb_rig::Asset;
 use serde_json::{json, Value};
 
@@ -38,13 +38,17 @@ pub struct Copy { pub of: String, mirror: bool, pace: Pace, looped: Option<bool>
 /// The clip a spec copies.
 pub fn source(spec: &Value) -> Option<&str> { j::s(spec, "copy") }
 
+fn copy_error(code:&'static str,name:&str,field:&str,message:&str,received:Value,allowed:Value)->Diagnostic {
+    Diagnostic::error(code,name,format!("/motion/clips/{}{}",pointer(name),field),message,Some(received),allowed)
+}
+
 /// The clips a copy goes back through, down to one that is not a copy.
 pub fn check_chain(recipe: &Recipe, name: &str) -> Result<()> {
     let clips = &recipe.get("motion")["clips"];
     let mut seen = vec![name];
     while let Some(next) = source(&clips[*seen.last().unwrap()]) {
-        ensure!(clips.get(next).is_some(), "motion.clips.{name}.copy: {next:?} is not a declared clip");
-        ensure!(!seen.contains(&next), "motion.clips.{name}.copy: {} -> {next} goes round in a circle", seen.join(" -> "));
+        ensure!(clips.get(next).is_some(),copy_error("motion.copySource",seen.last().unwrap(),"/copy","unknown source clip",json!(next),json!({"enum":clips.as_object().into_iter().flatten().map(|(n,_)|n).collect::<Vec<_>>() })));
+        ensure!(!seen.contains(&next),copy_error("motion.copyCycle",seen.last().unwrap(),"/copy","source clip forms a cycle",json!({"next":next,"chain":seen}),json!({"properties":{"next":{"not":{"enum":seen}}}})));
         seen.push(next);
     }
     Ok(())
@@ -56,14 +60,14 @@ impl Copy {
         let of = source(spec).with_context(|| format!("{at}.copy: expected the name of a clip"))?.to_owned();
         let keys = COPY_FIELDS.map(|f| f.key);
         if let Some(k) = spec.as_object().unwrap().keys().find(|k| !keys.contains(&k.as_str())) {
-            bail!("{at}.{k}: a copy takes only {}; source clip {of:?}", keys.join(", "));
+            bail!(copy_error("motion.copyField",name,&format!("/{}",pointer(k)),"field is not accepted for copy",json!(k),json!({"enum":keys})));
         }
         let flag = |k: &str| match spec.get(k) { None => Ok(None), Some(v) => v.as_bool().map(Some).with_context(|| format!("{at}.{k}: expected true or false")) };
         let number = |k: &str| spec[k].as_f64().filter(|x| x.is_finite()).with_context(|| format!("{at}.{k}: expected a number"));
-        ensure!(["speed", "length", "timing"].iter().filter(|k| spec.get(**k).is_some()).count() < 2, "{at}: expected at most one of speed, length and timing");
+        ensure!(["speed", "length", "timing"].iter().filter(|k| spec.get(**k).is_some()).count() < 2,copy_error("motion.copyTimingChoice",name,"","speed, length, timing are mutually exclusive",json!(["speed","length","timing"].into_iter().filter(|k|spec.get(*k).is_some()).collect::<Vec<_>>()),json!({"type":"array","maxItems":1})));
         let pace = if spec.get("speed").is_some() {
             let x = number("speed")?;
-            ensure!(x.abs() >= 0.01 && x.abs() <= 100., "{at}.speed: expected 0.01 to 100 times as fast, or below 0 to play it backwards");
+            ensure!(x.abs() >= 0.01 && x.abs() <= 100.,copy_error("motion.copySpeed",name,"/speed","copy speed magnitude is outside range",json!(x),json!({"anyOf":[{"minimum":0.01,"maximum":100},{"minimum":-100,"maximum":-0.01}]})));
             Pace::Even(x)
         } else if spec.get("length").is_some() {
             let x = number("length")?;
@@ -72,9 +76,9 @@ impl Copy {
         } else if let Some(rows) = spec.get("timing") {
             let rows: Vec<(f64, f64)> = serde_json::from_value(rows.clone()).with_context(|| format!("{at}.timing: expected [[seconds here, seconds in {of}], ...]"))?;
             ensure!(rows.len() > 1 && rows[0].0 == 0. && rows.iter().all(|r| r.0.is_finite() && r.1.is_finite()), "{at}.timing: expected two or more rows, the first at 0 here");
-            ensure!(rows.windows(2).all(|w| w[1].0 > w[0].0), "{at}.timing: the times in this clip must go up");
+            if let Some((i,w))=rows.windows(2).enumerate().find(|(_,w)|w[1].0<=w[0].0){return Err(copy_error("motion.copyTimingOrder",name,&format!("/timing/{}/0",i+1),"destination times must increase",json!(w[1].0),json!({"exclusiveMinimum":w[0].0})).into());}
             // Rows closer than this would share a key in the file, which holds times as f32.
-            ensure!(rows.windows(2).all(|w| w[1].0 - w[0].0 >= gap(rows[rows.len() - 1].0)), "{at}.timing: two rows are less than {:.1e} seconds apart, too close to keep as separate keys", gap(rows[rows.len() - 1].0));
+            if let Some((i,w))=rows.windows(2).enumerate().find(|(_,w)|w[1].0-w[0].0<gap(rows.last().unwrap().0)){return Err(copy_error("motion.copyTimingGap",name,&format!("/timing/{}/0",i+1),"destination rows are too close for distinct keys",json!(w[1].0),json!({"minimum":w[0].0+gap(rows.last().unwrap().0)})).into());}
             Pace::Curve(rows)
         } else { Pace::Even(1.) };
         Ok(Copy { of, mirror: flag("mirror")? == Some(true), pace, looped: flag("loop")? })
@@ -120,13 +124,13 @@ impl Copy {
 
     /// Keys for a drawn timing: even frames, every row and every footfall, event
     /// or grip of the source, and its own keys too where they pass faster than the frames.
-    fn keys(&self, at: &str, c: &[(f64, f64)], from: &Clip, clock: &[f64], fps: f64, bones: f64) -> Result<Vec<(f64, f64)>> {
+    fn keys(&self, name: &str, c: &[(f64, f64)], from: &Clip, clock: &[f64], fps: f64, bones: f64) -> Result<Vec<(f64, f64)>> {
         let (lasts, duration) = (from.duration, c[c.len() - 1].0);
         let step = lasts / (from.times.len() - 1) as f64;
         let frames = (duration * fps.max(1. / step) - 1e-6).ceil().max(2.);
         // Counted before anything is made, so that no timing can take long to refuse.
         let passes: f64 = c.windows(2).map(|w| (w[1].1 - w[0].1).abs() / step).sum();
-        ensure!((frames + passes) * bones <= SAMPLES, "{at}.timing: it is {duration:.4} seconds long and plays {:.1} times through {}, more than 8 million bone samples: estimated {}", passes * step / lasts, self.of, (frames+passes)*bones);
+        ensure!((frames + passes) * bones <= SAMPLES,copy_error("motion.copyBoneBudget",name,"/timing","copy bone samples exceed budget",json!({"estimated":(frames+passes)*bones,"duration":duration,"passes":passes}),json!({"properties":{"estimated":{"maximum":SAMPLES}}})));
         let marks = moments(from);
         let near = gap(duration);
         let mut out: Vec<(f64, f64)> = vec![];
@@ -189,22 +193,22 @@ impl Copy {
             }
             (Pace::Curve(c), _) => {
                 let (lo, hi) = c.iter().fold((f64::MAX, f64::MIN), |(a, b), r| (a.min(r.1), b.max(r.1)));
-                ensure!(source_loops || lo >= -1e-6 && hi <= lasts + 1e-6, "{at}.timing: {} lasts {lasts:.4} seconds and does not loop, so its times go from 0 to that", self.of);
+                ensure!(source_loops || lo >= -1e-6 && hi <= lasts + 1e-6,copy_error("motion.copySourceTime",name,"/timing","one-shot source time outside source duration",json!({"source":self.of,"min":lo,"max":hi}),json!({"properties":{"min":{"minimum":-1e-6},"max":{"maximum":lasts+1e-6}}})));
                 // Which time round a loop it starts on makes no difference.
                 let back = if source_loops { (c[0].1 / lasts).floor() * lasts } else { 0. };
                 let c: Vec<(f64, f64)> = c.iter().map(|r| (r.0, r.1 - back)).collect();
-                self.keys(&at, &c, from, &clock, fps, bones)?
+                self.keys(name, &c, from, &clock, fps, bones)?
             }
         };
-        ensure!(keys.len() as f64 * bones <= SAMPLES, "{at}: more than 8 million bone samples: {} samples ({} keys, {bones} bones)",keys.len() as f64*bones,keys.len());
-        ensure!(duration * fps * bones <= SAMPLES, "{at}: {duration:.4} seconds is more than 8 million bone samples at {fps} frames a second: estimated {}",duration*fps*bones);
+        ensure!(keys.len() as f64 * bones <= SAMPLES,copy_error("motion.copyBoneBudget",name,"","copy bone samples exceed budget",json!({"estimated":keys.len() as f64*bones,"keys":keys.len(),"bones":bones}),json!({"properties":{"estimated":{"maximum":SAMPLES}}})));
+        ensure!(duration * fps * bones <= SAMPLES,copy_error("motion.copyBoneBudget",name,"","copy bone samples exceed budget",json!({"estimated":duration*fps*bones,"duration":duration,"fps":fps,"bones":bones}),json!({"properties":{"estimated":{"maximum":SAMPLES}}})));
         ensure!(keys.iter().all(|k| k.0 >= 0. && k.0 <= duration && (k.0 as f32).is_finite()), "{at}: key times must be finite and within the clip duration");
-        ensure!(keys.windows(2).all(|w| w[1].0 - w[0].0 >= 0.01 * gap(duration) && w[1].0 as f32 > w[0].0 as f32), "{at}: {duration:.3e} seconds is too short to keep the {} keys of {} apart; minimum time gap {:.3e}s and distinct f32 key times required", keys.len(), self.of,0.01*gap(duration));
+        ensure!(keys.windows(2).all(|w| w[1].0 - w[0].0 >= 0.01 * gap(duration) && w[1].0 as f32 > w[0].0 as f32),copy_error("motion.copyKeyGap",name,"","copy duration cannot keep source keys distinct",json!({"duration":duration,"keys":keys.len(),"firstInvalidPair":keys.windows(2).position(|w|w[1].0-w[0].0<0.01*gap(duration)||w[1].0 as f32<=w[0].0 as f32)}),json!({"properties":{"firstInvalidPair":{"const":null}},"minimumGap":0.01*gap(duration)})));
         let (first, last) = (keys[0].1, keys[keys.len() - 1].1);
         // It ends on the pose it starts with: a whole number of loops, or there and back.
         let round = (last - first) / lasts;
         let closes = if source_loops { (round - round.round()).abs() * lasts < 1e-6 } else { (last - first).abs() < 1e-6 };
-        ensure!(self.looped != Some(true) || closes, "{at}.loop: source timing endpoints do not close ({first:.6}s, {last:.6}s; source duration {lasts:.6}s, source loops: {source_loops})");
+        ensure!(self.looped != Some(true) || closes,copy_error("motion.copyLoop",name,"/loop","source timing endpoints do not close",json!({"loop":true,"first":first,"last":last,"sourceDuration":lasts,"sourceLoops":source_loops}),json!({"description":"Matching endpoints, or integral source periods for looped source, within 1e-6 seconds"})));
         let looped = self.looped.unwrap_or(source_loops && closes);
         // A loop's end is its start, but a moment on the end itself stays there.
         let wrap = |s: f64| if !source_loops || (-1e-6..=lasts + 1e-6).contains(&s) { s.clamp(0., lasts) } else { s.rem_euclid(lasts) };

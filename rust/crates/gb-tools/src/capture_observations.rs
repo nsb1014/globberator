@@ -1,5 +1,6 @@
 //! Small shared conventions for external point-observation adapters.
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{Context, Result};
+use gb_core::diagnostic::Diagnostic;
 use gb_core::math::*;
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
@@ -17,18 +18,28 @@ pub(crate) struct Source {
     pub meters_per_unit:f64, up:String, forward:String, handedness:Handedness, pub frame:Frame,
     #[serde(default)] pub target_origin_m:V3,
 }
-fn axis(format:&str,s:&str)->Result<V3>{
+fn observation_error(code:&'static str,id:&str,path:&str,received:Value,allowed:Value)->Diagnostic {
+    Diagnostic::error(code,id,path,"Observation input violates the supported constraint",Some(received),allowed)
+}
+fn number(n:f64)->Value {if n.is_finite(){json!(n)}else{json!(n.to_string())}}
+fn axis(format:&str,path:&str,s:&str)->Result<V3>{
     let mut a=[0.;3];
-    let (sign,name)=match s.as_bytes().first(){Some(b'+')=>(1.,&s[1..]),Some(b'-')=>(-1.,&s[1..]),_=>bail!("{format} axes need explicit sign (+X,-X,+Y,-Y,+Z,-Z)")};
-    let i=match name{"X"=>0,"Y"=>1,"Z"=>2,_=>bail!("unknown {format} axis {s}")};
+    let refuse=||observation_error("observation.axis",format,path,json!(s),json!({"enum":["+X","-X","+Y","-Y","+Z","-Z"]}));
+    let (sign,name)=match s.as_bytes().first(){Some(b'+')=>(1.,&s[1..]),Some(b'-')=>(-1.,&s[1..]),_=>return Err(refuse().into())};
+    let i=match name{"X"=>0,"Y"=>1,"Z"=>2,_=>return Err(refuse().into())};
     a[i]=sign;Ok(a)
 }
 impl Source {
     pub fn left(&self)->bool {self.handedness==Handedness::Left}
     pub fn vector_converter(&self,format:&str)->Result<impl Fn(V3)->V3+'_>{
-        let up=axis(format,&self.up)?;let forward=axis(format,&self.forward)?;
-        ensure!(dot(up,forward)==0.,"{format} source up and forward axes must be distinct");
-        ensure!(self.meters_per_unit.is_finite() && self.meters_per_unit>0. && self.target_origin_m.into_iter().all(f64::is_finite),"{format} source requires positive metres per unit and finite target origin");
+        let up=axis(format,"/source/up",&self.up)?;let forward=axis(format,"/source/forward",&self.forward)?;
+        if dot(up,forward)!=0. {return Err(observation_error("observation.orthogonalAxes",format,"/source/forward",json!({"up":self.up,"forward":self.forward}),json!({"dotProduct":0})).into());}
+        if !(self.meters_per_unit.is_finite() && self.meters_per_unit>0.) {
+            return Err(observation_error("observation.unitScale",format,"/source/metersPerUnit",number(self.meters_per_unit),json!({"type":"number","exclusiveMinimum":0})).into());
+        }
+        if !self.target_origin_m.into_iter().all(f64::is_finite) {
+            return Err(observation_error("observation.origin",format,"/source/targetOriginM",json!(self.target_origin_m.map(number)),json!({"items":{"type":"number","finite":true}})).into());
+        }
         let right=scale(cross(up,forward),if self.left() {-1.} else {1.});
         Ok(move |v|scale([dot(v,right),dot(v,up),dot(v,forward)],self.meters_per_unit))
     }
@@ -39,11 +50,15 @@ impl Source {
     }
 }
 pub(crate) fn validate_controls(clip:&str,length:f64,rotations:&[String],root_translation:bool,landmarks:usize,iterations:Option<usize>,huber_m:Option<f64>)->Result<()>{
-    ensure!(!clip.trim().is_empty() && length>0. && length<=60.,"target clip and length in (0,60] seconds required");
-    ensure!(!rotations.is_empty() || root_translation,"select target rotations or rootTranslation");
-    ensure!(rotations.iter().all(|n|!n.trim().is_empty()) && rotations.iter().collect::<BTreeSet<_>>().len()==rotations.len() && rotations.len()<=48,"target rotations must be distinct nonempty names, at most 48");
-    ensure!(iterations.is_none_or(|n|(1..=40).contains(&n)) && huber_m.is_none_or(|n|(0.001..=10.).contains(&n)),"motion fit controls iterations 1..40, huberM 0.001..10");
-    ensure!((1..=32).contains(&landmarks),"motion fit needs 1..32 mapped landmarks");
+    if clip.trim().is_empty(){return Err(observation_error("observation.clip","mapping","/clip",json!(clip),json!({"type":"string","minLength":1})).into());}
+    if !(length>0. && length<=60.){return Err(observation_error("observation.length","mapping","/length",number(length),json!({"exclusiveMinimum":0,"maximum":60,"unit":"seconds"})).into());}
+    if rotations.is_empty()&&!root_translation{return Err(observation_error("observation.targetControls","mapping","/rotations",json!({"rotations":0,"rootTranslation":false}),json!({"anyOf":[{"rotations":{"minItems":1}},{"rootTranslation":{"const":true}}]})).into());}
+    if !(rotations.iter().all(|n|!n.trim().is_empty()) && rotations.iter().collect::<BTreeSet<_>>().len()==rotations.len() && rotations.len()<=48){
+        return Err(observation_error("observation.rotations","mapping","/rotations",json!({"count":rotations.len(),"distinct":rotations.iter().collect::<BTreeSet<_>>().len(),"firstEmpty":rotations.iter().position(|n|n.trim().is_empty())}),json!({"maxItems":48,"uniqueItems":true,"items":{"minLength":1}})).into());
+    }
+    if let Some(n)=iterations.filter(|n|!(1..=40).contains(n)){return Err(observation_error("observation.iterations","mapping","/iterations",json!(n),json!({"minimum":1,"maximum":40})).into());}
+    if let Some(n)=huber_m.filter(|n|!(0.001..=10.).contains(n)){return Err(observation_error("observation.huber","mapping","/huberM",number(n),json!({"minimum":0.001,"maximum":10})).into());}
+    if !(1..=32).contains(&landmarks){return Err(observation_error("observation.landmarkCount","mapping","/landmarks",json!(landmarks),json!({"minProperties":1,"maxProperties":32})).into());}
     Ok(())
 }
 // Match a requested clip span without rescaling the source clock. Permit a
@@ -51,26 +66,30 @@ pub(crate) fn validate_controls(clip:&str,length:f64,rotations:&[String],root_tr
 // capped at one tenth of a sample so a substantive duration mismatch still needs
 // the caller's explicit retime. Only the final target timestamp is snapped.
 pub(crate) fn duration_tolerance(format:&str,span:f64,length:f64,step:f64,rounding:f64,retime:bool)->Result<f64>{
-    ensure!(span>0. && span.is_finite() && step>0. && step.is_finite() && rounding>=0. && rounding.is_finite(),"invalid {format} source clock");
+    if !(span>0. && span.is_finite() && step>0. && step.is_finite() && rounding>=0. && rounding.is_finite()) {
+        return Err(observation_error("observation.sourceClock",format,"/frames",json!({"span":number(span),"step":number(step),"rounding":number(rounding)}),json!({"span":{"exclusiveMinimum":0},"step":{"exclusiveMinimum":0},"rounding":{"minimum":0}})).into());
+    }
     let tolerance=(1e-10*span.max(length).max(1.)).max(0.01*step).max(rounding).min(0.1*step);
-    ensure!(retime || (span-length).abs()<=tolerance,"target length differs from selected {format} sample span {span} (tolerance {tolerance} seconds); set retime:true to explicitly scale observation times");
+    if !(retime || (span-length).abs()<=tolerance) {
+        return Err(observation_error("observation.duration",format,"/length",json!({"length":length,"retime":retime}),json!({"anyOf":[{"length":{"minimum":span-tolerance,"maximum":span+tolerance}},{"retime":{"const":true}}],"span":span,"tolerance":tolerance})).into());
+    }
     Ok(tolerance)
 }
 pub(crate) struct Selection {pub start:usize,pub end:usize,pub span:f64,pub duration_tolerance:f64,pub frames:Vec<usize>,pub times:Vec<f64>}
 pub(crate) fn select(format:&str,total:usize,dt:f64,tick_rounding:f64,range:Option<[usize;2]>,every:usize,length:f64,retime:bool)->Result<Selection>{
-    ensure!(total>0,"{format} contains no sample frames");
+    if total==0{return Err(observation_error("observation.noFrames",format,"/frames",json!(total),json!({"minimum":1})).into());}
     let [start,end]=range.unwrap_or([0,total-1]);
-    ensure!(start<end && end<total && every>0,"{format} frames must select at least two source frames in range, every must be positive");
+    if !(start<end && end<total && every>0){return Err(observation_error("observation.frameSelection",format,"/frames",json!({"frames":[start,end],"every":every}),json!({"frames":{"items":{"minimum":0,"exclusiveMaximum":total},"endGreaterThanStart":true},"every":{"minimum":1}})).into());}
     let span=(end-start) as f64*dt;
     let duration_tolerance=duration_tolerance(format,span,length,dt,(end-start) as f64*tick_rounding,retime)?;
     let count=(end-start)/every+1+usize::from((end-start)%every!=0);
-    ensure!(count<=128,"motion fit accepts at most 128 samples; choose an explicit frames range or increase every");
+    if count>128{return Err(observation_error("observation.sampleBudget",format,"/every",json!(count),json!({"maximum":128})).into());}
     let mut frames:Vec<_>=(start..=end).step_by(every).collect();
     if frames.last()!=Some(&end) {frames.push(end);}
     let mut times=vec![];
     for f in frames.iter().copied(){
         let time=if f==end {length} else if retime {(f-start) as f64/(end-start) as f64*length} else {(f-start) as f64*dt};
-        ensure!(times.last().is_none_or(|v|*v<time) && time<=length,"{format} observation times are not distinct inside target interval");
+        if !(times.last().is_none_or(|v|*v<time) && time<=length){return Err(observation_error("observation.sampleTime",format,"/frames",json!({"frame":f,"time":number(time)}),json!({"time":{"maximum":length,"exclusiveMinimum":times.last()}})).into());}
         times.push(time);
     }
     Ok(Selection{start,end,span,duration_tolerance,frames,times})
@@ -83,7 +102,7 @@ pub(crate) fn read_map<T:DeserializeOwned>(format:&str,path:&Path)->Result<T>{
 }
 pub(crate) fn write_observations(path:&Path,map:&Path,out:&Path,obs:Value,mut report:Value)->Result<Value>{
     let data=serde_json::to_vec_pretty(&obs)?;
-    ensure!(data.len()<=1_000_000,"mapped observation file exceeds motion fit's 1 MB limit");
+    if data.len()>1_000_000{return Err(observation_error("observation.outputBudget","mapping","--out",json!(data.len()),json!({"maximum":1_000_000,"unit":"bytes"})).into());}
     // Never overwrite a capture, map, prior observations or symlink.
     gb_core::file_access::write_new(out,&data).with_context(||format!("choose a new output file: {}",out.display()))?;
     report["sourceFile"]=json!(path);
@@ -154,14 +173,31 @@ pub(crate) fn file_help(command: &str) -> Vec<(&'static str, String)> {
 // this detects missing, stale, duplicate, or misspelled help rows.
 #[cfg(test)]
 pub(crate) fn assert_file_fields<T: DeserializeOwned>(groups: &[&[FileField]]) {
-    let error = serde_json::from_value::<T>(json!({"__field_probe__": null}))
-        .err().expect("strict unknown-field rejection").to_string();
-    assert!(error.contains("unknown field `__field_probe__`"), "{error}");
-    let expected: BTreeSet<_> = error.split('`').skip(3).step_by(2).collect();
-    let count = groups.iter().map(|g| g.len()).sum::<usize>();
-    let actual: BTreeSet<_> = groups.iter().flat_map(|g| g.iter().map(|f| f.0)).collect();
-    assert_eq!(actual.len(), count, "duplicate field facts");
-    assert_eq!(actual, expected, "{error}");
+    // Serde derive passes its actual accepted key table to deserialize_struct.
+    // Inspect that table without parsing human-readable dependency errors.
+    struct Probe<'a>(&'a mut Option<&'static [&'static str]>);
+    impl<'de> serde::Deserializer<'de> for Probe<'_> {
+        type Error=serde::de::value::Error;
+        fn deserialize_any<V:serde::de::Visitor<'de>>(self,_:V)->std::result::Result<V::Value,Self::Error>{
+            Err(serde::de::Error::custom("field probe expects a struct"))
+        }
+        fn deserialize_struct<V:serde::de::Visitor<'de>>(self,_:&'static str,fields:&'static [&'static str],_:V)->std::result::Result<V::Value,Self::Error>{
+            *self.0=Some(fields);
+            Err(serde::de::Error::custom("field table captured"))
+        }
+        serde::forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string bytes byte_buf
+            option unit unit_struct newtype_struct seq tuple tuple_struct map enum identifier ignored_any
+        }
+    }
+    let mut fields=None;
+    assert!(T::deserialize(Probe(&mut fields)).is_err());
+    let expected:BTreeSet<_>=fields.expect("struct field table").iter().copied().collect();
+    assert!(serde_json::from_value::<T>(json!({"__field_probe__":null})).is_err());
+    let count=groups.iter().map(|g|g.len()).sum::<usize>();
+    let actual:BTreeSet<_>=groups.iter().flat_map(|g|g.iter().map(|f|f.0)).collect();
+    assert_eq!(actual.len(),count,"duplicate field facts");
+    assert_eq!(actual,expected);
 }
 
 #[cfg(test)]

@@ -300,7 +300,7 @@ impl Body<'_> {
     }
 }
 
-pub fn hang(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> {
+pub fn hang(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, Diagnostic> {
     let n = drive.aim[0].len();
     let (frames, count) = (n - 1, links.len());
     let per = (rate / drive.fps).ceil().max(1.0) as usize;
@@ -319,7 +319,7 @@ pub fn hang(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> {
     let before = if drive.round { 0 } else { (SETTLE / h) as usize };
     let work = |rounds: usize| (before + rounds * frames * per) as f64 * sums(all, count, 6 * (drive.held.len() - 1));
     let estimated_work = work(if drive.round { 4 } else { 1 });
-    if estimated_work > LONG { return Err(format!("{} s with {count} pieces, held at {}, is too long to simulate: estimated work {estimated_work} exceeds {LONG}", round_dp(frames as f64 / drive.fps, 1), drive.held.len())); }
+    if estimated_work > LONG { return Err(refusal("physics.heldWorkBudget","/drive/held","estimated held simulation work exceeds limit",json!({"estimatedWork":estimated_work,"seconds":frames as f64/drive.fps,"pieces":count,"held":drive.held.len()}),json!({"type":"object","properties":{"estimatedWork":{"type":"number","maximum":LONG}}}))); }
     let way = Smooth { fps: drive.fps, round: drive.round, n, drive };
     let holds = (0..n).map(|f| hanging(links, &held, &stand(links, |i| if links[i].on.is_none() { quat_mul(drive.body[i][f].0, drive.aim[i][f]) } else { drive.aim[i][f] }))).collect();
     // By the clip's first three frames, so that one that sets off from rest does so.
@@ -328,7 +328,7 @@ pub fn hang(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> {
     let reach = { let rest = stand(links, |_| QID); (0..count).map(|i| len(sub(add(rest[i].1, links[i].centre), rest[first].1))).fold(0.0, f64::max) };
     let body = Body { links, drive, way, h, first, starts, more: drive.held[1..].iter().map(|h| h.0).collect(), sign: path.iter().map(|p| if *p { -1.0 } else { 1.0 }).collect(), moved, inner, dof, all, firm: firmness(links, &held), heft: loads(links, &held).iter().map(|l| l[1]).collect(), holds, joints };
     let mut s = State { t: 0.0, off: vec![QID; count], speed: vec![([0.0; 3], [0.0; 3]); count] };
-    let lost = || "it did not stay finite".to_string();
+    let lost = || Diagnostic::error("physics.nonfinite","swing","/drive/held","held simulation did not stay finite",None,json!({"description":"Finite simulated rotations"}));
     let mut still = true;
     if !drive.round {
         still = false;
@@ -380,7 +380,7 @@ pub fn hang(links: &[Link], drive: &Drive, rate: f64) -> Result<Swung, String> {
         if far < SAME && rest < SAME && faster < SAME * drive.fps && ahead < SAME * drive.fps * reach { done = true; break; }
         (last, was) = (Some(out.clone()), far);
     }
-    if !done { return Err(unsettled(rounds, gap, false)); }
+    if !done { return Err(unsettled(rounds, gap, false, drive.fps)); }
     if drive.round { closed = close(&mut out); }
     let over = kept(links, drive, &mut out);
     Ok(Swung { turns: (0..count).map(|i| out.iter().map(|o| o[i]).collect()).collect(), left, rounds, over, still, pull, fluid_impulse: [0.0; 3], settled: drive.round, apart: gap.0, faster: gap.1, closed, ahead, hits: vec![] })

@@ -4,6 +4,7 @@
 //! protect against a hostile concurrent change to the filesystem.
 
 use crate::Limits;
+use gb_core::diagnostic::Diagnostic;
 use anyhow::{bail, ensure, Context, Result};
 use serde_json::{json, Value};
 use std::{
@@ -80,6 +81,13 @@ impl TextureLimits {
     }
 }
 
+fn input_error(code:&'static str, path:&str, message:&str, received:Value, allowed:Value)->Diagnostic {
+    Diagnostic::error(code,"texture",path,message,Some(received),allowed)
+}
+fn texture_limit(field:&str, received:usize, maximum:usize)->Diagnostic {
+    input_error("fbx.textureLimit",&format!("/texture_limits/{field}"),"Texture limit exceeded",json!(received),json!({"maximum":maximum}))
+}
+
 fn basename(s: &str) -> Option<&str> {
     let leaf = s.rsplit(['/', '\\']).next()?;
     // Never turn any of these strings into a Path, even an ordinary name.
@@ -118,15 +126,6 @@ impl Reference {
         if !candidates.is_empty() {
             row["candidates"] = json!(candidates.iter().map(|c| &c.name).collect::<Vec<_>>());
         }
-        row["fix"] = json!(match reason {
-            "notRequested" => "Supply --textures DIR containing the named image.",
-            "notFound" => "Place the named image under --textures DIR and retry.",
-            "ambiguous" => "Supply a narrower --textures DIR containing one matching basename.",
-            "conflictingBasenames" => "Make the FBX texture filenames agree before resolving it.",
-            "invalidBasename" => "Set an ordinary texture filename in the FBX.",
-            "notExported" => "This texture is not in an exported material slot.",
-            _ => "Use PNG, JPEG, or a supported TGA image.",
-        });
     }
 }
 
@@ -190,16 +189,14 @@ impl Resolver {
             for entry in gb_core::file_access::read_dir(&here)? {
                 let entry = entry?;
                 entries = entries.checked_add(1).context("texture directory entry count overflow")?;
-                ensure!(entries <= limits.max_dir_entries,
-                    "--textures directory exceeds texture_limits.max_dir_entries ({}); supply a narrower folder", limits.max_dir_entries);
+                if entries>limits.max_dir_entries {return Err(texture_limit("max_dir_entries",entries,limits.max_dir_entries).into());}
                 // Metadata without following the entry itself.
                 let meta = fs::symlink_metadata(entry.path())?;
                 if !plain(&meta) { continue; }
                 let leaf = entry.file_name();
                 let child = relative.join(&leaf);
                 if meta.is_dir() {
-                    ensure!(depth < limits.max_dir_depth,
-                        "--textures directory exceeds texture_limits.max_dir_depth ({}); supply a narrower folder", limits.max_dir_depth);
+                    if depth>=limits.max_dir_depth {return Err(texture_limit("max_dir_depth",depth+1,limits.max_dir_depth).into());}
                     ensure!(child.as_os_str().len() <= MAX_RELATIVE_NAME,
                         "--textures directory path is too long; supply a narrower folder");
                     stack.push((child, depth + 1));
@@ -212,8 +209,7 @@ impl Resolver {
                     this.checked(&child, false)?;
                     let name = relative_name(&child)?;
                     let matches = this.matches.entry(key).or_default();
-                    ensure!(matches.len() < limits.max_candidates,
-                        "texture basename {leaf:?} exceeds texture_limits.max_candidates ({}); supply a narrower --textures DIR", limits.max_candidates);
+                    if matches.len()>=limits.max_candidates {return Err(texture_limit("max_candidates",matches.len()+1,limits.max_candidates).into());}
                     matches.push(Candidate { relative: child, name });
                 }
             }
@@ -248,9 +244,10 @@ impl Resolver {
         let mut file = gb_core::file_access::open(&path)?;
         let meta = file.metadata()?;
         ensure!(meta.is_file(), "texture {:?} is not an ordinary file", candidate.name);
-        ensure!(meta.len() <= limit as u64,
-            "texture {:?} is {} encoded bytes, exceeding remaining texture_limits.max_file_bytes/max_total_bytes budget of {limit} bytes",
-            candidate.name, meta.len());
+        if meta.len()>limit as u64 {
+            return Err(input_error("fbx.textureEncodedLimit","--textures","Texture encoded file exceeds remaining byte budget",
+                json!({"path":candidate.name,"bytes":meta.len()}),json!({"bytes":{"maximum":limit}})).into());
+        }
         let mut out = BoundedBytes::new(limit);
         let mut buf = [0u8; 16384];
         loop {
@@ -320,8 +317,10 @@ impl<'a> Budget<'a> {
         })
     }
     pub(crate) fn account_input(&mut self, bytes: usize) -> Result<()> {
-        ensure!(bytes <= self.input_limit(),
-            "texture encoded input {bytes} bytes exceeds remaining per-file/total texture input budget of {} bytes (texture_limits.max_file_bytes/max_total_bytes)", self.input_limit());
+        if bytes>self.input_limit() {
+            return Err(input_error("fbx.textureEncodedLimit","--textures","Texture encoded input exceeds remaining byte budget",
+                json!({"bytes":bytes}),json!({"bytes":{"maximum":self.input_limit()}})).into());
+        }
         self.input += bytes;
         Ok(())
     }
@@ -332,22 +331,21 @@ impl<'a> Budget<'a> {
         Ok(())
     }
     fn dimensions(&self, w: usize, h: usize) -> Result<usize> {
-        ensure!(w > 0 && h > 0 && w <= self.limits.max_axis && h <= self.limits.max_axis,
-            "texture dimensions {w}x{h} exceed texture_limits.max_axis ({}) or are zero; reduce the image dimensions", self.limits.max_axis);
+        if !(w>0 && h>0 && w<=self.limits.max_axis && h<=self.limits.max_axis) {
+            return Err(input_error("fbx.textureDimensions","/texture_limits/max_axis","Texture dimension outside supported range",
+                json!([w,h]),json!({"items":{"minimum":1,"maximum":self.limits.max_axis}})).into());
+        }
         let pixels = w.checked_mul(h).context("texture pixel count overflow")?;
-        ensure!(pixels <= self.limits.max_pixels,
-            "texture {w}x{h} exceeds texture_limits.max_pixels ({}); reduce the image dimensions", self.limits.max_pixels);
+        if pixels>self.limits.max_pixels {return Err(texture_limit("max_pixels",pixels,self.limits.max_pixels).into());}
         Ok(pixels)
     }
     fn decoded(&mut self, pixels: usize, channels: usize) -> Result<usize> {
         let bytes = pixels.checked_mul(channels).context("texture decoded byte count overflow")?;
-        ensure!(bytes <= self.limits.max_decoded_bytes && bytes <= self.memory,
-            "decoded texture needs {bytes} bytes, exceeding texture_limits.max_decoded_bytes ({}) or max_memory_bytes ({}); reduce the image dimensions",
-            self.limits.max_decoded_bytes, self.memory);
+        if bytes>self.limits.max_decoded_bytes || bytes>self.memory {
+            return Err(texture_limit("max_decoded_bytes",bytes,self.limits.max_decoded_bytes.min(self.memory)).into());
+        }
         let total = self.decoded.checked_add(bytes).context("aggregate decoded texture bytes overflow")?;
-        ensure!(total <= self.total_decoded,
-            "aggregate decoded texture work {total} bytes exceeds effective texture_limits.max_total_decoded_bytes ({} bytes); reduce the number or dimensions of images",
-            self.total_decoded);
+        if total>self.total_decoded {return Err(texture_limit("max_total_decoded_bytes",total,self.total_decoded).into());}
         self.decoded = total;
         Ok(bytes)
     }
@@ -487,7 +485,10 @@ fn tga_png<'a>(bytes: &[u8], budget: &mut Budget<'_>) -> Result<Image<'a>> {
     ensure!(output_limit > 0, "no remaining byte budget to encode TGA texture as PNG");
     let mut pos = 18 + bytes[0] as usize;
     ensure!(pos <= bytes.len(), "truncated TGA texture image ID");
-    if !rle { ensure!(bytes.len()-pos >= size, "truncated uncompressed TGA texture"); }
+    if !rle && bytes.len()-pos<size {
+        return Err(input_error("fbx.tgaTruncated","/texture/tga/pixels","TGA pixel data shorter than its declared size",
+            json!(bytes.len()-pos),json!({"minimum":size})).into());
+    }
     let mut out = zeroed(size)?;
     let mut put = |i: usize, src: &[u8]| {
         let (mut row,mut col) = (i/w,i%w);
@@ -511,7 +512,10 @@ fn tga_png<'a>(bytes: &[u8], budget: &mut Budget<'_>) -> Result<Image<'a>> {
             pos += 1;
             ((head as usize & 127)+1,head & 128 != 0)
         } else { (pixels-i,false) };
-        ensure!(count <= pixels-i, "TGA texture RLE packet exceeds image pixel count");
+        if count>pixels-i {
+            return Err(input_error("fbx.tgaPacketCount","/texture/tga/rle","TGA RLE packet exceeds remaining image pixels",
+                json!(count),json!({"maximum":pixels-i})).into());
+        }
         if repeated {
             let p=take_tga(bytes,&mut pos,stride)?;
             for k in i..i+count { put(k,p); }
@@ -580,12 +584,24 @@ mod tests {
         let limits=Limits::default(); let mut b=Budget::new(&limits);
         let mut v=header(10,24,0x20);
         v.extend_from_slice(&[0x84,0,0,0]);
-        assert!(tga_png(&v,&mut b).unwrap_err().to_string().contains("RLE packet exceeds"));
+        let e=tga_png(&v,&mut b).unwrap_err();
+        let d=e.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("fbx.tgaPacketCount","/texture/tga/rle"));
+        assert_eq!(d.received,Some(json!(5)));
+        assert_eq!(d.allowed["maximum"],4);
         let mut short=header(2,24,0);
         short.extend_from_slice(&[1,2,3]);
-        assert!(tga_png(&short,&mut b).unwrap_err().to_string().contains("truncated"));
+        let e=tga_png(&short,&mut b).unwrap_err();
+        let d=e.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("fbx.tgaTruncated","/texture/tga/pixels"));
+        assert_eq!(d.received,Some(json!(3)));
+        assert_eq!(d.allowed["minimum"],12);
         let lower = Limits { texture_limits:TextureLimits { max_axis:1,..Default::default() },..Default::default() };
-        assert!(tga_png(&v,&mut Budget::new(&lower)).unwrap_err().to_string().contains("max_axis"));
+        let e=tga_png(&v,&mut Budget::new(&lower)).unwrap_err();
+        let d=e.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("fbx.textureDimensions","/texture_limits/max_axis"));
+        assert_eq!(d.received,Some(json!([2,2])));
+        assert_eq!(d.allowed["items"]["maximum"],1);
     }
 
     #[test]
@@ -593,8 +609,28 @@ mod tests {
         let limits=Limits { texture_limits:TextureLimits {max_total_decoded_bytes:20,..Default::default()},..Default::default() };
         let mut budget=Budget::new(&limits);
         assert_eq!(budget.decoded(4,4).unwrap(),16);
-        assert!(budget.decoded(4,4).unwrap_err().to_string().contains("max_total_decoded_bytes"));
+        let e=budget.decoded(4,4).unwrap_err();
+        let d=e.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("fbx.textureLimit","/texture_limits/max_total_decoded_bytes"));
+        assert_eq!(d.received,Some(json!(32)));
+        assert_eq!(d.allowed["maximum"],20);
         assert_eq!(budget.decoded(1,4).unwrap(),4);
+    }
+
+    #[test]
+    fn missing_texture_report_contains_only_observed_fields() {
+        let reference=Reference::new("a.png","b.png");
+        let mut row=json!({});
+        reference.missing_fields(&mut row,"conflictingBasenames",&[]);
+        assert_eq!(row,json!({"basename":"b.png","reason":"conflictingBasenames","referenceBasenames":["b.png","a.png"]}));
+        let reference=Reference::new("paint.png","paint.png");
+        let candidates=[
+            Candidate {relative:PathBuf::from("first/paint.png"),name:"first/paint.png".into()},
+            Candidate {relative:PathBuf::from("second/paint.png"),name:"second/paint.png".into()},
+        ];
+        let mut row=json!({});
+        reference.missing_fields(&mut row,"ambiguous",&candidates);
+        assert_eq!(row,json!({"basename":"paint.png","reason":"ambiguous","candidates":["first/paint.png","second/paint.png"]}));
     }
 
     #[test]

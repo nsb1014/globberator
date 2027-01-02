@@ -26,7 +26,7 @@
 //!   the half around the bone facing that way.
 //! - `edge`: soft edge width, in bone lengths (default 0.1).
 use crate::MAX_INFLUENCES;
-use gb_core::math::*;
+use gb_core::{diagnostic::{Diagnostic,pointer},math::*};
 use gb_parts::BoneSpec;
 use anyhow::{anyhow, bail, Result};
 use serde_json::{json, Value};
@@ -142,26 +142,29 @@ fn mask(region: &Value, fr: &Frame, p: V3, sign: f64) -> f64 {
 }
 
 fn check(op: &Value, i: usize) -> Result<()> {
-    let o = op.as_object().ok_or_else(|| anyhow!("skin.paint[{i}] must be an object"))?;
-    for k in o.keys() { if !OP_KEYS.contains(&k.as_str()) { bail!("skin.paint[{i}]: unknown key {k} (keys: {OP_KEYS:?})"); } }
-    let name = op.get("op").and_then(Value::as_str).ok_or_else(|| anyhow!("skin.paint[{i}]: op is required ({OPS:?})"))?;
-    if !OPS.contains(&name) { bail!("skin.paint[{i}]: unknown op {name} ({OPS:?})"); }
-    if name != "smooth" && op.get("bone").and_then(Value::as_str).is_none() { bail!("skin.paint[{i}]: {name} needs a bone"); }
-    if matches!(name, "transfer" | "exclude") && op.get("to").and_then(Value::as_str).is_none() { bail!("skin.paint[{i}]: {name} needs to"); }
+    let base = format!("/skin/paint/{i}");
+    let bad = |code, suffix: &str, message: String, received: Option<Value>, allowed: Value| anyhow::Error::from(
+        Diagnostic::error(code, "skin.paint", format!("{base}{suffix}"), message, received, allowed));
+    let o = op.as_object().ok_or_else(|| bad("recipe.invalidField", "", "stroke must be an object".into(), Some(op.clone()), json!({"type":"object"})))?;
+    for k in o.keys() { if !OP_KEYS.contains(&k.as_str()) { return Err(bad("recipe.unknownField", &format!("/{}",pointer(k)), format!("unknown stroke key {k}"), Some(json!(k)), json!({"enum":OP_KEYS}))); } }
+    let name = op.get("op").and_then(Value::as_str).ok_or_else(|| bad("recipe.invalidField", "/op", "op is required".into(), op.get("op").cloned(), json!({"enum":OPS})))?;
+    if !OPS.contains(&name) { return Err(bad("recipe.invalidField", "/op", format!("unknown op {name}"), op.get("op").cloned(), json!({"enum":OPS}))); }
+    if name != "smooth" && op.get("bone").and_then(Value::as_str).is_none() { return Err(bad("recipe.invalidField", "/bone", format!("{name} needs a bone"), op.get("bone").cloned(), json!({"type":"string"}))); }
+    if matches!(name, "transfer" | "exclude") && op.get("to").and_then(Value::as_str).is_none() { return Err(bad("recipe.invalidField", "/to", format!("{name} needs to"), op.get("to").cloned(), json!({"type":"string"}))); }
     if name == "smooth" {
-        if op.get("iterations").is_some_and(|x| x.as_u64().is_none()) { bail!("skin.paint[{i}].iterations must be a nonnegative integer"); }
-        if op.get("strength").is_some_and(|x| !x.as_f64().is_some_and(|f| (0.0..=1.0).contains(&f))) { bail!("skin.paint[{i}].strength must be in 0..1"); }
+        if op.get("iterations").is_some_and(|x| x.as_u64().is_none()) { return Err(bad("recipe.invalidField", "/iterations", "iterations must be a nonnegative integer".into(), op.get("iterations").cloned(), json!({"type":"integer","minimum":0}))); }
+        if op.get("strength").is_some_and(|x| !x.as_f64().is_some_and(|f| (0.0..=1.0).contains(&f))) { return Err(bad("recipe.invalidField", "/strength", "strength must be in 0..1".into(), op.get("strength").cloned(), json!({"type":"number","minimum":0,"maximum":1}))); }
     }
-    if matches!(name, "set" | "add" | "scale") && op.get("value").and_then(Value::as_f64).is_none() { bail!("skin.paint[{i}]: {name} needs a numeric value"); }
+    if matches!(name, "set" | "add" | "scale") && op.get("value").and_then(Value::as_f64).is_none() { return Err(bad("recipe.invalidField", "/value", format!("{name} needs a numeric value"), op.get("value").cloned(), json!({"type":"number"}))); }
     if let Some(r) = op.get("region") {
-        let r = r.as_object().ok_or_else(|| anyhow!("skin.paint[{i}].region must be an object"))?;
-        for k in r.keys() { if !REGION_KEYS.contains(&k.as_str()) { bail!("skin.paint[{i}].region: unknown key {k} (keys: {REGION_KEYS:?})"); } }
-        if let Some(s) = r.get("side") { if !s.as_str().is_some_and(|s| SIDES.contains(&s)) { bail!("skin.paint[{i}].region.side must be one of {SIDES:?}"); } }
-        if let Some(a) = r.get("along") { if a.as_array().map_or(true, |a| a.len() != 2 || a.iter().any(|x| !x.is_number())) { bail!("skin.paint[{i}].region.along must be [from, to]"); } }
-        for k in ["within", "edge"] { if r.get(k).is_some_and(|x| !x.is_number()) { bail!("skin.paint[{i}].region.{k} must be a number"); } }
-        for k in ["bone", "dominant"] { if r.get(k).is_some_and(|x| !x.is_string()) { bail!("skin.paint[{i}].region.{k} must be a bone name"); } }
+        let r = r.as_object().ok_or_else(|| bad("recipe.invalidField", "/region", "region must be an object".into(), Some(r.clone()), json!({"type":"object"})))?;
+        for k in r.keys() { if !REGION_KEYS.contains(&k.as_str()) { return Err(bad("recipe.unknownField", &format!("/region/{}",pointer(k)), format!("unknown region key {k}"), Some(json!(k)), json!({"enum":REGION_KEYS}))); } }
+        if let Some(s) = r.get("side") { if !s.as_str().is_some_and(|s| SIDES.contains(&s)) { return Err(bad("recipe.invalidField", "/region/side", "unknown region side".into(), Some(s.clone()), json!({"enum":SIDES}))); } }
+        if let Some(a) = r.get("along") { if a.as_array().map_or(true, |a| a.len() != 2 || a.iter().any(|x| !x.is_number())) { return Err(bad("recipe.invalidField", "/region/along", "along must be [from, to]".into(), Some(a.clone()), crate::sculpt::vector_schema(2))); } }
+        for k in ["within", "edge"] { if r.get(k).is_some_and(|x| !x.is_number()) { return Err(bad("recipe.invalidField", &format!("/region/{k}"), format!("{k} must be a number"), r.get(k).cloned(), json!({"type":"number"}))); } }
+        for k in ["bone", "dominant"] { if r.get(k).is_some_and(|x| !x.is_string()) { return Err(bad("recipe.invalidField", &format!("/region/{k}"), format!("{k} must be a bone name"), r.get(k).cloned(), json!({"type":"string"}))); } }
         if name == "smooth" && op.get("bone").is_none() && r.get("bone").is_none() && r.keys().any(|k| k != "dominant") {
-            bail!("skin.paint[{i}]: smoothing a spatial region needs region.bone");
+            return Err(bad("recipe.invalidField", "/region/bone", "smoothing a spatial region needs region.bone".into(), None, json!({"type":"string"})));
         }
     }
     Ok(())

@@ -97,7 +97,7 @@ pub(super) fn prepare(recipe:&Recipe,spec:&Spec,asset:&Asset,meters:f64,marks:&m
     windows.sort_by(|a,b|a.2.total_cmp(&b.2).then(a.0.cmp(&b.0)));
     let ids:BTreeSet<_>=windows.iter().map(|w|w.0.as_str()).collect();
     ensure!(ids.len()==raw.len()&&raw.keys().all(|k|ids.contains(k.as_str())),
-        "motion fit: contactAnchors must name every plant op exactly once (expected {ids:?}); release ops do not have anchors");
+        gb_core::diagnostic::Diagnostic::error("fit.contactAnchorIds",&spec.clip,"/contactAnchors","contact anchors must correspond exactly to plant ids",Some(json!(raw.keys().collect::<Vec<_>>())),json!({"required":ids,"additionalProperties":false})));
     let mut out=vec![];
     let floor=-asset.ground*meters;
     for (id,key,start,end,end_local,end_second_lap) in windows {
@@ -114,7 +114,7 @@ pub(super) fn prepare(recipe:&Recipe,spec:&Spec,asset:&Asset,meters:f64,marks:&m
         if let Some((_,limb))=asset.layout.limbs.iter().find(|(k,_)|k==&key) {
             if limb.tip_contacts!=gb_rig::TipContacts::Anatomical {
                 ensure!(asset.report["fittedContacts"][&key]["state"]=="measured",
-                    "motion fit: support {key} needs a measured mesh contact patch; no guessed terminal positions");
+                    gb_core::diagnostic::Diagnostic::error("fit.unmeasuredSupport",&id,format!("/contactAnchors/{}",gb_core::diagnostic::pointer(&id)),"support needs measured mesh contact patch",Some(json!({"support":key,"state":asset.report["fittedContacts"][&key]["state"]})),json!({"properties":{"state":{"const":"measured"}}})));
             }
         }
         let patch=support.contacts.as_ref().with_context(||format!("motion fit: support {key} needs resolved heel/toe contacts; no guessed terminal positions"))?;
@@ -134,19 +134,19 @@ pub(super) fn prepare(recipe:&Recipe,spec:&Spec,asset:&Asset,meters:f64,marks:&m
             if kind=="sole" {
                 let height=position[1]-floor;
                 ensure!(finite(position)&&height>=-1e-6&&height<=ht,
-                    "motion fit: anchor {id}.{kind} must be finite and at recipeWorld floor Y={floor:.9} m or within the existing positive plant height bound {ht:.9} m (subtract actual floor lift, not zero unless floor is zero)");
+                    gb_core::diagnostic::Diagnostic::error("fit.anchorHeight",&id,format!("/contactAnchors/{}/positionM/1",gb_core::diagnostic::pointer(&id)),"sole height outside supported plant bound",Some(json!(position[1])),json!({"type":"number","minimum":floor-1e-6,"maximum":floor+ht})));
             } else {
                 // Rounded feet may have heel/toe markers above the lowest
                 // sole even while genuinely planted. Preserve explicit
                 // measured heights; the sole remains within the near-floor plant bound.
                 ensure!(finite(position)&&position[1]>=floor-1e-6,
-                    "motion fit: anchor {id}.{kind} must be finite and at or above recipeWorld floor Y={floor:.9} m");
+                    gb_core::diagnostic::Diagnostic::error("fit.anchorMarkerHeight",&id,format!("/contactAnchors/{}/{}M/1",gb_core::diagnostic::pointer(&id),kind),"marker is below floor or outside finite coordinate domain",Some(json!(position[1])),json!({"type":"number","minimum":floor-1e-6,"maximum":1e4})));
             }
             let name=metadata[kind].as_str().with_context(||format!("motion fit: support {key} has no exported {kind} marker"))?;
             let (_,parent,at)=placements.iter().find(|(n,_,_)|n==name).with_context(||format!("motion fit: support {key} marker {name} missing"))?;
             let actual=sub(*at,asset.bones[bone].rest);
             ensure!(parent==&asset.bones[bone].name&&len(sub(actual,local))*meters<=1e-7,
-                "motion fit: {key} {kind} marker does not match recorder contact point; use a genuine resolved contact or remove a conflicting socket override");
+                gb_core::diagnostic::Diagnostic::error("fit.contactMarker",&id,format!("/contactAnchors/{}",gb_core::diagnostic::pointer(&id)),"exported marker does not match recorder contact point",Some(json!({"marker":name,"parent":parent,"position":actual})),json!({"parent":{"const":asset.bones[bone].name},"position":{"reference":local,"toleranceM":1e-7}})));
             let mark=marks.len();
             marks.push(Landmark{name:format!("@plant:{id}:{kind}"),bone,local:actual,fit_position:false});
             targets.push(Target{mark,view:None,position,sigma:1.,confidence:def.weight,contact:true,direction:None});
@@ -175,7 +175,7 @@ pub(super) fn cycle(asset:&Asset,clip:&Clip,meters:f64,anchors:&[Anchor])->Resul
         "motion fit: traveling grounded loops require an explicit authored rootMotion journey; in-place loops have zero world lap");
     for a in anchors {
         ensure!((a.end-a.start)<clip.duration-1e-9||len(lap_m)<=1e-6,
-            "motion fit: whole-lap stationary anchor {} on {} conflicts with nonzero authored lap {:?} m; add a genuine release interval or retain a stationary root journey",a.id,a.support,lap_m);
+            gb_core::diagnostic::Diagnostic::error("fit.wholeLapAnchor",&a.id,format!("/contactAnchors/{}",gb_core::diagnostic::pointer(&a.id)),"whole-lap anchor conflicts with nonzero root lap",Some(json!({"support":a.support,"lapM":lap_m,"holdDurationS":a.end-a.start})),json!({"anyOf":[{"lapLengthM":{"maximum":1e-6}},{"holdDurationS":{"exclusiveMaximum":clip.duration-1e-9}}]})));
     }
     Ok(Some(Cycle{period:clip.duration,lap_m}))
 }
@@ -295,8 +295,8 @@ pub(super) fn report(fit:&Fit,clip:&Clip,anchors:&[Anchor],cycle:Option<Cycle>)-
                 let h=delta[1].abs();let lateral=delta[0].hypot(delta[2]);
                 let drift=sub(p,first[j]);let drift=drift[0].hypot(drift[2]);
                 let m=&mut metrics[j];
-                if h>m.0 {m.0=h;m.3=*u;}
-                if lateral>m.1 {m.1=lateral;m.4=*u;}
+                if h>m.0 {m.0=h;m.3 = *u;}
+                if lateral>m.1 {m.1=lateral;m.4 = *u;}
                 m.2=m.2.max(drift);
             }
         }

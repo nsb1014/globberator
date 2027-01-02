@@ -1,7 +1,7 @@
 //! The skin as something to stand on or hold: the point of it nearest a place,
 //! and where that point goes as the body bends, swells and turns.
 use super::hold::{point, World};
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use gb_core::math::*;
 use gb_rig::Asset;
 use serde_json::Value;
@@ -82,15 +82,15 @@ fn nearest(p: V3, a: V3, b: V3, c: V3) -> [f64; 3] {
 impl Patch {
     /// `name` is a region, or empty for all of it. Skin that moves with any of
     /// `own` is left out, so nothing holds onto itself.
-    pub fn new(skin: &Arc<Skin>, name: &str, own: &[usize], parents: &[Option<usize>], gap: f64) -> Result<Patch> {
+    pub fn new(skin: &Arc<Skin>, name: &str, own: &[usize], parents: &[Option<usize>], gap: f64,source:&str) -> Result<Patch> {
         let mine: Vec<bool> = (0..parents.len()).map(|b| std::iter::successors(Some(b), |&b| parents[b]).any(|b| own.contains(&b))).collect();
         let region = if name.is_empty() { None } else {
-            Some(skin.regions.iter().position(|r| r == name).with_context(|| format!("no skin called {name:?}; there is {}", skin.regions.join(", ")))? as u32)
+            Some(skin.regions.iter().position(|r| r == name).ok_or_else(||gb_core::diagnostic::Diagnostic::error("motion.holdUnknownSkin","hold",source,"unknown skin region",Some(serde_json::json!(format!("skin:{name}"))),serde_json::json!({"enum":skin.regions.iter().map(|s|format!("skin:{s}")).collect::<Vec<_>>() })))? as u32)
         };
         let tris: Vec<usize> = (0..skin.tris.len()).filter(|&t| skin.tris[t].iter().all(|&v| {
             region.is_none_or(|r| skin.region[v] == r) && !skin.on[v].iter().any(|&(b, w)| w > 0. && mine[b])
         })).collect();
-        ensure!(!tris.is_empty(), "all the skin of {:?} moves with what would hold it", if name.is_empty() { "skin" } else { name });
+        ensure!(!tris.is_empty(),gb_core::diagnostic::Diagnostic::error("motion.holdSelfSkin","hold",source,"target has no independently moving skin triangles",Some(serde_json::json!({"target":if name.is_empty(){"skin".to_string()}else{format!("skin:{name}")},"triangles":tris.len()})),serde_json::json!({"properties":{"triangles":{"minimum":1}}})));
         Ok(Patch { skin: skin.clone(), tris, gap })
     }
 
@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn an_unevenly_scaled_patch_faces_the_way_its_triangles_do() {
-        let patch = Patch::new(&square(), "", &[], &[None], 0.1).unwrap();
+        let patch = Patch::new(&square(), "", &[], &[None], 0.1,"/test").unwrap();
         let s = patch.nearest([0.5, 0.5, -0.4]);
         let q = quat_axis_angle(norm([1., 0.3, 0.2]), 0.7);
         let axes = [[3., 0., 0.], [0., 0.5, 0.], [0., 0., 1.]].map(|v| quat_rotate(q, v));
@@ -221,7 +221,7 @@ mod tests {
 
     #[test]
     fn skin_squeezed_flat_has_no_clear_side() {
-        let patch = Patch::new(&square(), "", &[], &[None], 0.1).unwrap();
+        let patch = Patch::new(&square(), "", &[], &[None], 0.1,"/test").unwrap();
         let s = patch.nearest([0.5, 0.5, -0.4]);
         let at = Posed { bones: vec![([[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]], QID, [0.; 3])], rest: &[[0.; 3]], shapes: vec![(0, 1.)], more: vec![] };
         let (_, turn, clear) = patch.posed(&s, &s, &at);

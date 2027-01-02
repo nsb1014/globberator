@@ -378,7 +378,7 @@ fn shift(f: &File) -> f64 { 0.45 - f.glb.joint_positions(None, 0.0).unwrap().int
 #[test]
 fn what_makes_no_sense_is_refused_with_where_it_is() {
     use gb_core::diagnostic::Diagnostic;
-    let numbers=|s:&str|s.split_whitespace().filter_map(|x|x.trim_end_matches([';',',',':']).parse::<f64>().ok()).collect::<Vec<_>>();
+
     for (v,code,path) in [
         (json!({"depth":0.05}),"recipe.invalidField","/soft/side/by"),
         (json!({"by":["fin"]}),"recipe.invalidField","/soft/side/depth"),
@@ -392,22 +392,11 @@ fn what_makes_no_sense_is_refused_with_where_it_is() {
         let d=e.downcast_ref::<Diagnostic>().unwrap_or_else(||panic!("expected typed refusal for {v}: {e:#}"));
         assert_eq!((d.code,d.path.as_str()),(code,path),"{v}: {d}");
         match (code,path) {
-            ("soft.tooDeep",_)=>{
-                let a=numbers(&d.message);let max=numbers(&d.fix);
-                assert_eq!((a.len(),max.len()),(2,1),"{d}");
-                assert_eq!(a[0],0.4);
-                assert!((max[0]-0.4*a[1]).abs()<0.0001 && a[0]>max[0],"{d}");
-            },
-            ("soft.missesSkin",_)=>assert_eq!(numbers(&d.fix),[0.,3.],"{d}"),
-            (_,"/soft/side/by/0")=>{
-                assert!(d.message.contains("wing"),"{d}");
-                assert!(d.fix.contains("body")&&d.fix.contains("fin_L"),"{d}");
-            },
-            (_,"/soft/side/edge")=>{
-                assert_eq!(numbers(&d.message),[0.03,0.05],"{d}");
-                assert_eq!(numbers(&d.fix),[0.0375],"{d}");
-            },
-            _=>{},
+            ("soft.tooDeep",_)=>{assert_eq!(d.received.as_ref().and_then(Value::as_f64),Some(0.4));assert!(d.allowed["maximum"].as_f64().unwrap()<0.4);},
+            ("soft.missesSkin",_)=>{assert_eq!(d.allowed["minimum"],3);assert!(d.received.as_ref().and_then(Value::as_u64).unwrap()<3);},
+            (_,"/soft/side/by/0")=>assert_eq!(d.received.as_ref(),Some(&json!("wing"))),
+            (_,"/soft/side/edge")=>assert_eq!(d.received.as_ref().and_then(Value::as_f64),Some(0.03)),
+            _=>assert!(d.allowed.is_object()),
         }
     }
 }
@@ -860,7 +849,7 @@ fn physical_creep_periodic_state_and_overlap_respect_the_cap() {
     for key in ["ease","release"] {
         let mut bad=recipe.clone(); bad["soft"]["side"][key]=json!(0.1);
         let err=gb_rig::layout(&Recipe::from_value(bad).unwrap()).err().expect("ambiguous timing was accepted");
-        assert!(format!("{err:#}").contains(&format!("/soft/side/{key}")));
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.path,format!("/soft/side/{key}"));assert!(d.received.is_some());assert!(d.allowed.is_object());
     }
 }
 
@@ -975,5 +964,5 @@ fn local_material_layers_share_one_dent_and_static_caps() {
     assert!(!no_load.row()["stillIn"].is_null(),"unpaid contact should remain visible");
     let mut invalid=r.clone();invalid["soft"]["side"]["materials"]["local"]["physical"]["viscosityPaS"]=json!(10000);
     let err=gb_rig::layout(&Recipe::from_value(invalid).unwrap()).err().expect("unsupported local causal timing was accepted");
-    assert!(format!("{err:#}").contains("/soft/side/materials/local/physical/viscosityPaS"));
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.path,"/soft/side/materials/local/physical/viscosityPaS");assert!(d.received.is_some());
 }

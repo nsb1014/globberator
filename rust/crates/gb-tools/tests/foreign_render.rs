@@ -130,9 +130,16 @@ fn native_lods_unchanged_and_external_unsupported_features_explicit() {
     let s=g.render_scene(0,None,0.,true).unwrap(); assert!(s.meshes[0].textures.is_none());
     assert!(g.render_limitations().unwrap().iter().any(|s| s.contains("TEXCOORD_0")));
     let mut required=j.clone(); required["extensionsRequired"]=json!(["KHR_draco_mesh_compression"]);
-    assert!(GlbAsset::load(&bytes(&required,&bin)).err().unwrap().to_string().contains("KHR_draco_mesh_compression"));
+    let e=GlbAsset::load(&bytes(&required,&bin)).err().unwrap();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("glb.requiredCompression","/extensionsRequired/0"));
+    assert_eq!(d.received,Some(json!("KHR_draco_mesh_compression")));
     j["meshes"][0]["primitives"][0]["mode"]=json!(1);
-    assert!(GlbAsset::load(&bytes(&j,&bin)).unwrap().render_scene(0,None,0.,true).err().unwrap().to_string().contains("triangle"));
+    let e=GlbAsset::load(&bytes(&j,&bin)).unwrap().render_scene(0,None,0.,true).err().unwrap();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("glb.primitiveMode","/meshes/0/primitives/0/mode"));
+    assert_eq!(d.received,Some(json!(1)));
+    assert_eq!(d.allowed["const"],4);
 }
 
 #[test]
@@ -239,7 +246,11 @@ fn jpeg_mixed_png_and_legacy_diffuse_product() {
     let mut plain=s.meshes.clone();plain[0].textures=None;
     assert_ne!(a.px,render(&plain,&cam,&opts).px);
     j["materials"][0]["extensions"]["KHR_materials_pbrSpecularGlossiness"]["diffuseFactor"]=json!([1.,2.,1.,1.]);
-    assert!(GlbAsset::load(&bytes(&j,&bin)).unwrap().render_scene(0,None,0.,true).err().unwrap().to_string().contains("diffuseFactor"));
+    let e=GlbAsset::load(&bytes(&j,&bin)).unwrap().render_scene(0,None,0.,true).err().unwrap();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("glb.materialFactor","/materials/0/extensions/KHR_materials_pbrSpecularGlossiness/diffuseFactor/1"));
+    assert_eq!(d.received,Some(json!(2.)));
+    assert_eq!(d.allowed["maximum"],1);
 }
 
 #[test]
@@ -247,24 +258,36 @@ fn jpeg_errors_name_channel_type_and_dimensions() {
     let (j,bin)=fixture();
     let sample=include_bytes!("fixtures/foreign-render-color.jpg");
     let cmyk=include_bytes!("fixtures/foreign-render-cmyk.jpg");
-    let cases=[("image/jpeg",vec![255,216],"JPEG header"),("image/png",sample.to_vec(),"PNG signature"),("image/jpeg",vec![0;16],"JPEG signature"),
-        ("image/webp",sample.to_vec(),"unsupported embedded image MIME image/webp"),("image/jpeg",cmyk.to_vec(),"CMYK32")];
-    for (mime,data,reason) in cases {
+    let cases=[("image/jpeg",vec![255,216],"image.jpegHeader"),("image/png",sample.to_vec(),"image.mimeSignature"),("image/jpeg",vec![0;16],"image.mimeSignature"),
+        ("image/webp",sample.to_vec(),"image.unsupportedMime"),("image/jpeg",cmyk.to_vec(),"image.jpegPixelFormat")];
+    for (mime,data,code) in cases {
         let (mut j,mut bin)=(j.clone(),bin.clone());
         append_image(&mut j,&mut bin,0,mime,&data);
-        let e=GlbAsset::load(&bytes(&j,&bin)).unwrap().render_scene(0,None,0.,true).err().unwrap().to_string();
-        assert!(e.contains("material 0")&&e.contains("base color image")&&e.contains(reason),"{e}");
+        let e=GlbAsset::load(&bytes(&j,&bin)).unwrap().render_scene(0,None,0.,true).err().unwrap();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{e:#}"));
+        assert_eq!(d.code,code);
+        let got=d.received.as_ref().unwrap();
+        match code {
+            "image.jpegHeader"=>{assert_eq!(got["bytes"],2);assert_eq!(d.allowed["format"],"JPEG");}
+            "image.mimeSignature"=>{assert_eq!(got["mime"],mime);assert_ne!(got["signature"],d.allowed["signature"]);}
+            "image.unsupportedMime"=>{assert_eq!(*got,"image/webp");assert_eq!(d.allowed["enum"],json!(["image/png","image/jpeg"]));}
+            "image.jpegPixelFormat"=>{assert_eq!(*got,"CMYK32");assert_eq!(d.allowed["enum"],json!(["RGB24","L8"]));}
+            _=>unreachable!()
+        }
     }
     let mut invalid=j.clone();
     invalid["images"][0]["mimeType"]=json!(null);
-    let e=GlbAsset::load(&bytes(&invalid,&bin)).unwrap().render_scene(0,None,0.,true).err().unwrap().to_string();
-    assert!(e.contains("base color image")&&e.contains("mimeType must be a string"),"{e}");
+    let e=GlbAsset::load(&bytes(&invalid,&bin)).unwrap().render_scene(0,None,0.,true).err().unwrap();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("image.mimeType","/images/0/mimeType"));
+    assert_eq!(d.received,Some(Value::Null));
+    assert_eq!(d.allowed["type"],"string");
     // Oversized SOF, before any scan decoding: baseline axis and progressive
     // pixel limit independently (5000 < 8192).
     let progressive=include_bytes!("fixtures/foreign-render-grayscale.jpg");
     for (source, marker, width, height, reason) in [
-        (&sample[..],192u8,9000u16,8u16,"8192-per-axis"),
-        (&progressive[..],194u8,5000u16,5000u16,"progressive 4096 x 4096"),
+        (&sample[..],192u8,9000u16,8u16,"image.jpegDimensions"),
+        (&progressive[..],194u8,5000u16,5000u16,"image.jpegProgressiveBudget"),
     ] {
         let mut large=source.to_vec();
         let p=large.windows(2).position(|w|w==[255,marker]).unwrap();
@@ -272,8 +295,16 @@ fn jpeg_errors_name_channel_type_and_dimensions() {
         large[p+7..p+9].copy_from_slice(&width.to_be_bytes());
         let (mut j,mut bin)=(j.clone(),bin.clone());
         append_image(&mut j,&mut bin,1,"image/jpeg",&large);
-        let e=GlbAsset::load(&bytes(&j,&bin)).unwrap().render_scene(0,None,0.,true).err().unwrap().to_string();
-        assert!(e.contains("normal image")&&e.contains("JPEG dimensions")&&e.contains(reason),"{e}");
+        let e=GlbAsset::load(&bytes(&j,&bin)).unwrap().render_scene(0,None,0.,true).err().unwrap();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!(d.code,reason);
+        if reason=="image.jpegDimensions" {
+            assert_eq!(d.received,Some(json!([width,height])));
+            assert_eq!(d.allowed["items"]["maximum"],8192);
+        }else{
+            assert_eq!(d.received,Some(json!({"width":width,"height":height,"pixels":u32::from(width)*u32::from(height)})));
+            assert_eq!(d.allowed["pixels"]["maximum"],4096*4096);
+        }
     }
 }
 
@@ -285,7 +316,10 @@ fn geometry_compression_precedes_plain_accessor_or_image_errors() {
         j["extensionsUsed"]=json!([name]);
         j["extensionsRequired"]=json!([name]);
         j["accessors"][0]["bufferView"]=json!(999);
-        assert!(GlbAsset::load(&bytes(&j,&bin)).err().unwrap().to_string().contains(name));
+        let e=GlbAsset::load(&bytes(&j,&bin)).err().unwrap();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("glb.requiredCompression","/extensionsRequired/0"));
+        assert_eq!(d.received,Some(json!(name)));
     }
 }
 
@@ -319,13 +353,24 @@ fn optional_compression_uses_conventional_fallback_without_changing_pixels() {
             fallback["buffers"].as_array_mut().unwrap().push(json!({"byteLength":bin.len(),"extensions":{(name):{"fallback":true}}}));
             fallback["bufferViews"][view]["buffer"]=json!(1);
         }
-        let e=format!("{:#}",GlbAsset::load(&bytes(&fallback,&bin)).err().unwrap());
-        assert!(e.contains(name)&&e.contains("fallback"),"{e}");
+        let e=GlbAsset::load(&bytes(&fallback,&bin)).err().unwrap();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        if name=="KHR_draco_mesh_compression" {
+            assert_eq!((d.code,d.path.as_str()),("glb.dracoFallback",format!("/accessors/{position}").as_str()));
+            assert_eq!(d.received.as_ref().unwrap()["accessor"],position);
+        }else{
+            assert_eq!((d.code,d.path.as_str()),("glb.meshoptFallback",format!("/bufferViews/{view}/buffer").as_str()));
+            assert_eq!(d.received,Some(json!(1)));
+            assert_eq!(d.allowed["const"],0);
+        }
     }
     let mut broken=j.clone();
     broken["bufferViews"][view]["buffer"]=json!(1);
-    let e=format!("{:#}",GlbAsset::load(&bytes(&broken,&bin)).err().unwrap());
-    assert!(e.contains("outside the GLB")&&!e.contains("compression"),"{e}");
+    let e=GlbAsset::load(&bytes(&broken,&bin)).err().unwrap();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("glb.externalBuffer",format!("/bufferViews/{view}/buffer").as_str()));
+    assert_eq!(d.received,Some(json!(1)));
+    assert_eq!(d.allowed["const"],0);
 }
 
 #[test]

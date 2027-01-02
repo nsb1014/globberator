@@ -31,15 +31,17 @@ fn named_authored_plans_match_recording() {
 #[test]
 fn strict_planning_detects_unknown_and_retired_controls() {
     let (mut r,a)=walker();
-    for (bad,reason) in [
-        (json!({"tracks":{},"style":{"lft":0.5}}),"/motion/clips/action/style/lft"),
-        (json!({"legs":{"hindleg":{"girdleCycl":3}}}),"motion.legacyControls: motion.clips.action.legs is retired"),
-        (json!({"tracks":{"bone:gone.rotation":[[0,0,0,0]]}}),"bone:gone.rotation"),
-        (json!({"supportSchedule":{"duty":"late"}}),"motion.removedSupportSchedule")
+    for (bad,code,path,received) in [
+        (json!({"tracks":{},"style":{"lft":0.5}}),"motion.removedGaitControl","/motion/clips/action/style/lft",json!(0.5)),
+        (json!({"legs":{"hindleg":{"girdleCycl":3}}}),"motion.legacyControls","/motion/clips/action/legs",json!({"hindleg":{"girdleCycl":3}})),
+        (json!({"tracks":{"bone:gone.rotation":[[0,0,0,0]]}}),"motion.unknownBone","/motion/clips/action/tracks/bone:gone.rotation",json!("gone")),
+        (json!({"supportSchedule":{"duty":"late"}}),"motion.removedSupportSchedule","/motion/clips/action/supportSchedule",json!({"duty":"late"}))
     ] {
         r.0["motion"]["clips"]=json!({"action":bad});
         let fault=select(&a,&r,Some(&["action".into()]),true).err().unwrap();
-        assert!(format!("{fault:#}").contains(reason),"{fault:#}");
+        let d=fault.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),(code,path));
+        assert_eq!(d.received,Some(received)); assert!(d.allowed.is_object());
     }
 }
 
@@ -55,7 +57,7 @@ fn authored_travel_and_duration_reach_the_recorder_without_speed_clamping() {
     assert_eq!(clip.report["travel"].as_array().unwrap().last().unwrap()[2],0.84);
     r.0["motion"]["clips"]["brisk"]["rootMotion"][1][0]=json!(0.5);
     let err=select(&a,&r,Some(&names),true).err().unwrap();
-    assert!(err.to_string().contains("rootMotion") && err.to_string().contains("last key must equal"),"{err}");
+    let d=err.downcast_ref::<Diagnostic>().unwrap(); assert_eq!((d.code,d.path.as_str()),("motion.rootEnd","/motion/clips/brisk/rootMotion/1/0")); assert_eq!(d.received,Some(json!(0.5))); assert!((d.allowed["exclusiveMaximum"].as_f64().unwrap()-0.6).abs()<2e-9);
 }
 
 #[test]
@@ -67,7 +69,7 @@ fn removed_generator_values_report_precise_paths_even_unselected() {
     assert_eq!(d.code,"motion.removedSupportSchedule");
     assert_eq!(d.path,"/motion/clips/gone~1~0/supportSchedule");
     assert_eq!(d.id,"gone/~");
-    assert!(d.fix.contains("globberator describe --field motion.clips"));
+    assert_eq!(d.received,Some(json!({"duty":"late"}))); assert_eq!(d.allowed,json!({"not":{}}));
     r.0["motion"]["clips"].as_object_mut().unwrap().remove("gone/~");
     for (key,value,path) in [("style",json!({"bob":0}),"/motion/style/bob"),("wholeBody",json!(false),"/motion/wholeBody"),("walkSpeed",json!(1.),"/motion/walkSpeed")] {
         r.0["motion"][key]=value;

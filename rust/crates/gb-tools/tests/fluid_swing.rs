@@ -130,15 +130,16 @@ fn opposite_currents_give_opposite_editable_bends_and_preserve_authored_motion()
 fn fluid_bake_refuses_unsupported_combinations() {
     let mut r=panel();
     let dir=scratch("fluid-swing-invalid");
-    let check=|r:&Value,args:&[&str],needle:&str| {
-        let e=swing(&dir,r,"pulse",args).unwrap_err().to_string();
-        assert!(e.contains(needle),"{e}");
+    let check=|r:&Value,args:&[&str],code:&str,path:&str| {
+        let e=swing(&dir,r,"pulse",args).unwrap_err();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),(code,path));
     };
-    check(&r,&["--flow","0,0.2,0"],"--medium");
-    check(&r,&["--medium","water","--in-place","--hits","body"],"does not combine");
-    check(&r,&["--medium","water","--velocity","0,0,1"],"--in-place");
+    check(&r,&["--flow","0,0.2,0"],"swing.fluidMedium","--medium");
+    check(&r,&["--medium","water","--in-place","--hits","body"],"swing.hitsFluid","--hits");
+    check(&r,&["--medium","water","--velocity","0,0,1"],"fluid.velocityNeedsInPlace","--velocity");
     r["motion"]["clips"]["pulse"]["ground"]=json!([[0.503,0.507]]);
-    check(&r,&["--medium","water","--in-place"],"grounded");
+    check(&r,&["--medium","water","--in-place"],"fluid.grounded","/motion/clips/pulse/ground");
 }
 
 #[test]
@@ -152,8 +153,10 @@ fn held_fluid_is_refused_before_selection_or_writing() {
     for extra in [vec![], vec!["--part", "hinge"]] {
         let mut args = vec!["motion", "swing", path.to_str().unwrap(), "--clip", "pulse", "--held", "hinge", "--medium", "water", "--density", "0", "--out", out.to_str().unwrap()];
         args.extend(extra);
-        let e = cli(&args).unwrap_err().to_string();
-        assert!(e.contains("--held and fluid"), "{e}");
+        let e=cli(&args).unwrap_err();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str(),d.received.clone()),("swing.heldFluid","--held",Some(json!(["hinge"]))));
+        assert_eq!(d.allowed["maxItems"],0);
     }
     let f = fluid::Args { clip: "pulse".into(), medium: "water".into(), density: Some(0.0),
         normal: None, tangent: None, flow: [0.0; 3], in_place: true, velocity: None,
@@ -161,8 +164,10 @@ fn held_fluid_is_refused_before_selection_or_writing() {
     let a = swing::Args { clip: "pulse".into(), parts: vec![], freq: None, damping: None,
         most: None, limp: false, held: vec!["hinge".into()], within: None, id: None, voxel: None,
         hits: vec![], gap: None, friction: None, fluid: Some(f) };
-    let e = swing::command(&path, &a, Some(&out)).unwrap_err().to_string();
-    assert!(e.contains("--held and fluid"), "{e}");
+    let e=swing::command(&path,&a,Some(&out)).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.received.clone()),("swing.heldFluid","--held",Some(json!(["hinge"]))));
+    assert_eq!(d.allowed["maxItems"],0);
     assert_eq!(std::fs::read(&path).unwrap(), original);
     assert!(!out.exists());
 }
@@ -219,8 +224,10 @@ fn fluid_swing_uses_a_closed_world_lap_and_refuses_an_unclosed_authored_loop() {
     r["motion"]["clips"]=json!({"arc":{"from":"rest","length":1,"loop":true,"ground":false,
         "rootMotion":[[0,0,0,0,0],[0.5,0.07,0,0.3,30],[1,0.25,0,0.5,60]]}});
     let ask=["--medium","water","--density","1","--flow","0,0.2,0","--columns","48"];
-    let e=swing(&dir,&r,"arc",&ask).unwrap_err().to_string();
-    assert!(e.contains("rootMotion")&&e.contains("matching start/end height and yaw"),"{e}");
+    let e=swing(&dir,&r,"arc",&ask).unwrap_err();
+    let diag=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((diag.code,diag.path.as_str()),("motion.rootLoop","/motion/clips/arc/rootMotion/2"));
+    assert_eq!(diag.received,Some(json!([1.0,0.25,0.0,0.5,60.0])));
     // The same turn is legal as a one-shot. A full, closing revolution
     // is legal as a loop; fluid's invariant is the repeating orientation,
     // not zero rotation over the entire period.

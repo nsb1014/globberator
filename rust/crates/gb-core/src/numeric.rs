@@ -1,7 +1,7 @@
 //! Checked numeric reads for authored recipe fields. The loose `json` helpers
 //! still serve generated values and reports. A present wrong type is not a default.
 use crate::diagnostic::{pointer, Diagnostic};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 #[derive(Clone, Copy)]
 pub enum Kind {
@@ -36,27 +36,27 @@ pub const fn names<const N: usize>(fields: &[Field; N]) -> [&'static str; N] {
     out
 }
 fn finite(v: &Value) -> Option<f64> { v.as_f64().filter(|n| n.is_finite()) }
-fn invalid(id: &str, path: &str, v: &Value, expected: &str) -> Diagnostic {
+fn invalid(id: &str, path: &str, v: &Value, expected: &str, allowed: Value) -> Diagnostic {
     Diagnostic::error("recipe.invalidField", id, path, format!("expected {expected}, got {v}"),
-        format!("Set {path} to {expected}; leave an optional field out to use its default"))
+        Some(v.clone()), allowed)
 }
 /// A finite JSON number. A caller can distinguish an absent field with `get`.
 pub fn number(v: &Value, id: &str, path: &str) -> Result<f64, Diagnostic> {
-    finite(v).ok_or_else(|| invalid(id, path, v, "a finite number without quotes"))
+    finite(v).ok_or_else(|| invalid(id, path, v, "a finite number without quotes", json!({"type":"number"})))
 }
 /// Only construct a precise JSON Pointer on failure; no allocation per valid member.
-struct Wrong<'a> { at: Vec<usize>, v: &'a Value, expected: &'static str }
+struct Wrong<'a> { at: Vec<usize>, v: &'a Value, expected: &'static str, allowed: Value }
 impl<'a> Wrong<'a> {
-    fn new(v: &'a Value, expected: &'static str) -> Self { Self { at: vec![], v, expected } }
+    fn new(v: &'a Value, expected: &'static str, allowed: Value) -> Self { Self { at: vec![], v, expected, allowed } }
     fn within(mut self, i: usize) -> Self { self.at.insert(0, i); self }
 }
-fn scalar(v: &Value) -> Option<Wrong<'_>> { finite(v).is_none().then(|| Wrong::new(v, "a finite number without quotes")) }
+fn scalar(v: &Value) -> Option<Wrong<'_>> { finite(v).is_none().then(|| Wrong::new(v, "a finite number without quotes", json!({"type":"number"}))) }
 fn list(v: &Value, min: usize) -> Option<Wrong<'_>> {
-    let Some(a) = v.as_array().filter(|a| a.len() >= min) else { return Some(Wrong::new(v, "an array of finite numbers with the required members")); };
+    let Some(a) = v.as_array().filter(|a| a.len() >= min) else { return Some(Wrong::new(v, "an array of finite numbers with the required members", json!({"type":"array","minItems":min,"items":{"type":"number"}}))); };
     a.iter().enumerate().find_map(|(i, v)| scalar(v).map(|w| w.within(i)))
 }
 fn rows(v: &Value, min: usize) -> Option<Wrong<'_>> {
-    let Some(a) = v.as_array() else { return Some(Wrong::new(v, "an array of numeric rows")); };
+    let Some(a) = v.as_array() else { return Some(Wrong::new(v, "an array of numeric rows", json!({"type":"array","items":{"type":"array","minItems":min,"items":{"type":"number"}}}))); };
     a.iter().enumerate().find_map(|(i, v)| list(v, min).map(|w| w.within(i)))
 }
 fn wrong(v: &Value, kind: Kind) -> Option<Wrong<'_>> {
@@ -65,20 +65,20 @@ fn wrong(v: &Value, kind: Kind) -> Option<Wrong<'_>> {
         Kind::Number => scalar(v),
         Kind::List => list(v, 0),
         Kind::Tuple(n) => list(v, n),
-        Kind::AutomaticTuple(n) => if v.is_null() { None } else { list(v, n) },
+        Kind::AutomaticTuple(n) => if v.is_null() { None } else { list(v, n).map(|mut w| { if w.at.is_empty() { w.allowed = json!({"anyOf":[w.allowed,{"type":"null"}]}); } w }) },
         Kind::Rows(n) => rows(v, n),
-        Kind::NumberOrList => if v.is_array() { list(v, 0) } else { scalar(v) },
-        Kind::NumberOrRows(n) => if v.is_array() { rows(v, n) } else { scalar(v) },
+        Kind::NumberOrList => if v.is_array() { list(v, 0) } else { scalar(v).map(|mut w| { w.allowed=json!({"anyOf":[w.allowed,{"type":"array","items":{"type":"number"}}]}); w }) },
+        Kind::NumberOrRows(n) => if v.is_array() { rows(v, n) } else { scalar(v).map(|mut w| { w.allowed=json!({"anyOf":[w.allowed,{"type":"array","items":{"type":"array","minItems":n,"items":{"type":"number"}}}]}); w }) },
         Kind::Bind => match v.as_array() {
-            None => Some(Wrong::new(v, "a station bind [name, name, fraction]")),
+            None => Some(Wrong::new(v, "a station bind [name, name, fraction]", json!({"type":"array","prefixItems":[{"type":"string"},{"type":"string"},{"type":"number"}]}))),
             Some(a) => a.get(2).and_then(scalar).map(|w| w.within(2)),
         },
-        Kind::Clearance => if v == false || finite(v).is_some() { None } else { Some(Wrong::new(v, "a finite number without quotes, or false")) },
+        Kind::Clearance => if v == false || finite(v).is_some() { None } else { Some(Wrong::new(v, "a finite number without quotes, or false", json!({"anyOf":[{"type":"number"},{"const":false}]}))) },
     }
 }
 fn diagnostic(w: Wrong<'_>, id: &str, mut path: String) -> Diagnostic {
     for i in w.at { path.push('/'); path.push_str(&i.to_string()); }
-    invalid(id, &path, w.v, w.expected)
+    invalid(id, &path, w.v, w.expected, w.allowed)
 }
 pub fn check(v: &Value, id: &str, path: &str, kind: Kind) -> Result<(), Diagnostic> {
     match wrong(v, kind) { None => Ok(()), Some(w) => Err(diagnostic(w, id, path.into())) }
@@ -107,8 +107,13 @@ mod tests {
         let v=json!({"odd~/field":[[1.,2.],[3.,"4"]],"number":null});
         let d=field(&v,"probe","/part","odd~/field",Kind::Rows(2)).unwrap_err();
         assert_eq!(d.path,"/part/odd~0~1field/1/1");
+        assert_eq!(d.code, "recipe.invalidField");
+        assert_eq!(d.received, Some(json!("4")));
+        assert_eq!(d.allowed, json!({"type":"number"}));
         assert!(field(&v,"probe","/part","missing",Kind::Number).is_ok());
-        assert!(field(&v,"probe","/part","number",Kind::Number).is_err());
+        let d=field(&v,"probe","/part","number",Kind::Number).unwrap_err();
+        assert_eq!(d.received, Some(Value::Null));
+        assert_eq!(serde_json::to_value(&d).unwrap()["received"], Value::Null);
         for good in [json!(0),json!(-1.25),json!(0.1)] { assert!(number(&good,"probe","/n").is_ok()); }
         for bad in [json!("0"),Value::Null,json!(true),json!([0])] { assert!(number(&bad,"probe","/n").is_err()); }
     }

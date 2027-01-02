@@ -80,6 +80,29 @@ jobs:
           tree="$(git rev-parse 'HEAD^{tree}')"
           printf 'Mode: %s\nCommit: %s\nTree: %s\n' "$MODE" "$commit" "$tree" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Audit locked dependencies
+        if: steps.revision.outputs.mode == 'focused'
+        shell: bash
+        env:
+          PR_BASE: ${{ steps.revision.outputs.base }}
+          PR_HEAD: ${{ steps.revision.outputs.commit }}
+        run: |
+          set +e
+          git diff --quiet "$PR_BASE" "$PR_HEAD" -- rust/Cargo.lock
+          changed=$?
+          bash .github/scripts/audit-lock.sh "$GITHUB_WORKSPACE/rust/Cargo.lock"
+          status=$?
+          set -e
+          if [[ "$changed" == 0 ]]; then
+            echo "Cargo.lock unchanged; dependency audit status $status (report only)." | tee -a "$GITHUB_STEP_SUMMARY"
+          elif [[ "$changed" == 1 ]]; then
+            echo "Cargo.lock changed; dependency audit status $status." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit "$status"
+          else
+            echo "Unable to determine whether Cargo.lock changed."
+            exit "$changed"
+          fi
+
       - name: Install exact Rust toolchain
         shell: bash
         run: |
@@ -165,6 +188,14 @@ jobs:
           key: native-v1-${{ runner.os }}-${{ runner.arch }}-rust1.100.1-release-debug0-${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/crates/*/Cargo.toml', 'rust/.cargo/config*') }}-${{ steps.revision.outputs.commit }}
           restore-keys: |
             native-v1-${{ runner.os }}-${{ runner.arch }}-rust1.100.1-release-debug0-${{ hashFiles('rust/Cargo.lock', 'rust/Cargo.toml', 'rust/crates/*/Cargo.toml', 'rust/.cargo/config*') }}-
+
+      - name: Check compiler and Clippy correctness on PRs
+        if: steps.revision.outputs.mode == 'focused'
+        shell: bash
+        working-directory: rust
+        run: |
+          rustup component add clippy --toolchain 1.100.1
+          cargo clippy --locked --release --workspace --lib --bins --keep-going -- -A clippy::all -D clippy::correctness -D clippy::suspicious -D unused
 
       - name: Compile and run selected native tests serially
         id: native_tests

@@ -26,7 +26,7 @@ impl Default for TryArgs {
 
 impl TryArgs {
     fn validate_views(&self) -> Result<()> {
-        anyhow::ensure!(self.show.is_some() || !self.views.is_empty(), "--views needs at least one view");
+        anyhow::ensure!(self.show.is_some() || !self.views.is_empty(), gb_core::diagnostic::Diagnostic::error("review.emptyViews","try","--views","no requested views",Some(json!(self.views)),json!({"minItems":1})));
         for view in &self.views { crate::render::validate_view(view, "try")?; }
         Ok(())
     }
@@ -122,10 +122,10 @@ impl Bench {
 
     fn draw_at(&mut self, before: Option<&Value>, after: &Value, a: &TryArgs, fine: bool) -> Result<Drawing> {
         a.validate_views()?;
-        anyhow::ensure!(!a.clay || a.show.is_none(), "--clay is for ordinary recipe views, not --show");
+        anyhow::ensure!(!a.clay || a.show.is_none(), gb_core::diagnostic::Diagnostic::error("review.incompatibleOptions","try","--clay","clay and show are incompatible",Some(json!({"clay":a.clay,"show":a.show.is_some()})),json!({"relation":"at most one enabled"})));
         if let Some(show)=&a.show {
             anyhow::ensure!(before.is_none() && a.paths.is_empty() && a.hold_still.is_none() && !a.clock,
-                "--show draws one diagnostic asset; use separate explicit times or frame sheets for comparison");
+                gb_core::diagnostic::Diagnostic::error("review.incompatibleOptions","try","--show","diagnostic asset cannot be combined with comparison or paths",Some(json!({"compare":before.is_some(),"paths":a.paths,"holdStill":a.hold_still,"clock":a.clock})),json!({"forbidden":["--compare","--paths","--hold-still","--clock"]})));
             let t0=Instant::now();
             let size=voxel(after,a,fine);
             let (src,reused)=self.source(after,size,a.clip.as_deref())?;
@@ -147,7 +147,7 @@ impl Bench {
             return Ok(Drawing { sheet, report, series:None });
         }
         gb_render::picture_size::raster(a.width,a.height,2)?;
-        anyhow::ensure!(a.frames>0,"--frames requested 0 frames; supply at least one");
+        anyhow::ensure!(a.frames>0,gb_core::diagnostic::Diagnostic::error("review.frameCount","try","--frames","zero frames",Some(json!(a.frames)),json!({"minimum":1})));
         let count=if a.clip.is_some()&&a.paths.is_empty(){a.frames}else{1};
         let versions=if before.is_some()&&a.paths.is_empty(){2}else{1};
         let tiles=a.views.len().checked_mul(count).and_then(|n|n.checked_mul(versions))
@@ -380,7 +380,7 @@ pub fn watch(path: &Path, out: &Path, a: &TryArgs, fine_only: bool, compare: boo
         if !next.is_empty() && next != text {
             text = next;
             pending = None;
-            let drawn = serde_json::from_str::<Value>(&text).context("not valid JSON").and_then(|v| {
+            let drawn = serde_json::from_str::<Value>(&text).map_err(|e| -> anyhow::Error { gb_core::diagnostic::Diagnostic::error("recipe.invalidJson","watch","", "invalid JSON",Some(json!({"line":e.line(),"column":e.column()})),json!({"format":"json"})).into() }).and_then(|v| {
                 let fine = fine_only || a.voxel.is_none() && bench.holds(&v, voxel(&v, a, true));
                 Ok((bench.draw(now.as_ref().filter(|_| compare), &v, a, fine)?, v, fine))
             });
@@ -394,7 +394,7 @@ pub fn watch(path: &Path, out: &Path, a: &TryArgs, fine_only: bool, compare: boo
                         pending = Some((out.join(format!("{n:04}")), n, Instant::now()));
                     }
                 }
-                Err(e) => emit(&json!({"error": format!("{e:#}"), "waiting": "for the next save"}))?,
+                Err(e) => emit(&json!({"error": format!("{e:#}"), "diagnostic":e.downcast_ref::<gb_core::diagnostic::Diagnostic>(), "waiting": "for the next save"}))?,
             }
         }
         // Once saves pause, replace the coarse sheet with normal clay.
@@ -402,7 +402,7 @@ pub fn watch(path: &Path, out: &Path, a: &TryArgs, fine_only: bool, compare: boo
             let (dir, n, _) = pending.take().unwrap();
             match bench.draw(before.as_ref().filter(|_| compare), now.as_ref().unwrap(), a, true) {
                 Ok(d) => emit(&update(&dir, n, &d, json!({"replaces": "coarse sheet"}))?)?,
-                Err(e) => emit(&json!({"error": format!("{e:#}"), "waiting": "for the next save"}))?,
+                Err(e) => emit(&json!({"error": format!("{e:#}"), "diagnostic":e.downcast_ref::<gb_core::diagnostic::Diagnostic>(), "waiting": "for the next save"}))?,
             }
         }
         std::thread::sleep(std::time::Duration::from_millis(100));

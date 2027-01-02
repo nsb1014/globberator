@@ -4,7 +4,7 @@
 //! zero crossing. User SDFs and lofts have no assumed Lipschitz constant.
 use crate::field::{smin, staged, steady_grid, Join, OUTSIDE};
 use crate::prim::{Prim, Shape};
-use anyhow::{bail, Result};
+use anyhow::Result;
 use rayon::prelude::*;
 
 pub(crate) const B: usize = 8;
@@ -80,7 +80,8 @@ impl Bricks {
                 .collect();
             active += group.iter().filter(|v| v.0.is_some()).count();
             if active * N > 60_000_000 {
-                bail!("surface bricks exceed the 60 million sample budget; raise the voxel size");
+                return Err(gb_core::diagnostic::Diagnostic::error("clay.sparseGridBudget","clay","/clay/voxel","Surface brick sample budget exceeded",
+                    Some(serde_json::json!({"samples":active*N,"voxel":voxel})),serde_json::json!({"samples":{"maximum":60_000_000}})).into());
             }
             for (values, solid) in group { self.values.push(values); self.solid.push(solid); }
         }

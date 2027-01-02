@@ -101,7 +101,6 @@ fn it_changes_no_built_file_and_says_what_is_wrong() {
         (json!({"parts": [{"on": "hind", "mass": 4}, {"on": "hind_1", "mass": 1}]}), "/physics/parts/1/on", "parts/0"),
     ] {
         r["physics"] = physics;
-        let e = format!("{:?}", mass("wrong", &r).unwrap_err());
-        assert!(e.contains(at) && e.contains(what), "{e}");
+        let e=mass("wrong",&r).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.path,at);assert!(matches!(d.code,"recipe.invalidField"|"recipe.unknownField"));assert!(d.allowed.is_object());if what=="above 0"{assert_eq!(d.received.as_ref().unwrap().as_f64(),Some(0.));assert_eq!(d.allowed["exclusiveMinimum"].as_f64(),Some(0.));}
     }
 }

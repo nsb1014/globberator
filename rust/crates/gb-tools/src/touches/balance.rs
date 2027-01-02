@@ -3,10 +3,9 @@
 //! It works backwards. The weights of `rig mass` move as the finished clip says, and Newton's laws say what push that takes. The
 //! skin that is on the ground, and what is said to be held, can give some push. What they can't give is what the clip owes to
 //! nothing. No clip is changed, and none has to be in balance: a swimmer is carried by water, and a cartoon by nothing at all.
-use super::swing::{named, pose, turned};
+use super::swing::{named_at,pose,turned};
 use super::*;
 use crate::behavior::ground::{hull, margin};
-use anyhow::anyhow;
 use gb_physics::share::{share, Push, Rest};
 use gb_physics::{turn_of, GRAVITY};
 use gb_rig::Asset;
@@ -47,11 +46,11 @@ fn holding(asset: &Asset, recipe: &Recipe, text: &str, d: f64) -> Result<Vec<(us
         None => (text, [0.0, d]),
         Some((n, w)) => {
             let t: Vec<f64> = w.split('-').filter_map(|x| x.parse().ok()).collect();
-            ensure!(t.len() == 2 && t[0] < t[1] && t[0] >= 0.0 && t[1] <= d + 1e-6, "--held: {text} gives no valid interval; expected NAME@FROM-TO, in seconds up to {}", round_dp(d, 3));
+            ensure!(t.len() == 2 && t[0] < t[1] && t[0] >= 0.0 && t[1] <= d + 1e-6, Diagnostic::error("balance.heldInterval",n,"--held","invalid held interval",Some(json!(text)),json!({"type":"string","format":"NAME@FROM-TO","minimumTime":0,"maximumTime":d+1e-6,"increasing":true})));
             (n, [t[0], t[1]])
         }
     };
-    let bones = named(asset, recipe, name).map_err(|e| anyhow!("{}", e.to_string().replacen("--part", "--held", 1)))?;
+    let bones = named_at(asset,recipe,name,"--held")?;
     // A limb is held by its end.
     let ends: Vec<usize> = bones.iter().copied().filter(|b| !bones.iter().any(|x| asset.bones[*x].parent == Some(*b))).collect();
     Ok(ends.into_iter().map(|b| (b, when)).collect())

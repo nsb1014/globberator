@@ -7,7 +7,7 @@ use super::m3::ZERO;
 use gb_rig::joint_limits::{JointIntent, Limit, hinge_angle, project};
 use super::rig::AnimRig;
 use super::skin::{Patch, Posed, Spot};
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use gb_core::math::*;
 use serde_json::{json, Value};
 
@@ -35,12 +35,12 @@ pub struct Way { rows: Vec<[f64; 4]>, linear: bool, reshape: Option<gb_rig::cage
 
 impl Way {
     /// `reshape` is for a place on the creature, which moves with its cages.
-    pub fn new(v: &Value, linear: bool, full: f64, reshape: Option<gb_rig::cage::Reshape>, periodic: bool) -> Result<Way> {
+    pub fn new(v: &Value, linear: bool, full: f64, reshape: Option<gb_rig::cage::Reshape>, periodic: bool,source:&str) -> Result<Way> {
         if let Ok([x, y, z]) = serde_json::from_value::<V3>(v.clone()) { return Ok(Way { rows: vec![[0., x, y, z]], linear, reshape, periodic, seam: ZERO }); }
         let rows: Vec<[f64; 4]> = serde_json::from_value(v.clone()).ok().filter(|r: &Vec<_>| !r.is_empty())
-            .with_context(|| "expected [x, y, z] in rest-frame recipe units, or [[time, x, y, z], ...] to slide")?;
-        ensure!(rows.windows(2).all(|w| w[1][0] > w[0][0]), "the times must increase");
-        ensure!(rows[0][0] >= 0. && rows[rows.len() - 1][0] <= full + 1e-9, "the times must be within 0..{full}");
+            .ok_or_else(||gb_core::diagnostic::Diagnostic::error("motion.holdPath","hold",source,"expected point or timed path",Some(v.clone()),json!({"anyOf":[{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},{"type":"array","minItems":1,"items":{"type":"array","minItems":4,"maxItems":4,"items":{"type":"number"}}}]})))?;
+        if let Some((i,w))=rows.windows(2).enumerate().find(|(_,w)|w[1][0]<=w[0][0]){return Err(gb_core::diagnostic::Diagnostic::error("motion.holdPathOrder","hold",format!("{source}/{}/0",i+1),"hold path times must increase",Some(json!(w[1][0])),json!({"exclusiveMinimum":w[0][0]})).into());}
+        ensure!(rows[0][0] >= 0. && rows[rows.len() - 1][0] <= full + 1e-9,gb_core::diagnostic::Diagnostic::error("motion.holdPathTime","hold",source,"hold path times outside clip duration",Some(json!({"first":rows[0][0],"last":rows.last().unwrap()[0]})),json!({"properties":{"first":{"minimum":0},"last":{"maximum":full+1e-9}}})));
         Ok(Way { rows, linear, reshape, periodic, seam: ZERO })
     }
 
@@ -228,7 +228,7 @@ fn local(w: &World, p: V3) -> V3 {
 pub(super) fn turned(w: &World, d: V3) -> V3 { local(w, add(w.2, d)) }
 
 /// The order to solve holds in: by start, but after any hold they depend on.
-fn order(rig: &AnimRig, ops: &Compiled, parents: &[Option<usize>], rides: &[Vec<usize>]) -> Result<Vec<usize>> {
+fn order(rig: &AnimRig, ops: &Compiled, parents: &[Option<usize>], rides: &[Vec<usize>],clip:&str) -> Result<Vec<usize>> {
     let above = |b: Option<usize>| { let mut out = vec![]; let mut b = b; while let Some(i) = b { out.push(i); b = parents[i]; } out };
     let mut left: Vec<usize> = (0..ops.ops.len()).filter(|&i| ops.ops[i].hold.as_ref().is_some_and(|h| h.skin.is_none() || h.patch.is_some())).collect();
     left.sort_by(|&a, &b| ops.ops[a].start.total_cmp(&ops.ops[b].start));
@@ -242,7 +242,7 @@ fn order(rig: &AnimRig, ops: &Compiled, parents: &[Option<usize>], rides: &[Vec<
     let mut out = vec![];
     while !left.is_empty() {
         let next = left.iter().position(|&a| !left.iter().any(|&b| needs(a, b)));
-        ensure!(next.is_some(), "motion.holdCycle: {} hold onto each other, creating a cyclic hold dependency", left.iter().map(|&i| format!("{:?}", ops.ops[i].id)).collect::<Vec<_>>().join(" and "));
+        ensure!(next.is_some(),gb_core::diagnostic::Diagnostic::error("motion.holdCycle",clip,format!("/motion/clips/{}/ops",gb_core::diagnostic::pointer(clip)),"cyclic hold dependency",Some(json!(left.iter().map(|&i|&ops.ops[i].id).collect::<Vec<_>>())),json!({"description":"Acyclic hold dependency graph"})));
         out.push(left.remove(next.unwrap()));
     }
     Ok(out)
@@ -770,7 +770,7 @@ fn retry_facing_span(rig: &AnimRig, h: &Hold, solved: &Solved, parents: &[Option
 }
 
 /// Solve every hold on the finished clip.
-pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes, felt: &[Felt]) -> Result<Vec<Solved>> {
+pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration: f64, looped: bool, quats: &mut [Vec<Quat>], trans: &mut [Vec<V3>], scales: &[Vec<V3>], shapes: &Shapes, felt: &[Felt], clip:&str) -> Result<Vec<Solved>> {
     let frames = quats.len() - 1;
     let period = if ops.phase { 1. } else { duration };
     let mut solved = vec![];
@@ -800,7 +800,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
         }
         paths[i] = path;
     }
-    for i in order(rig, ops, parents, &rides)? {
+    for i in order(rig, ops, parents, &rides,clip)? {
         let op = &ops.ops[i];
         let h = op.hold.as_ref().unwrap();
         let end = *h.bones.last().unwrap();
@@ -882,8 +882,7 @@ pub fn apply(rig: &AnimRig, parents: &[Option<usize>], ops: &Compiled, duration:
                 let coordinates = row.intent.translation.frame_rest_world.map(|a| dot(a,delta));
                 let range = row.intent.translation.range;
                 ensure!(limit.past(pose.q[end]) <= 1e-5 && (0..3).all(|k| coordinates[k] >= range[k][0]-1e-6 && coordinates[k] <= range[k][1]+1e-6),
-                    "motion.jointIntent hold {:?}: carried joint {} at {:.6}s exceeds declared local ranges ({}): signed rotation excess {:.6} degrees (allowed <= 0.00001), translation {:?} (range {:?}, tolerance 0.000001)",
-                    op.id,row.name,duration*f as f64/frames as f64,crate::intent::rotation_path(row),limit.past(pose.q[end]),coordinates,range);
+                    crate::intent::refusal(row,crate::intent::rotation_path(row),"carried joint exceeds declared local ranges",json!({"hold":op.id,"clip":clip,"time":duration*f as f64/frames as f64,"translation":coordinates,"rotationExcess":limit.past(pose.q[end])}),json!({"range":range,"translationTolerance":1e-6,"rotationExcessMaximum":1e-5})));
             } else {
                 let aim = lerp3(point(&hand, grip), goal, w);
                 let wrist = h.turn.then(|| quat_slerp(hand.1, turned, w));
@@ -1367,7 +1366,7 @@ mod tests {
 
     #[test]
     fn periodic_way_requires_matching_full_path_and_uses_only_seam_tangent() {
-        let make = |rows: Value, periodic, linear| Way::new(&rows, linear, 1., None, periodic).unwrap();
+        let make = |rows: Value, periodic, linear| Way::new(&rows, linear, 1., None, periodic,"/test").unwrap();
         let rows = json!([[0,0,0,0],[0.2,0.2,0.1,0],[0.7,0.2,0.1,0],[1,0.5,0,0]]);
         let mut scene = make(rows.clone(), true, false);
         scene.prepare_seam(1., [0.5,0.,0.], 0.004);

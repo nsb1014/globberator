@@ -2,7 +2,8 @@
 //! tentacles, spiral shells, coils and ridges, in one shape.
 use gb_clay::Prim;
 use gb_core::{json, math::*};
-use serde_json::Value;
+use serde_json::{json, Value};
+use gb_core::diagnostic::{Diagnostic,pointer};
 use std::f64::consts::TAU;
 
 use gb_core::field_fact::{keys as fact_keys, FieldFact, FieldGroup};
@@ -29,10 +30,6 @@ const TURN: usize = 40;
 const RIDGE: usize = 8;
 const MOST: usize = 4096;
 
-fn number(v: &Value, what: &str) -> Result<f64, String> {
-    v.as_f64().filter(|x| x.is_finite()).ok_or_else(|| format!("{what} must be a number, got {v}"))
-}
-
 /// The curve through `p`, eased by the distance between points so that uneven
 /// spacing does not make it overshoot.
 pub fn through(p: &[V3], i: usize, t: f64) -> V3 {
@@ -57,21 +54,24 @@ pub fn through(p: &[V3], i: usize, t: f64) -> V3 {
 }
 
 /// Centers and radii along a sweep, in the shape's own frame.
-pub fn stations(s: &Value) -> Result<Vec<(V3, f64)>, String> {
+pub fn stations(s: &Value) -> Result<Vec<(V3, f64)>, Diagnostic> { stations_at(s,"sweep","") }
+pub fn stations_at(s: &Value,id:&str,path:&str) -> Result<Vec<(V3, f64)>, Diagnostic> {
+    let bad=|at:&str,message:String,received:Option<Value>,allowed:Value| Diagnostic::error("sweep.input",id,format!("{path}{at}"),message,received,allowed);
+    let number=|v:Option<&Value>,at:&str| v.and_then(Value::as_f64).filter(|x|x.is_finite()).ok_or_else(||bad(at,"expected a finite number".into(),v.cloned(),json!({"type":"number"})));
     let radii = match &s["r"] {
-        Value::Array(a) => a.iter().map(|v| number(v, "r")).collect::<Result<Vec<_>, _>>()?,
-        v => vec![number(v, "r")?],
+        Value::Array(a) => a.iter().enumerate().map(|(i,v)| number(Some(v), &format!("/r/{i}"))).collect::<Result<Vec<_>, _>>()?,
+        _ => vec![number(s.get("r"), "/r")?],
     };
-    if radii.is_empty() || radii.iter().any(|r| *r < 0.0) || radii.iter().all(|r| *r == 0.0) { return Err("r must be a radius, [start, end], or one for each path point, none below 0".into()); }
+    if radii.is_empty() || radii.iter().any(|r| *r < 0.0) || radii.iter().all(|r| *r == 0.0) { return Err(bad("/r","radii must be nonnegative with at least one positive".into(),s.get("r").cloned(),json!({"anyOf":[{"type":"number","exclusiveMinimum":0},{"type":"array","minItems":1,"items":{"type":"number","minimum":0},"contains":{"exclusiveMinimum":0}}]}))); }
     let ends = |t: f64| if radii.len() == 1 { radii[0] } else { radii[0] * (1.0 - t) + radii[1] * t };
     let mut out: Vec<(V3, f64)> = vec![];
     match (s.get("path"), s.get("coil")) {
         (Some(path), None) => {
             let p = path.as_array().map(|a| a.iter().map(|v| json::v3(v).filter(|p| v.as_array().is_some_and(|a| a.len() == 3) && p.iter().all(|x| x.is_finite()))).collect::<Option<Vec<V3>>>());
-            let Some(p) = p.flatten().filter(|p| p.len() >= 2) else { return Err("path must be two or more [x, y, z] points".into()) };
-            if p.windows(2).any(|w| len(sub(w[1], w[0])) < 1e-9) { return Err("two path points in a row are the same".into()); }
-            if radii.len() > 2 && radii.len() != p.len() { return Err(format!("r has {} radii for {} path points; give one, [start, end], or one for each point", radii.len(), p.len())); }
-            if p.len() * SPAN > MOST { return Err(format!("path can have at most {} points", MOST / SPAN)); }
+            let Some(p) = p.flatten().filter(|p| p.len() >= 2) else { return Err(bad("/path","path must be two or more [x,y,z] points".into(),Some(path.clone()),json!({"type":"array","minItems":2,"items":{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}}}))) };
+            if let Some(i)=p.windows(2).position(|w|len(sub(w[1],w[0]))<1e-9){return Err(bad(&format!("/path/{}",i+1),"consecutive path points must be separated".into(),Some(json!(p[i+1])),json!({"minDistanceFromPrevious":1e-9})));}
+            if radii.len() > 2 && radii.len() != p.len() { return Err(bad("/r",format!("r has {} radii for {} path points",radii.len(),p.len()),s.get("r").cloned(),json!({"anyOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":2},{"type":"array","minItems":p.len(),"maxItems":p.len()}]}))); }
+            if p.len() * SPAN > MOST { return Err(bad("/path",format!("path can have at most {} points",MOST/SPAN),Some(json!(p.len())),json!({"type":"integer","maximum":MOST/SPAN}))); }
             for i in 0..p.len() - 1 {
                 for k in 0..SPAN { out.push((through(&p, i, k as f64 / SPAN as f64), 0.0)); }
             }
@@ -87,14 +87,14 @@ pub fn stations(s: &Value) -> Result<Vec<(V3, f64)>, String> {
             }
         }
         (None, Some(c)) => {
-            let o = c.as_object().ok_or("coil must be {turns, radius, shrink, rise}")?;
-            if let Some(k) = o.keys().find(|k| !COIL_KEYS.contains(&k.as_str())) { return Err(format!("coil has unknown key \"{k}\" (valid: {})", COIL_KEYS.join(", "))); }
-            let get = |k: &str, d: Option<f64>| match (c.get(k), d) { (Some(v), _) => number(v, &format!("coil.{k}")), (None, Some(d)) => Ok(d), (None, None) => Err(format!("coil needs {k}")) };
+            let o = c.as_object().ok_or_else(||bad("/coil","coil must be an object".into(),Some(c.clone()),json!({"type":"object"})))?;
+            if let Some(k) = o.keys().find(|k| !COIL_KEYS.contains(&k.as_str())) { return Err(bad(&format!("/coil/{}",pointer(k)),format!("unknown coil key {k:?}"),Some(json!(k)),json!({"enum":COIL_KEYS}))); }
+            let get = |k: &str, d: Option<f64>| match (c.get(k), d) { (Some(v), _) => number(Some(v), &format!("/coil/{k}")), (None, Some(d)) => Ok(d), (None, None) => Err(bad(&format!("/coil/{k}"),format!("coil needs {k}"),None,json!({"type":"number"}))) };
             let (turns, radius, shrink, rise) = (get("turns", None)?, get("radius", None)?, get("shrink", Some(1.0))?, get("rise", Some(0.0))?);
-            if !(turns > 0.0 && turns * TURN as f64 <= MOST as f64) { return Err(format!("coil.turns must be above 0 and at most {}", MOST / TURN)); }
-            if radius <= 0.0 { return Err("coil.radius must be above 0".into()); }
-            if !(shrink > 0.0 && shrink <= 1.0) { return Err("coil.shrink is the size of each turn next to the one before, above 0 and at most 1".into()); }
-            if radii.len() > 2 { return Err("a coil takes one r, or [start, end]".into()); }
+            if !(turns > 0.0 && turns * TURN as f64 <= MOST as f64) { return Err(bad("/coil/turns","coil turns out of range".into(),Some(json!(turns)),json!({"type":"number","exclusiveMinimum":0,"maximum":MOST as f64/TURN as f64}))); }
+            if radius <= 0.0 { return Err(bad("/coil/radius","coil radius must be above 0".into(),Some(json!(radius)),json!({"type":"number","exclusiveMinimum":0}))); }
+            if !(shrink > 0.0 && shrink <= 1.0) { return Err(bad("/coil/shrink","coil shrink out of range".into(),Some(json!(shrink)),json!({"type":"number","exclusiveMinimum":0,"maximum":1}))); }
+            if radii.len() > 2 { return Err(bad("/r","coil takes one or two radii".into(),s.get("r").cloned(),json!({"anyOf":[{"type":"number"},{"type":"array","minItems":1,"maxItems":2}]}))); }
             // Steps of a fixed angle, so that a shorter coil has the same stations as a longer one.
             let n = (turns * TURN as f64 - 1e-9).ceil() as usize;
             for i in 0..=n {
@@ -105,14 +105,14 @@ pub fn stations(s: &Value) -> Result<Vec<(V3, f64)>, String> {
                 out.push(([rise * climb, radius * (1.0 - k * cos), radius * k * sin], k * ends(u / turns)));
             }
         }
-        _ => return Err("a sweep needs either path or coil".into()),
+        _ => return Err(bad("","sweep needs exactly one of path or coil".into(),Some(json!({"path":s.get("path").is_some(),"coil":s.get("coil").is_some()})),json!({"oneOf":[{"properties":{"path":{"const":true},"coil":{"const":false}}},{"properties":{"path":{"const":false},"coil":{"const":true}}}]}))),
     }
     if let Some(r) = s.get("ridges") {
-        let o = r.as_object().ok_or("ridges must be {count, height}")?;
-        if let Some(k) = o.keys().find(|k| !RIDGE_KEYS.contains(&k.as_str())) { return Err(format!("ridges has unknown key \"{k}\" (valid: count, height)")); }
-        let Some(count) = r["count"].as_u64().filter(|c| (1..=256).contains(c)) else { return Err("ridges.count must be a whole number from 1 to 256".into()) };
-        let height = number(&r["height"], "ridges.height")?;
-        if !(height > 0.0 && height <= 1.0) { return Err("ridges.height is a share of the radius, above 0 and at most 1".into()); }
+        let o = r.as_object().ok_or_else(||bad("/ridges","ridges must be an object".into(),Some(r.clone()),json!({"type":"object"})))?;
+        if let Some(k) = o.keys().find(|k| !RIDGE_KEYS.contains(&k.as_str())) { return Err(bad(&format!("/ridges/{}",pointer(k)),format!("unknown ridge key {k:?}"),Some(json!(k)),json!({"enum":RIDGE_KEYS}))); }
+        let Some(count) = r["count"].as_u64().filter(|c| (1..=256).contains(c)) else { return Err(bad("/ridges/count","ridge count out of range".into(),r.get("count").cloned(),json!({"type":"integer","minimum":1,"maximum":256}))) };
+        let height = number(r.get("height"), "/ridges/height")?;
+        if !(height > 0.0 && height <= 1.0) { return Err(bad("/ridges/height","ridge height out of range".into(),Some(json!(height)),json!({"type":"number","exclusiveMinimum":0,"maximum":1}))); }
         let total = length(&out);
         let (more, at) = refine(&out, total / (count as usize * RIDGE) as f64);
         out = more;
@@ -232,19 +232,19 @@ mod tests {
 
     #[test]
     fn mistakes_are_named() {
-        for (s, say) in [
-            (json!({"r": 0.1}), "either path or coil"),
-            (json!({"path": [[0,0,0]], "r": 0.1}), "two or more"),
-            (json!({"path": [[0,0,0],[0,0,0]], "r": 0.1}), "the same"),
-            (json!({"path": [[0,0,0],[0,1,0]], "r": [1,1,1]}), "3 radii for 2"),
-            (json!({"path": [[0,0,0],[0,1,0]]}), "r must be"),
-            (json!({"coil": {"radius": 1}, "r": 0.1}), "needs turns"),
-            (json!({"coil": {"turns": 1, "radius": 1, "shrink": 2}, "r": 0.1}), "shrink"),
-            (json!({"coil": {"turns": 1, "radius": 1, "pitch": 2}, "r": 0.1}), "unknown key"),
-            (json!({"path": [[0,0,0],[0,1,0]], "r": 0.1, "ridges": {"count": 0, "height": 0.1}}), "ridges.count"),
+        for (s, at) in [
+            (json!({"r": 0.1}), ""),
+            (json!({"path": [[0,0,0]], "r": 0.1}), "/path"),
+            (json!({"path": [[0,0,0],[0,0,0]], "r": 0.1}), "/path/1"),
+            (json!({"path": [[0,0,0],[0,1,0]], "r": [1,1,1]}), "/r"),
+            (json!({"path": [[0,0,0],[0,1,0]]}), "/r"),
+            (json!({"coil": {"radius": 1}, "r": 0.1}), "/coil/turns"),
+            (json!({"coil": {"turns": 1, "radius": 1, "shrink": 2}, "r": 0.1}), "/coil/shrink"),
+            (json!({"coil": {"turns": 1, "radius": 1, "pitch": 2}, "r": 0.1}), "/coil/pitch"),
+            (json!({"path": [[0,0,0],[0,1,0]], "r": 0.1, "ridges": {"count": 0, "height": 0.1}}), "/ridges/count"),
         ] {
             let e = stations(&s).unwrap_err();
-            assert!(e.contains(say), "{e}");
+            assert_eq!((e.code,e.path.as_str()),("sweep.input",at));
         }
     }
 

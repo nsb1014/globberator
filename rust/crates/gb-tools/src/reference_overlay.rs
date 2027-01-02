@@ -1,7 +1,7 @@
 //! Visualize the image observations a fit actually evaluated. No report paths
 //! are followed and no recipe, camera, fit or mesh is rebuilt here.
 use anyhow::{bail,ensure,Context,Result};
-use gb_core::math::{sub,V3};
+use gb_core::{diagnostic::Diagnostic,math::{sub,V3}};
 use gb_render::Image;
 use serde_json::{json,Value};
 use std::{collections::{BTreeMap,BTreeSet},io::BufReader,path::Path};
@@ -44,11 +44,11 @@ fn decode(path:&Path,size:[usize;2])->Result<Image>{
     Ok(img)
 }
 fn point<const N:usize>(v:&Value,path:&str)->Result<[f64;N]>{
-    let a=v.as_array().with_context(||format!("reference overlay: invalid {path}: expected {N} coordinates"))?;
-    ensure!(a.len()==N,"reference overlay: invalid {path}: expected {N} coordinates");
+    let a=v.as_array().ok_or_else(||Diagnostic::error("overlay.point","reference overlay",format!("/{path}"),"expected coordinate array",Some(v.clone()),json!({"type":"array","minItems":N,"maxItems":N})))?;
+    ensure!(a.len()==N,Diagnostic::error("overlay.point","reference overlay",format!("/{path}"),"wrong coordinate count",Some(v.clone()),json!({"type":"array","minItems":N,"maxItems":N})));
     let mut out=[0.;N];
     for (i,x) in a.iter().enumerate(){
-        out[i]=x.as_f64().filter(|n|n.is_finite()&&n.abs()<=1e12).with_context(||format!("reference overlay: invalid {path}[{i}]"))?;
+        out[i]=x.as_f64().filter(|n|n.is_finite()&&n.abs()<=1e12).ok_or_else(||Diagnostic::error("overlay.coordinate","reference overlay",format!("/{path}/{i}"),"coordinate outside supported numeric domain",Some(x.clone()),json!({"type":"number","minimum":-1e12,"maximum":1e12})))?;
     }
     Ok(out)
 }
@@ -102,7 +102,7 @@ fn motion(report:&Value,view:&str,time:Option<f64>)->Result<Data>{
     let t=time.filter(|x|x.is_finite()).context("reference overlay: --time must be an exact observed sample time for motion")?;
     let samples=report["observations"].as_array().context("reference overlay: missing observed motion samples")?;
     let selected:Vec<_>=samples.iter().filter(|s|s["kind"]=="observed"&&s["time"].as_f64()==Some(t)).collect();
-    ensure!(selected.len()==1,"reference overlay: no unique exact observed sample at {t}s (midpoints/interpolation are not observations)");
+    ensure!(selected.len()==1,Diagnostic::error("overlay.observedTime",view,"--time","no unique exact observed sample at requested time",Some(json!(t)),json!({"enum":samples.iter().filter(|s|s["kind"]=="observed").map(|s|&s["time"]).collect::<Vec<_>>() })));
     let mut mapping=BTreeMap::new();
     for m in report["landmarkMappings"].as_array().context("reference overlay: missing landmark mappings")?{
         ensure!(mapping.insert(label(m,"landmark")?,label(m,"bone")?).is_none(),"reference overlay: duplicate landmark mapping");
@@ -156,7 +156,7 @@ fn annotation(img:&mut Image,where_:Option<(i64,i64)>,text:&str){
 }
 
 pub fn overlay(report:&Path,image:&Path,view:&str,time:Option<f64>,out:&Path)->Result<Value>{
-    ensure!(!gb_core::file_access::exists(out),"reference overlay: choose a new output PNG (no overwrite)");
+    ensure!(!gb_core::file_access::exists(out),Diagnostic::error("overlay.outputExists","reference overlay","--out","output PNG already exists",Some(json!(out.display().to_string())),json!({"existingFile":false})));
     ensure!(out.extension().and_then(|x|x.to_str()).is_some_and(|x|x.eq_ignore_ascii_case("png")),"reference overlay: --out must be a PNG filename");
     let report=read_report(report)?;
     let data=if report["sources"].is_array()&&report["draft"]==true {rest(&report,view,time)?}else if report["cameras"].is_object(){motion(&report,view,time)?}else{bail!("reference overlay: expected a rig fit or calibrated 2D motion fit report")};

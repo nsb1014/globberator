@@ -239,7 +239,7 @@ fn asked(text: &str, asset: &Asset) -> Result<(usize, Option<String>, Option<f64
     let (name, axes) = match text.rsplit_once('.') { Some((a, b)) if !b.is_empty() && b.chars().all(|c| "xyz".contains(c)) => (a, Some(b.to_string())), _ => (text, None) };
     // The root of a limb that glides, by the bone that carries it.
     if let Some(b) = carrier(asset, name) { return Ok((b, None, most, dear)); }
-    let bone = *asset.bone_index.get(name).with_context(|| format!("no bone is called {name:?}. There are {}", asset.bones.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", ")))?;
+    let bone = *asset.bone_index.get(name).ok_or_else(||Diagnostic::error("clear.unknownJoint",name,"--joints","no bone has this name",Some(json!(name)),json!({"enum":asset.bones.iter().map(|b|b.name.as_str()).collect::<Vec<_>>() })))?;
     Ok((bone, axes, most, dear))
 }
 
@@ -352,7 +352,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     // The pairs to clear: those named, or every two parts that overlap.
     let mut todo: Vec<[Side; 2]> = vec![];
     for b in &a.between {
-        let (x, y) = b.split_once(',').with_context(|| format!("--between is two parts, A,B: got {b:?}"))?;
+        let (x, y) = b.split_once(',').ok_or_else(||Diagnostic::error("clear.pair","motion clear","--between","expected two comma-separated selectors",Some(json!(b)),json!({"type":"string","format":"two-comma-separated-selectors"})))?;
         for p in pairs(&l, x.trim(), y.trim())? { if !todo.contains(&p) { todo.push(p); } }
     }
     let named = !todo.is_empty();
@@ -367,7 +367,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
     for (k, sides, pair) in made {
         match pair {
             Ok(pair) => { parts += (k < two_parts) as usize; let judge = judge(&sides, &pair); every.push(Two { sides, pair, judge }); }
-            Err(why) => for m in said.iter().filter(|(m, p)| here(m) && p.iter().any(|p| same_two(p, &sides))) { unmeasured.push((sides.clone(), json!({"between": [sides[0].name, sides[1].name], "path": m.0.path, "why": why}))); },
+            Err(why) => for m in said.iter().filter(|(m, p)| here(m) && p.iter().any(|p| same_two(p, &sides))) { unmeasured.push((sides.clone(), json!({"between": [sides[0].name, sides[1].name], "path": m.0.path, "why": why.message, "diagnostic":why}))); },
         }
     }
     // Two that overlap at rest need a change of shape or place, unless one is a limb, which a
@@ -386,7 +386,7 @@ pub fn command(path: &Path, a: &Args, out: Option<&Path>) -> Result<Value> {
             if !s.iter().any(|s| limbs.contains(&s.name)) && p.measure_touch(&l.mesh, &still, enough).depth > enough { built_in.push([&s[0].name, &s[1].name]); } else { todo.push(s.clone()); }
         }
     }
-    let own: Vec<([Side; 2], Pair, Judge)> = todo.iter().map(|s| { let p = pair_of(s).map_err(anyhow::Error::msg)?; let j = judge(s, &p); Ok((s.clone(), p, j)) }).collect::<Result<_>>()?;
+    let own: Vec<([Side; 2], Pair, Judge)> = todo.iter().map(|s| { let p = pair_of(s)?; let j = judge(s, &p); Ok((s.clone(), p, j)) }).collect::<Result<_>>()?;
     let gap = a.gap.unwrap_or(0.0);
     let room = |j: &Judge, t: f64| j.on(&a.clip, t).map_or(gap, |m| match j.meant[m].kind { Kind::Clear => j.meant[m].gap.max(gap), _ => -j.meant[m].depth });
     let survey = |clip: &Clip, times: &[f64]| -> Vec<Vec<Reading>> { times.par_iter().map(|&t| { let p = pose(&asset, clip, t).skin; own.iter().map(|(_, x, _)| x.measure(&l.mesh, &p, enough)).collect() }).collect() };

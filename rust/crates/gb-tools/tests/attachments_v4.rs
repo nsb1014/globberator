@@ -264,7 +264,7 @@ fn rename_follows_connections_and_remove_refuses_a_named_target() {
     let ops = save(&tmp, "remove.json", &json!([{"op": "remove", "uid": "barbel_b"}]));
     let out = tmp.join("removed.json");
     let err = cli(&["apply", base.to_str().unwrap(), ops.to_str().unwrap(), "--out", out.to_str().unwrap()]).expect_err("named target");
-    assert!(format!("{err:#}").contains("barbel_a connect to barbel_b"), "{err:#}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("edit.dependentConnection","/uid","barbel_b"));assert_eq!(d.received.as_ref(),Some(&json!(["barbel_a"])));assert_eq!(d.allowed["maxItems"],0);
     assert!(!out.exists());
 }
 

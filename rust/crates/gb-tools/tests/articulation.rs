@@ -168,6 +168,5 @@ fn an_authored_axis_decides_how_a_bent_chain_turns_on_both_sides() {
 fn a_mistake_names_the_limb_and_field_before_anything_is_built() {
     let e = clips(&bird(json!({"articulation": {"poses": {"stowed": [100]}}}))).err().unwrap();
     let d = e.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("a diagnostic");
-    assert!(e.to_string().contains("wing.articulation.poses.stowed"), "{e}");
-    assert!(json!(d).to_string().contains("/limbs/1/articulation"), "{}", json!(d));
+    assert!(d.path.starts_with("/limbs/1/articulation"));assert!(d.path.contains("stowed"));assert!(d.received.is_some());assert!(d.allowed.is_object());
 }

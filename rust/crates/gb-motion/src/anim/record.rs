@@ -4,7 +4,7 @@ use super::bone_tracks::BoneTrack;
 use super::m3::*;
 use super::rig::AnimRig;
 use anyhow::{bail, ensure, Context, Result};
-use gb_core::json as j;
+use gb_core::{diagnostic::{Diagnostic,pointer},json as j};
 use crate::clip::{Channel, Clip, Track};
 use crate::dynamics::{simulate_frames, Chain};
 use crate::pose::Poser;
@@ -51,9 +51,8 @@ pub(crate) fn underlay<'a>(spec: &'a Value, clip: &str) -> Result<&'a str> {
     match spec.get("from") {
         None => Ok("rest"),
         Some(v) => {
-            let from = v.as_str().with_context(|| format!("motion.clips.{clip}.from: expected rest"))?;
-            ensure!(from == "rest", "motion.clips.{clip}.from: only rest is supported; received {from}");
-            Ok(from)
+            if v != "rest" {return Err(Diagnostic::error("motion.from",clip,format!("/motion/clips/{}/from",pointer(clip)),"only rest is supported",Some(v.clone()),json!({"const":"rest"})).into());}
+            Ok("rest")
         }
     }
 }
@@ -73,6 +72,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
         let tracks = obj.as_object().with_context(|| format!("motion.clips.{clip}.{field}: expected an object"))?;
         for (k, v) in tracks {
             let path = format!("motion.clips.{clip}.{field}.{k}");
+            let source=format!("/motion/clips/{}/{field}/{}",pointer(clip),pointer(k));
             if BODY_TRACKS.contains(&k.as_str()) {
                 let rows: Vec<Vec<f64>> = serde_json::from_value(v.clone()).with_context(|| format!("{path}: expected numeric [time, value] keys"))?;
                 ensure!(!rows.is_empty() && rows.iter().all(|r| r.len()==2 && r.iter().all(|x|x.is_finite()) && r[0]>=0.) && rows.windows(2).all(|w|w[0][0]<w[1][0]),
@@ -80,15 +80,15 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
                 continue;
             }
             if let Some(name) = k.strip_prefix("bone:") {
-                bones.push(BoneTrack::parse(name, v, &rig.names, parents, false, &ways).context(path)?);
+                bones.push(BoneTrack::parse(name, v, &rig.names, parents, false, &ways,&source).context(path)?);
                 continue;
             }
             if let Some(name) = k.strip_prefix("shape:") {
-                bones.push(BoneTrack::shape(name, v, &rig.shapes, false).context(path)?);
+                bones.push(BoneTrack::shape(name, v, &rig.shapes, false,&source).context(path)?);
                 continue;
             }
             if let Some(name) = k.strip_prefix("driver:") {
-                driven.extend(super::drivers::compile(rig, parents, &ways, name, v, false).context(path)?);
+                driven.extend(super::drivers::compile(rig, parents, &ways, name, v, false,&format!("/motion/clips/{}/tracks/{}",gb_core::diagnostic::pointer(clip),gb_core::diagnostic::pointer(k))).context(path)?);
                 continue;
             }
             match k.rsplit_once('.') {
@@ -101,7 +101,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
                     for l in matches {
                         let unsupported = (l.role == "leg" && ch != "swivel") || (ch == "swivel" && l.joints.len() < 3);
                         if unsupported {
-                            anyhow::bail!("{path}: {} does not support {ch} in this pose", l.key);
+                            return Err(Diagnostic::error("motion.limbChannel",clip,&source,format!("{} does not support {ch} in this pose",l.key),Some(json!(ch)),json!({"enum":LIMB_CHANNELS.iter().copied().filter(|c| !(l.role=="leg"&&*c!="swivel"||*c=="swivel"&&l.joints.len()<3)).collect::<Vec<_>>() })).into());
                         }
                         if ch == "weight" && !["tracks"].iter().any(|f| {
                             [&l.key, &l.uid].iter().any(|name| spec[*f].get(format!("{name}.hand")).is_some())
@@ -112,7 +112,7 @@ fn check_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Val
                     let width = if ch == "hand" { 4 } else { 2 };
                     let rows: Vec<Vec<f64>> = serde_json::from_value(v.clone()).with_context(|| format!("{path}: expected numeric keys"))?;
                     if rows.is_empty() || rows.iter().any(|r| r.len() != width || !r.iter().all(|x|x.is_finite()) || r[0]<0.) || rows.windows(2).any(|w|w[0][0]>=w[1][0]) {
-                        anyhow::bail!("{path}: expected nonempty keys of the form {}", if ch == "hand" { "[t, x, y, z]" } else { "[t, value]" });
+                        return Err(Diagnostic::error("motion.limbTrackRows",clip,&source,"expected nonempty keys with strictly increasing nonnegative times",Some(v.clone()),json!({"type":"array","minItems":1,"items":{"type":"array","minItems":width,"maxItems":width,"items":{"type":"number"}}})).into());
                     }
                 }
                 Some((_, ch)) => anyhow::bail!("{path}: unknown limb channel {ch:?}; channels: {}", LIMB_CHANNELS.join(", ")),
@@ -162,7 +162,7 @@ impl Ground {
 fn read_ground(clip: &str, spec: &Value, length: f64) -> anyhow::Result<Ground> {
     let at = format!("motion.clips.{clip}.ground");
     let pointer=format!("/motion/clips/{}/ground",gb_core::diagnostic::pointer(clip));
-    let ground_error=|code:&'static str,path:&str,message:String|gb_core::diagnostic::Diagnostic::error(code,clip,path,message,"");
+    let ground_error=|code:&'static str,path:&str,message:String,received:Value,allowed:Value|Diagnostic::error(code,clip,path,message,Some(received),allowed);
     let settle = spec["ops"].as_array().into_iter().flatten().find(|o| o["op"] == "settle");
     let plant = spec["ops"].as_array().into_iter().flatten().any(|o| o["op"] == "plant");
     Ok(match spec.get("ground") {
@@ -173,22 +173,22 @@ fn read_ground(clip: &str, spec: &Value, length: f64) -> anyhow::Result<Ground> 
         Some(Value::Bool(true)) => Ground::Always,
         Some(Value::Bool(false)) => {
             if let Some(op) = settle {
-                anyhow::bail!("{at}: the settle op {} requires ground contact, but this clip says it is never on the ground (ground: false)", op["id"]);
+                return Err(Diagnostic::error("motion.settleGroundConflict",op["id"].as_str().unwrap_or(clip),&pointer,"settle requires ground contact",Some(json!(false)),json!({"not":{"const":false}})).into());
             }
             Ground::Never
         }
         Some(v) => {
             let spans: Vec<[f64; 2]> = serde_json::from_value(v.clone()).with_context(|| format!("{at}: expected true, false, or the times it is on the ground as [[from, to], ...]"))?;
-            if spans.is_empty(){return Err(ground_error("motion.groundEmpty",&pointer,"empty ground interval list; expected true, false or nonempty [[from, to], ...]".into()).into());}
+            if spans.is_empty(){return Err(ground_error("motion.groundEmpty",&pointer,"empty ground interval list; expected true, false or nonempty [[from, to], ...]".into(),v.clone(),json!({"anyOf":[{"type":"boolean"},{"type":"array","minItems":1}]})).into());}
             let mut last = f64::NEG_INFINITY;
             for (i,[a,b]) in spans.iter().enumerate() {
                 let path=format!("{pointer}/{i}");
                 if !(*a>=0. && a<b && *b<=length+1e-6){
                     let code=if a>=b{"motion.groundIntervalOrder"}else{"motion.groundIntervalBounds"};
-                    return Err(ground_error(code,&path,format!("[{a}, {b}] must run forward within the clip, from 0 to {length}")).into());
+                    return Err(ground_error(code,&path,format!("[{a}, {b}] must run forward within the clip, from 0 to {length}"),json!([a,b]),json!({"type":"array","minItems":2,"maxItems":2,"prefixItems":[{"type":"number","minimum":0},{"type":"number","exclusiveMinimum":a,"maximum":length+1e-6}]})).into());
                 }
-                if *a<=last {return Err(ground_error("motion.groundIntervalOverlap",&path,format!("[{a}, {b}] starts at {a}; previous interval ends at {last}")).into());}
-                last=*b;
+                if *a<=last {return Err(ground_error("motion.groundIntervalOverlap",&path,format!("[{a}, {b}] starts at {a}; previous interval ends at {last}"),json!([a,b]),json!({"type":"array","minItems":2,"maxItems":2,"prefixItems":[{"type":"number","exclusiveMinimum":last},{"type":"number","exclusiveMinimum":a,"maximum":length+1e-6}]})).into());}
+                last = *b;
             }
             Ground::During(spans)
         }
@@ -200,20 +200,31 @@ fn read_ground(clip: &str, spec: &Value, length: f64) -> anyhow::Result<Ground> 
 fn root_path(clip: &str, spec: &Value) -> Result<Option<Vec<[f64; 5]>>> {
     let Some(raw) = spec.get("rootMotion") else { return Ok(None) };
     let path = format!("motion.clips.{clip}.rootMotion");
+    let source=format!("/motion/clips/{}/rootMotion",pointer(clip));
     ensure!(underlay(spec, clip)? == "rest",
         "{path}: explicit travel requires from: rest");
     let rows: Vec<[f64; 5]> = serde_json::from_value(raw.clone())
         .with_context(|| format!("{path}: expected [[seconds, x, y, z, yawDegrees], ...]"))?;
-    ensure!(rows.len() >= 2 && rows.iter().flatten().all(|v| (*v as f32).is_finite())
-        && rows.windows(2).all(|w| w[1][0] > w[0][0]) && rows[0] == [0.; 5],
-        "{path}: at least two finite rows, strictly increasing times, first [0,0,0,0,0]");
+    if !(rows.len()>=2 && rows.iter().flatten().all(|v|(*v as f32).is_finite()) && rows.windows(2).all(|w|w[1][0]>w[0][0]) && rows[0]==[0.;5]) {
+        return Err(Diagnostic::error("motion.rootRows",clip,&source,"at least two finite rows, strictly increasing times, first [0,0,0,0,0]",Some(raw.clone()),json!({"type":"array","minItems":2,"prefixItems":[{"const":[0,0,0,0,0]}],"items":{"type":"array","minItems":5,"maxItems":5,"items":{"type":"number"}}})).into());
+    }
     let last = rows.last().unwrap();
     if spec["loop"] == true {
         let lap = last[4] / 360.;
-        ensure!(last[2].abs() <= 1e-9 && (lap - lap.round()).abs() <= 1e-9,
-            "{path}: a traveling loop currently needs matching start/end height and yaw; final height {} recipe units, yaw {} degrees",last[2],last[4]);
+        if last[2].abs()>1e-9 || (lap-lap.round()).abs()>1e-9 {
+            return Err(Diagnostic::error("motion.rootLoop",clip,format!("{source}/{}",rows.len()-1),"traveling loop needs matching start/end height and yaw",Some(json!(last)),json!({"type":"array","minItems":5,"maxItems":5,"prefixItems":[{},{},{"minimum":-1e-9,"maximum":1e-9},{},{"description":"Yaw must be within 3.6e-7 degrees of an integral multiple of 360"}]})).into());
+        }
     }
     Ok(Some(rows))
+}
+
+fn root_end(clip:&str,path:&[[f64;5]],length:f64)->Result<()> {
+    let i=path.len()-1;
+    let actual=path[i][0];
+    if (actual-length).abs()>=1e-9 {
+        return Err(Diagnostic::error("motion.rootEnd",clip,format!("/motion/clips/{}/rootMotion/{i}/0",pointer(clip)),"last key must equal clip length",Some(json!(actual)),json!({"type":"number","exclusiveMinimum":length-1e-9,"exclusiveMaximum":length+1e-9})).into());
+    }
+    Ok(())
 }
 
 /// Journeys carry speed through intermediate keys. A shape-preserving
@@ -269,7 +280,7 @@ fn blend_shapes(name: &str, names: &[String], shape_names: &[String], gains: &[V
                 g[k]*(if k==1 {radial_weights.get(s).unwrap_or(*w)[i] as f64}else{w[i] as f64})).sum::<f64>());
             if long < LEAST_STRETCH || thick < LEAST_STRETCH {
                 let active: Vec<&str> = on.iter().filter(|o| o.2[i] > 0.0).map(|o| shape_names[o.0].as_str()).collect();
-                bail!("clip {name}: at {:.3} s, shapes {} together leave {} {long:.2} times as long and {thick:.2} times as thick; minimum allowed factor {LEAST_STRETCH}", duration * i as f64 / frames as f64, active.join(" and "), names[b]);
+                bail!(Diagnostic::error("motion.combinedStretch",&names[b],format!("/motion/clips/{}/tracks",pointer(name)),"combined shapes leave an invalid stretch factor",Some(json!({"shapes":active,"bone":names[b],"time":duration*i as f64/frames as f64,"lengthFactor":long,"thicknessFactor":thick})),json!({"properties":{"lengthFactor":{"minimum":LEAST_STRETCH},"thicknessFactor":{"minimum":LEAST_STRETCH}}})));
             }
         }
     }
@@ -341,7 +352,7 @@ pub fn validate_tracks(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spe
     let last = last_key(&parse_tracks(&spec["tracks"]), &bones).max(ops_end(spec)).max(path.as_ref().map_or(0., |k| k.last().unwrap()[0]));
     let length = j::f(spec, "length", last.max(0.1));
     let looped = spec["loop"].as_bool() == Some(true);
-    if let Some(path) = &path { ensure!((path.last().unwrap()[0] - length).abs() < 1e-9, "motion.clips.{clip}.rootMotion: last key must equal clip length {length}"); }
+    if let Some(path) = &path { root_end(clip,path,length)?; }
     for track in &bones { track.validate_timing(length, looped).with_context(|| format!("motion.clips.{clip}"))?; }
     let scalar = parse_tracks(&spec["tracks"]);
     for (key, rows) in &scalar {
@@ -372,7 +383,7 @@ pub(crate) fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usiz
     let last = last_key(&controls, &bone_tracks).max(ops_end(spec)).max(path.as_ref().map_or(0., |k| k.last().unwrap()[0]));
     let authored_length = j::f(spec, "length", last.max(0.1));
     ensure!(authored_length.is_finite() && authored_length > 0., "motion.clips.{name}.length: expected positive duration");
-    if let Some(path) = &path { ensure!((path.last().unwrap()[0] - authored_length).abs() < 1e-9, "motion.clips.{name}.rootMotion: last key must equal clip length {authored_length}"); }
+    if let Some(path) = &path { root_end(name,path,authored_length)?; }
     ensure!(authored_length * fps * rig.names.len() as f64 <= 8_000_000.,
         "motion.clips.{name}: more than 8 million bone samples: estimated {} (duration {authored_length}s, fps {fps}, {} bones)",authored_length*fps*rig.names.len() as f64,rig.names.len());
     let looped = spec["loop"] == true;
@@ -538,7 +549,7 @@ pub(crate) fn record(rig: &AnimRig, name: &str, fps: f64, parents: &[Option<usiz
     }
     let felt = an.rig.felt.get(name).map_or(&[][..], |f| f);
     let solved = match &compiled_ops {
-        Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes, felt).with_context(|| format!("clip {name}"))?,
+        Some(ops) => super::hold::apply(&an.rig, parents, ops, duration, looped, &mut quats, &mut trans, &scales, &shapes, felt,name).with_context(|| format!("clip {name}"))?,
         None => vec![],
     };
     // Layers move only pieces that no grip depends on.
@@ -727,7 +738,11 @@ fn check_typed_contacts(
                     .flat_map(|ph| [ph, ph + 1.]).filter(|&u| u >= *a && u < b)
                     .map(|u| (((u.rem_euclid(1.) * frames as f64).round() as usize).min(frames), false)).collect()
             };
-            ensure!(!held.is_empty(), "motion.typedContact: clip {clip}: plant {id:?} has no sampled contact keys in {:.6}..{:.6}s ({frames} frame intervals over {duration}s)",a*duration,b*duration);
+            let index=ops.ops.iter().position(|op|op.id==*id).expect("typed contact belongs to compiled op");
+            let source=format!("/motion/clips/{}/ops/{index}",pointer(clip));
+            if held.is_empty() {
+                return Err(Diagnostic::error("motion.plantNoSamples",id,&source,"plant interval has no sampled contact keys",Some(json!({"limb":key,"start":a*duration,"end":b*duration,"frames":frames,"sampleCount":0})),json!({"type":"object","properties":{"sampleCount":{"minimum":1}}})).into());
+            }
             let (start, second) = held.first().copied().unwrap_or((0, false));
             let point = |f: usize, second: bool| {
                 let p = grounds[f][k];
@@ -739,17 +754,16 @@ fn check_typed_contacts(
             for &(f, second) in &held {
                 let t = f as f64 / frames as f64 * duration;
                 if !stance[f][k] {
-                    let cause = format!("the authored contact is {:.3} from the ground", heights[f][k]);
-                    bail!("motion.typedContact: clip {clip}: plant {id:?} holds {key} from {:.3} to {:.3} s, but at {t:.3} s the support is not planted: {cause}. Plant and release check the baked contact; they do not hold the foot.",
-                        a * duration, (b * duration).min(if looped { 2. * duration } else { duration }));
+                    return Err(Diagnostic::error("motion.plantNotPlanted",id,&source,"the declared plant interval contains a sample outside measured stance",Some(json!({"limb":key,"start":a*duration,"end":b*duration,"time":t,"height":heights[f][k],"stance":false})),json!({"type":"object","properties":{"stance":{"const":true}}})).into());
                 }
                 let p = point(f, second);
                 let d = (p[0] - anchor[0]).hypot(p[2] - anchor[2]);
                 drift = drift.max(d);
                 top = top.max(heights[f][k]);
             }
-            ensure!(drift <= 0.05 * lengths[k],
-                "motion.typedContact: clip {clip}: plant {id:?} holds {key}, but the planted contact drifts {drift:.4} (more than 5 % of the leg, {:.4}). Plant and release check the baked contact; they do not hold the foot.", 0.05 * lengths[k]);
+            if drift>0.05*lengths[k] {
+                return Err(Diagnostic::error("motion.plantDrift",id,&source,"declared plant interval exceeds the allowed contact drift",Some(json!({"limb":key,"start":a*duration,"end":b*duration,"drift":drift})),json!({"type":"object","properties":{"drift":{"type":"number","maximum":0.05*lengths[k]}}})).into());
+            }
             out.push(json!({"op": id, "type": "plant", "limb": key, "hold": [round_dp(a * duration, 6), round_dp(b * duration, 6)],
                 "frames": held.len(), "maxHeight": round_dp(top, 6), "maxDrift": round_dp(drift, 6), "verified": true}));
         }

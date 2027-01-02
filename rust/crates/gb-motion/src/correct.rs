@@ -55,7 +55,7 @@ mod field_tests {
         assert_eq!(c[0].moves[0].1[1], [1.,0.,0.01,0.]);
         let mut invalid = recipe.clone();
         invalid.0["motion"]["corrections"][0]["unknown"] = json!(true);
-        assert!(read(&invalid).unwrap_err().to_string().contains("not a field of a correction"));
+        let e=read(&invalid).unwrap_err(); let d=e.downcast_ref::<Diagnostic>().unwrap(); assert_eq!((d.code,d.path.as_str()),("motion.correctionField","/motion/corrections/0/unknown")); assert_eq!(d.received,Some(json!("unknown"))); assert!(d.allowed["enum"].as_array().unwrap().iter().any(|v|v=="amount"));
         for group in field_groups() { for field in group.fields {
             assert!(!field.fact.is_empty());
             if let Some(example) = field.example { serde_json::from_str::<Value>(example).unwrap(); }
@@ -100,43 +100,44 @@ pub struct Correction { pub id: String, pub clip: String, pub amount: f64, pub b
     /// How much further a bone goes, along the axes of its parent.
     pub moves: Vec<(String, Vec<[f64; 4]>)>, pub path: String }
 
-fn wrong(id: &str, path: String, message: impl Into<String>, fix: &str) -> anyhow::Error { Diagnostic::error("recipe.invalidField", id, path, message, fix).into() }
+fn wrong(code:&'static str,id:&str,path:String,message:impl Into<String>,received:Option<Value>,allowed:Value)->anyhow::Error { Diagnostic::error(code,id,path,message,received,allowed).into() }
+fn keys_schema(width:usize)->Value { json!({"type":"array","minItems":1,"items":{"type":"array","minItems":width,"maxItems":width,"items":{"type":"number"}},"description":"Nonnegative increasing times and finite values"}) }
 
 /// The rows as written, in their order.
 pub fn read(recipe: &gb_core::Recipe) -> anyhow::Result<Vec<Correction>> {
     let Some(rows) = recipe.get("motion").get("corrections") else { return Ok(vec![]) };
-    let rows = rows.as_array().ok_or_else(|| wrong("corrections", "/motion/corrections".into(), "corrections is a list", "Write [{\"id\", \"clip\", \"bones\"}, ...]"))?;
+    let rows = rows.as_array().ok_or_else(|| wrong("motion.correctionsType","corrections", "/motion/corrections".into(), "corrections is a list",Some(rows.clone()),json!({"type":"array"})))?;
     let mut out: Vec<Correction> = vec![];
     for (i, row) in rows.iter().enumerate() {
         let path = format!("/motion/corrections/{i}");
-        let id = row["id"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| wrong("corrections", format!("{path}/id"), "a correction needs an id", "Give it a name of its own"))?;
-        if out.iter().any(|c| c.id == id) { return Err(wrong(id, format!("{path}/id"), "two corrections have this id", "Give each its own")); }
+        let id = row["id"].as_str().filter(|s| !s.is_empty()).ok_or_else(|| wrong("motion.correctionId","corrections", format!("{path}/id"), "a correction needs an id",row.get("id").cloned(),json!({"type":"string","minLength":1})))?;
+        if out.iter().any(|c| c.id == id) { return Err(wrong("motion.correctionIdDuplicate",id, format!("{path}/id"), "two corrections have this id",Some(json!(id)),json!({"not":{"enum":out.iter().map(|c|&c.id).collect::<Vec<_>>() }}))); }
         for k in row.as_object().unwrap().keys() {
-            if !CORRECTION_FIELDS.iter().any(|f| f.key == k.as_str()) { return Err(wrong(id, format!("{path}/{}", pointer(k)), format!("{k:?} is not a field of a correction"), "Use id, clip, bones, glides, moves, amount and note")); }
+            if !CORRECTION_FIELDS.iter().any(|f| f.key == k.as_str()) { return Err(wrong("motion.correctionField",id, format!("{path}/{}", pointer(k)), format!("{k:?} is not a field of a correction"),Some(json!(k)),json!({"enum":CORRECTION_FIELDS.iter().map(|f|f.key).collect::<Vec<_>>() }))); }
         }
-        let clip = row["clip"].as_str().ok_or_else(|| wrong(id, format!("{path}/clip"), "a correction names its clip", "Write the clip's name"))?;
-        let amount = match row.get("amount") { None => 1.0, Some(a) => a.as_f64().filter(|a| (0.0..=1.0).contains(a)).ok_or_else(|| wrong(id, format!("{path}/amount"), "amount goes from 0 to 1", "Use 1 for all of it and 0 for none"))? };
+        let clip = row["clip"].as_str().ok_or_else(|| wrong("motion.correctionClip",id, format!("{path}/clip"), "a correction names its clip",row.get("clip").cloned(),json!({"type":"string"})))?;
+        let amount = match row.get("amount") { None => 1.0, Some(a) => a.as_f64().filter(|a| (0.0..=1.0).contains(a)).ok_or_else(|| wrong("motion.correctionAmount",id, format!("{path}/amount"), "amount goes from 0 to 1",Some(a.clone()),json!({"type":"number","minimum":0,"maximum":1})))? };
         let glides = match row.get("glides") {
             None => vec![],
-            Some(g) => g.as_object().ok_or_else(|| wrong(id, format!("{path}/glides"), "glides holds how much further each limb's root goes", "Write {\"BONE\": [[seconds, along, across], ...]}"))?.iter().map(|(b, keys)| {
+            Some(g) => g.as_object().ok_or_else(|| wrong("motion.correctionGlides",id, format!("{path}/glides"), "glides holds how much further each limb's root goes",Some(g.clone()),json!({"type":"object","additionalProperties":keys_schema(3)})))?.iter().map(|(b, keys)| {
                 let keys: Vec<[f64; 3]> = serde_json::from_value(keys.clone()).ok()
                     .filter(|k: &Vec<[f64; 3]>| !k.is_empty() && k[0][0] >= 0.0 && k.windows(2).all(|w| w[1][0] > w[0][0]) && k.iter().flatten().all(|x| x.is_finite()))
-                    .ok_or_else(|| wrong(id, format!("{path}/glides/{}", pointer(b)), "expected [[seconds, along, across], ...] with the times going up", "along and across are distances in recipe units, added to where the clip has it"))?;
+                    .ok_or_else(|| wrong("motion.correctionRows",id, format!("{path}/glides/{}", pointer(b)), "expected [[seconds, along, across], ...] with the times going up",Some(keys.clone()),keys_schema(3)))?;
                 Ok((b.clone(), keys.iter().map(|k| [k[0], k[1], k[2], 0.0]).collect()))
             }).collect::<anyhow::Result<_>>()?,
         };
         let none = json!({});
-        let bones = row.get("bones").unwrap_or(if glides.is_empty() && row.get("moves").is_none() { &Value::Null } else { &none }).as_object().ok_or_else(|| wrong(id, format!("{path}/bones"), "bones holds the turns of each bone", "Write {\"BONE\": [[seconds, x, y, z], ...]}, in degrees"))?;
-        let rows = |kind: &str, rows: &serde_json::Map<String, Value>, what: &str| rows.iter().map(|(b, keys)| {
+        let bones = row.get("bones").unwrap_or(if glides.is_empty() && row.get("moves").is_none() { &Value::Null } else { &none }).as_object().ok_or_else(|| wrong("motion.correctionBones",id, format!("{path}/bones"), "bones holds the turns of each bone",row.get("bones").cloned(),json!({"type":"object","additionalProperties":keys_schema(4)})))?;
+        let rows = |kind: &str, rows: &serde_json::Map<String, Value>| rows.iter().map(|(b, keys)| {
             let keys: Vec<[f64; 4]> = serde_json::from_value(keys.clone()).ok()
                 .filter(|k: &Vec<[f64; 4]>| !k.is_empty() && k[0][0] >= 0.0 && k.windows(2).all(|w| w[1][0] > w[0][0]) && k.iter().flatten().all(|x| x.is_finite()))
-                .ok_or_else(|| wrong(id, format!("{path}/{kind}/{}", pointer(b)), "expected [[seconds, x, y, z], ...] with the times going up", what))?;
+                .ok_or_else(|| wrong("motion.correctionRows",id, format!("{path}/{kind}/{}", pointer(b)), "expected [[seconds, x, y, z], ...] with the times going up",Some(keys.clone()),keys_schema(4)))?;
             Ok((b.clone(), keys))
         }).collect::<anyhow::Result<Vec<_>>>();
-        let bones = rows("bones", bones, "x, y and z are degrees about the axes of the bone's parent")?;
+        let bones = rows("bones", bones)?;
         let moves = match row.get("moves") {
             None => vec![],
-            Some(m) => rows("moves", m.as_object().ok_or_else(|| wrong(id, format!("{path}/moves"), "moves holds how much further each bone goes", "Write {\"BONE\": [[seconds, x, y, z], ...]}, in recipe units"))?, "x, y and z are recipe units along the axes of the bone's parent, added to where the clip has it")?,
+            Some(m) => rows("moves", m.as_object().ok_or_else(|| wrong("motion.correctionMoves",id, format!("{path}/moves"), "moves holds how much further each bone goes",Some(m.clone()),json!({"type":"object","additionalProperties":keys_schema(4)})))?)?,
         };
         out.push(Correction { id: id.into(), clip: clip.into(), amount, bones, glides, moves, path });
     }
@@ -153,19 +154,19 @@ pub fn moves(asset: &Asset, c: &Correction, duration: f64, looped: bool) -> anyh
 
 fn curve(asset: &Asset, c: &Correction, duration: f64, looped: bool, (kind, (name, keys)): (&str, &(String, Vec<[f64; 4]>))) -> anyhow::Result<(usize, Curve)> {
         let at = format!("{}/{kind}/{}", c.path, pointer(name));
-        let bone = *asset.bone_index.get(name).ok_or_else(|| anyhow::Error::from(Diagnostic::error("rig.orphanBinding", name, at.clone(), "no bone has this name", "Name a bone of the creature, or run motion clear again")))?;
+        let bone = *asset.bone_index.get(name).ok_or_else(|| anyhow::Error::from(Diagnostic::error("rig.orphanBinding", name, at.clone(), "no bone has this name",Some(json!(name)),json!({"enum":asset.bones.iter().map(|b|&b.name).collect::<Vec<_>>() }))))?;
         // What a glide moves is the extra bone that carries the limb.
         let bone = if kind != "glides" { bone } else {
-            asset.layout.glides.iter().find(|g| g.bone == *name).map(|g| asset.bone_index[&g.carrier]).ok_or_else(|| wrong(&c.id, at.clone(), format!("{name} does not glide"), "Name the bone of a row in rig.glides"))?
+            asset.layout.glides.iter().find(|g| g.bone == *name).map(|g| asset.bone_index[&g.carrier]).ok_or_else(|| wrong("motion.correctionGlide",&c.id, at.clone(), format!("{name} does not glide"),Some(json!(name)),json!({"enum":asset.layout.glides.iter().map(|g|&g.bone).collect::<Vec<_>>() })))?
         };
-        if kind != "glides" && asset.layout.glides.iter().any(|g| g.carrier == *name) { return Err(wrong(&c.id, at, format!("{name} is placed by a glide"), "Move it under \"glides\", by the name of the limb's first bone")); }
+        if kind != "glides" && asset.layout.glides.iter().any(|g| g.carrier == *name) { return Err(wrong("motion.correctionCarrier",&c.id, at, format!("{name} is placed by a glide"),Some(json!(name)),json!({"not":{"enum":asset.layout.glides.iter().map(|g|&g.carrier).collect::<Vec<_>>() }}))); }
         // The file's own clock is in 32 bits.
         let near = |a: f64, b: f64| (a - b).abs() < 1e-4 * duration.max(1.0);
         let (first, last) = (keys[0], keys[keys.len() - 1]);
-        if last[0] > duration && !near(last[0], duration) { return Err(wrong(&c.id, at, format!("a key at {} s is past the end of {}, which is {duration:.3} s long", last[0], c.clip), "The clip has changed since. Run motion clear again")); }
+        if last[0] > duration && !near(last[0], duration) { return Err(wrong("motion.correctionTime",&c.id,format!("{at}/{}/0",keys.len()-1),format!("a key at {} s is past the clip end", last[0]),Some(json!(last[0])),json!({"type":"number","exclusiveMaximum":duration+1e-4*duration.max(1.)}))); }
         let whole = near(first[0], 0.0) && near(last[0], duration);
         let same = (1..4).all(|k| (first[k] - last[k]).abs() < 1e-6);
-        if looped && whole && !same { return Err(wrong(&c.id, at, format!("{} loops, so its first and last keys must be the same", c.clip), "Give both the same")); }
+        if looped && whole && !same { return Err(wrong("motion.correctionLoop",&c.id,format!("{at}/{}",keys.len()-1),format!("{} loops, so its first and last keys must be the same", c.clip),Some(json!(last)),json!({"description":"Last and first coordinates differ by less than 1e-6","x-firstCoordinates":first[1..]}))); }
         let turn = if kind == "bones" { std::f64::consts::PI / 180.0 } else { 1.0 } * c.amount;
         Ok((bone, Curve { times: keys.iter().map(|k| k[0]).collect(), keys: keys.iter().map(|k| [k[1] * turn, k[2] * turn, k[3] * turn]).collect(), round: looped && whole }))
 }

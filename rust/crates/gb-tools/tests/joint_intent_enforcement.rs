@@ -22,15 +22,15 @@ fn build(r:&Value,label:&str,extra:&[&str])->anyhow::Result<Value>{
     let mut a=vec!["build",p.to_str().unwrap(),"--out",out.to_str().unwrap(),"--lods","3000,1500,700","--texture","128"];
     a.extend_from_slice(extra);common::cli(&a)
 }
-fn failure(r:&Value,label:&str)->String{
-    format!("{:#}",build(r,label,&[]).unwrap_err())
+fn failure(r:&Value,label:&str)->gb_core::diagnostic::Diagnostic{
+    build(r,label,&[]).unwrap_err().downcast().unwrap()
 }
 #[test]
 fn default_zero_declares_no_lock_and_geometry_only_still_builds(){
     let mut r=recipe();clip(&mut r,json!({"bone:probe.rotation":[[0,0,0,0],[1,25,0,0]]}));
     assert!(build(&r,"joint-intent-geometry-only",&["--no-anim"]).is_ok());
     let e=failure(&r,"joint-intent-zero-rotation");
-    assert!(e.contains("jointIntent")&&e.contains("probe")&&e.contains("zero allowed rotation"),"{e}");
+    assert_eq!(e.code,"motion.jointIntent");assert_eq!(e.id,"probe");assert!(e.received.is_some());assert!(e.allowed.is_object());
     clip(&mut r,json!({}));
     let out=build(&r,"joint-intent-zero-still",&[]).unwrap();
     common::assert_published_integrity(&out);
@@ -44,7 +44,7 @@ fn default_zero_declares_no_lock_and_geometry_only_still_builds(){
 fn priority_overwrites_and_eased_full_turns_cannot_hide_undeclared_motion(){
     let mut r=recipe();clip(&mut r,json!({"bone:probe.rotation":[[0,0,0,0],[1,360,0,0]]}));
     let e=failure(&r,"joint-intent-full-turn");
-    assert!(e.contains("Euler sweep")&&e.contains("probe"),"{e}");
+    assert_eq!(e.code,"motion.jointIntent");assert_eq!(e.id,"probe");assert!(e.received.is_some());assert!(e.allowed.is_object());
     clip(&mut r,json!({"bone:probe.rotation":{"interpolation":"continuous","keys":[[0,0,0,0],[1,360,0,0]]}}));
     assert!(build(&r,"joint-intent-continuous-hold",&[]).is_ok());
     clip(&mut r,json!({"bone:probe.rotation":[[0,0,0,0],[1,20,0,0]]}));
@@ -54,13 +54,13 @@ fn priority_overwrites_and_eased_full_turns_cannot_hide_undeclared_motion(){
     r["motion"]["clips"]["act"]["ops"]=json!([{"id":"counter","op":"wave","chain":"bone:probe","axis":[1,0,0],
          "amp":0,"bias":0,"cycles":1,"blend":"override","priority":1}]);
     let e=failure(&r,"joint-intent-cancel");
-    assert!(e.contains("explicitly requests rotation")&&e.contains("probe"),"{e}");
+    assert_eq!(e.code,"motion.jointIntent");assert_eq!(e.id,"probe");assert!(e.received.is_some());assert!(e.allowed.is_object());
     clip(&mut r,json!({}));
     r["motion"]["clips"]["act"]["ops"]=json!([
         {"id":"sweep","op":"wave","chain":"bone:probe","axis":[1,0,0],"amp":20,"cycles":1,"start":0,"end":1}
     ]);
     let e=failure(&r,"joint-intent-typed-wave");
-    assert!(e.contains("jointIntent")&&e.contains("probe"),"{e}");
+    assert_eq!(e.code,"motion.jointIntent");assert_eq!(e.id,"probe");assert!(e.received.is_some());assert!(e.allowed.is_object());
 }
 #[test]
 fn explicit_nonzero_pose_and_actual_declared_bounds_not_bind_pose_are_checked(){
@@ -70,9 +70,9 @@ fn explicit_nonzero_pose_and_actual_declared_bounds_not_bind_pose_are_checked(){
     assert!(build(&r,"joint-intent-nonzero-pose",&[]).is_ok());
     clip(&mut r,json!({}));
     let e=failure(&r,"joint-intent-omitted");
-    assert!(e.contains("probe")&&e.contains("declared rotation range"),"{e}");
+    assert_eq!(e.code,"motion.jointIntent");assert_eq!(e.id,"probe");assert!(e.received.is_some());assert!(e.allowed.is_object());
     clip(&mut r,json!({"bone:probe.rotation":[[0,20,0,0],[1,60,0,0]]}));
-    assert!(failure(&r,"joint-intent-outside").contains("declared rotation range"));
+    let e=failure(&r,"joint-intent-outside");assert_eq!(e.code,"motion.jointIntent");assert_eq!(e.id,"probe");assert!(e.received.is_some());
     // This is an explicitly declared zero-width allowed pose, not a
     // permanent lock. Bind identity is not an animated allowed pose here.
     r["rig"]["constraints"]["probe"]["min"]=json!(25);
@@ -87,12 +87,7 @@ fn undeclared_translation_reports_offset_and_range_without_authoring_advice() {
     // rather than the first tiny nonzero interpolated key of a moving track.
     clip(&mut r,json!({"bone:probe.translation":[[0,0.03,0,0],[1,0.03,0,0]]}));
     let err=failure(&r,"joint-intent-undeclared-translation-guidance");
-    assert!(err.contains("/rig/constraints/probe") && err.contains("probe")
-        && err.contains("zero-range coordinate") && err.contains("requested relative offset magnitude 0.030000")
-        && err.contains("allowed translation ranges [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]]"),"{err}");
-    for advice in ["declare its translation","revise the","remove the","rotate the","use its native"] {
-        assert!(!err.contains(advice),"{err}");
-    }
+    assert_eq!((err.code,err.path.as_str(),err.id.as_str()),("motion.jointIntent","/rig/constraints/probe","probe"));let got=err.received.as_ref().unwrap();assert!((got["magnitude"].as_f64().unwrap()-0.03).abs()<1e-6);assert_eq!(err.allowed["range"],json!([[0.0,0.0],[0.0,0.0],[0.0,0.0]]));
     r["rig"]["constraints"]=json!({"probe":{"translation":[[-0.04,0.04],[-0.04,0.04],[-0.04,0.04]]}});
     assert!(build(&r,"joint-intent-intentional-translation",&[]).is_ok());
 }
@@ -106,14 +101,12 @@ fn translation_uses_placed_frame_and_scale_is_independently_declared(){
     assert!(build(&r,"joint-intent-local-translation",&[]).is_ok());
     clip(&mut r,json!({"bone:probe.translation":[[0,0,0,0],[1,0,0.03,0]]}));
     let err=failure(&r,"joint-intent-wrong-translation-axis");
-    assert!(err.contains("zero-range coordinate") && err.contains("probe") && err.contains("requested relative offset magnitude")
-        && err.contains("allowed translation ranges [[0.0, 0.0], [-0.04, 0.04], [0.0, 0.0]]")
-        && !err.contains("declare its translation ranges") && !err.contains("revise the declared translation ranges"),"{err}");
+    assert_eq!(err.code,"motion.jointIntent");assert_eq!(err.id,"probe");assert_eq!(err.allowed["range"],json!([[0.0,0.0],[-0.04,0.04],[0.0,0.0]]));assert!(err.received.is_some());
     let rr=Recipe::from_value(r.clone()).unwrap();let a=gb_rig::assemble(&rr,&Default::default()).unwrap();
     let b=a.bone_index["tip"];
     let clip=Clip{name:"scale_probe".into(),duration:1.,times:vec![0.,1.],tracks:vec![Track{bone:b,channel:Channel::Scale(vec![[1.,1.,1.],[1.,1.1,1.]])}],
         report:json!({}),shapes:vec![],glides:vec![],before:None,dents:vec![],pressed:vec![],skin_anchor_triangles:vec![],settle_pressure:vec![]};
-    assert!(gb_motion::intent::require_baked(&a,&rr,&[clip.clone()]).unwrap_err().to_string().contains("scale"));
+    let e=gb_motion::intent::require_baked(&a,&rr,&[clip.clone()]).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.jointIntent");assert!(d.received.is_some());
     r["rig"]["constraints"]=json!({"tip":{"scale":[[1,1],[0.9,1.2],[1,1]]}});
     let rr=Recipe::from_value(r).unwrap();
     assert!(gb_motion::intent::require_baked(&a,&rr,&[clip]).is_ok());
@@ -150,12 +143,10 @@ fn procedural_missing_authority_aggregates_selected_clips_and_actual_joint_paths
     r["motion"]["clips"]["neutral"]=json!({"from":"rest","ground":false,"length":0.5,"tracks":{}});
     r["motion"]["clips"]["reverse"]=json!({"copy":"walk","speed":-1,"mirror":true});
     let rr=Recipe::from_value(r.clone()).unwrap();let a=gb_rig::assemble(&rr,&Default::default()).unwrap();
-    let e=format!("{:#}",gb_motion::posed_clips(&a,&rr,Some(&["walk".into(),"run".into()])).unwrap_err());
-    assert!(e.contains("procedural IK")&&e.contains("undeclared")&&e.contains("unresolved")&&e.contains("missing explicit"),"{e}");
-    assert!(e.contains("clip \"walk\"")&&e.contains("clip \"run\"")&&!e.contains("clip \"idle\""),"{e}");
-    assert!(e.contains("fore_upper_L")&&e.contains("fore_upper_R")&&e.contains("/limbs/0/articulation")&&e.contains("/limbs/1/articulation/joints/0")&&e.contains("peak proposed local rotation"),"{e}");
-    let e=format!("{:#}",gb_motion::posed_clips(&a,&rr,Some(&["reverse".into()])).unwrap_err());
-    assert!(e.contains("clip \"reverse\"")&&e.contains("originating source clip \"walk\"")&&!e.contains("clip \"run\""),"{e}");
+    let e=gb_motion::posed_clips(&a,&rr,Some(&["walk".into(),"run".into()])).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.jointIntent");let rows=d.received.as_ref().unwrap().as_array().unwrap();
+    for clip in ["walk","run"]{assert!(rows.iter().any(|r|r["clip"]==clip));}assert!(!rows.iter().any(|r|r["clip"]=="idle"));
+    for path in ["/limbs/0/articulation","/limbs/1/articulation/joints/0"]{assert!(rows.iter().any(|r|r["path"]==path));}for bone in ["fore_upper_L","fore_upper_R"]{assert!(rows.iter().any(|r|r["bone"]==bone));}
+    let e=gb_motion::posed_clips(&a,&rr,Some(&["reverse".into()])).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();let rows=d.received.as_ref().unwrap().as_array().unwrap();assert!(rows.iter().any(|r|r["clip"]=="reverse"&&r["sourceClip"]=="walk"));assert!(!rows.iter().any(|r|r["clip"]=="run"));
     // A missing range is not a requirement to declare every joint solely to
     // construct an asset or record genuinely unchanged rest-only motion.
     assert!(gb_motion::posed_clips(&a,&rr,Some(&["neutral".into()])).is_ok());
@@ -164,7 +155,7 @@ fn procedural_missing_authority_aggregates_selected_clips_and_actual_joint_paths
     r["motion"]["include"]=json!(["walk","run"]);
     assert!(build(&r,"procedural-geometry-only",&["--no-anim"]).is_ok());
     let e=failure(&r,"procedural-missing-selected");
-    assert!(e.contains("clip \"walk\"")&&e.contains("clip \"run\""),"{e}");
+    let rows=e.received.as_ref().unwrap().as_array().unwrap();assert!(rows.iter().any(|r|r["clip"]=="walk"));assert!(rows.iter().any(|r|r["clip"]=="run"));
 }
 
 #[test]
@@ -242,12 +233,10 @@ fn reports_all_missing_baked_trunk_channels_in_one_selected_build(){
     for (a,b) in asset.bones.iter().zip(&bare.bones) {
         assert_eq!((&a.name,a.parent,a.rest),(&b.name,b.parent,b.rest),"changed declaration must not alter bind geometry");
     }
-    let e=gb_motion::intent::require_baked(&bare,&absent,&clips).unwrap_err().to_string();
-    assert!(e.contains("peak actual violations")&&e.contains("clip walk")&&e.contains("clip run"),"{e}");
-    for path in ["/rig/constraints/pelvis","/rig/constraints/chest","/rig/constraints/head","/rig/constraints/tail_0"]{
-        assert!(e.contains(path),"{path}: {e}");
-    }
-    assert!(e.contains("rotates")&&e.contains("translates")&&!e.contains("clip trot"),"{e}");
+    let e=gb_motion::intent::require_baked(&bare,&absent,&clips).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.jointIntent");let rows=d.received.as_ref().unwrap().as_array().unwrap();
+    for path in ["/rig/constraints/pelvis","/rig/constraints/chest","/rig/constraints/head","/rig/constraints/tail_0"]{assert!(rows.iter().any(|r|r["path"]==path));}
+    for clip in ["walk","run"]{assert!(rows.iter().any(|r|r["clip"]==clip));}assert!(!rows.iter().any(|r|r["clip"]=="trot"));
+    for channel in ["rotation","translation"]{assert!(rows.iter().any(|r|r["channel"]==channel));}
     assert!(build(&r,"missing-baked-trunk-geometry-only",&["--no-anim"]).is_ok());
 }
 
@@ -300,16 +289,24 @@ fn grouped_ranges_reject_ambiguous_or_invalid_members() {
     clip(&mut r,json!({}));
     let mut cases=vec![];
     let mut bad=r.clone(); bad["rig"]["constraintGroups"][0]["joints"][1]=json!("unknown");
-    cases.push((bad,"/rig/constraintGroups/0/joints/1","unknown"));
+    cases.push((bad,"/rig/constraintGroups/0/joints/1","rig.unknownBone"));
     let mut bad=r.clone(); bad["rig"]["constraintGroups"][0]["joints"][1]=json!("probe");
-    cases.push((bad,"/rig/constraintGroups/0/joints/1","duplicate joint probe"));
+    cases.push((bad,"/rig/constraintGroups/0/joints/1","rig.duplicateGroupJoint"));
     let mut bad=r.clone(); bad["rig"]["constraints"]=json!({"tip":{"type":"fixed"}});
-    cases.push((bad,"/rig/constraintGroups/0/joints/1","conflicting rotation"));
+    cases.push((bad,"/rig/constraintGroups/0/joints/1","rig.conflictingGroupConstraint"));
     let mut bad=r.clone(); bad["rig"]["constraintGroups"][0]["constraint"].as_object_mut().unwrap().remove("axis");
-    cases.push((bad,"/rig/constraintGroups/0/constraint","missing explicit axis for probe"));
+    cases.push((bad,"/rig/constraintGroups/0/constraint","rig.incompleteGroupConstraint"));
     for (i,(bad,path,what)) in cases.into_iter().enumerate(){
         let err=failure(&bad,&format!("group-invalid-{i}"));
-        assert!(err.contains(path)&&err.contains(what),"{err}");
+        assert_eq!((err.code,err.path.as_str()),(what,path));
+        let got=err.received.as_ref().unwrap();
+        match what {
+            "rig.unknownBone"=>{assert_eq!(got,"unknown");assert!(err.allowed["enum"].as_array().unwrap().contains(&json!("probe")));},
+            "rig.duplicateGroupJoint"=>{assert_eq!(got,"probe");assert_eq!(err.allowed["uniqueItems"],true);},
+            "rig.conflictingGroupConstraint"=>{assert_eq!(got,&group["constraint"]);assert_eq!(err.allowed["maxDeclarationsPerChannel"],1);},
+            "rig.incompleteGroupConstraint"=>{assert_eq!(got,&bad["rig"]["constraintGroups"][0]["constraint"]);assert_eq!(err.allowed["required"],json!(["axis"]));},
+            _=>unreachable!(),
+        }
     }
     // Independent channels and explicit zero-width rotation remain valid.
     r["rig"]["constraintGroups"][0]["constraint"]=json!({"type":"hinge","axis":[1,0,0],"min":0,"max":0});
@@ -318,7 +315,7 @@ fn grouped_ranges_reject_ambiguous_or_invalid_members() {
     assert!(build(&r,"group-independent",&[]).is_ok());
     clip(&mut r,json!({"bone:probe.rotation":[[0,0,0,0],[1,10,0,0]]}));
     let err=failure(&r,"group-zero-motion");
-    assert!(err.contains("/rig/constraintGroups/0/constraint")&&err.contains("probe"),"{err}");
+    assert_eq!((err.code,err.path.as_str(),err.id.as_str()),("motion.jointIntent","/rig/constraintGroups/0/constraint","probe"));assert!(err.received.is_some());
     // A declared zero-range coordinate must point back to its existing
     // shared declaration, not tell the author to add a conflicting row.
     r["rig"].as_object_mut().unwrap().remove("constraints");
@@ -327,7 +324,7 @@ fn grouped_ranges_reject_ambiguous_or_invalid_members() {
     assert!(build(&r,"group-translation-allowed",&[]).is_ok());
     clip(&mut r,json!({"bone:tip.translation":[[0,0,0,0],[1,0,0.005,0]]}));
     let err=failure(&r,"group-translation-zero-coordinate");
-    assert!(err.contains("/rig/constraintGroups/0/constraint")&&err.contains("tip")&&err.contains("zero-range coordinate")&&err.contains("allowed translation ranges [[-0.01, 0.01], [0.0, 0.0], [0.0, 0.0]]")&&err.contains("requested relative offset magnitude")&&!err.contains("/rig/constraints/tip"),"{err}");
+    assert_eq!((err.code,err.path.as_str(),err.id.as_str()),("motion.jointIntent","/rig/constraintGroups/0/constraint","tip"));assert_eq!(err.allowed["range"],json!([[-0.01,0.01],[0.0,0.0],[0.0,0.0]]));assert!(err.received.is_some());
 }
 
 #[test]

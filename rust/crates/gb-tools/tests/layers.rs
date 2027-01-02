@@ -259,12 +259,12 @@ fn the_tilt_can_be_set() {
 
 #[test]
 fn mistakes_are_named() {
-    let fails = |layer: Value| { let mut r = fan(json!({})); r["parts"][1]["layer"] = layer; format!("{:#}", build(r).err().expect("built")) };
-    assert!(fails(json!({"next": "above"})).contains("next is \"over\" or \"under\""));
-    assert!(fails(json!({"over": "blaed"})).contains("no part \"blaed\""));
-    assert!(fails(json!({"over": "blade", "tilt": 10})).contains("Use it with next"));
-    assert!(fails(json!({"next": "over", "gpa": 1})).contains("no field \"gpa\""));
-    assert!(fails(json!({})).contains("nothing to lie over"));
+    let fails = |layer: Value| { let mut r = fan(json!({})); r["parts"][1]["layer"] = layer; build(r).err().expect("built").downcast::<gb_core::diagnostic::Diagnostic>().unwrap() };
+    let d=fails(json!({"next":"above"}));assert_eq!(d.code,"layer.invalid");assert!(d.path.ends_with("/layer/next"));assert_eq!(d.received.as_ref(),Some(&json!("above")));assert_eq!(d.allowed["enum"],json!(["over","under"]));
+    let d=fails(json!({"over":"blaed"}));assert!(d.path.ends_with("/layer/over"));assert_eq!(d.received.as_ref(),Some(&json!("blaed")));
+    let d=fails(json!({"over":"blade","tilt":10}));assert!(d.path.ends_with("/layer/tilt"));assert_eq!(d.received.as_ref(),Some(&json!(10)));
+    let d=fails(json!({"next":"over","gpa":1}));assert!(d.path.ends_with("/layer/gpa"));assert_eq!(d.received.as_ref(),Some(&json!("gpa")));
+    let d=fails(json!({}));assert!(d.path.ends_with("/layer"));assert!(d.allowed["anyOf"].is_array());
     // A piece with a part that swings on a hinge has no one place to lie on.
     let mut r = fan(json!({}));
     let plate = json!({"type": "plate", "length": 0.1, "width": 0.05});
@@ -274,11 +274,10 @@ fn mistakes_are_named() {
         "params": {"joint": true, "hinges": {"flap": {"pivot": [0, 0.05, 0], "axis": [1, 0, 0], "angle": 30, "role": "fin"}}, "shapes": [plate, swings]}}));
     build(r.clone()).unwrap();
     r["parts"][1]["layer"] = json!({"over": "lid"});
-    let e = format!("{:#}", build(r).err().expect("built"));
-    assert!(e.contains("lid is not a stiff, thin piece"), "{e}");
+    let e=build(r).err().expect("built");let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"layer.invalid");assert!(d.path.contains("/layer"));assert!(d.received.is_some());
     let mut r = fan(json!({}));
     r["parts"][0]["layer"] = json!({"next": "over", "over": "cover"});
-    assert!(format!("{:#}", build(r).err().unwrap()).contains("in a circle"));
+    let e=build(r).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("layer.cycle","/parts"));assert!(d.received.as_ref().unwrap().as_array().unwrap().len()>=2);
 }
 
 // Actual local transform relative to the exported parent, not the moving

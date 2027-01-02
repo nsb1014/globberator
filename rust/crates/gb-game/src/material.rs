@@ -116,7 +116,7 @@ impl Layer<'_> {
         }).collect();
         let area: f64 = faces.iter().map(|f| f.1).sum();
         let want = area / (self.size * self.length);
-        if want > MOST { bail!("material.{}: a size this small needs {:.0} tiles, over the {MOST:.0} it can have. Raise size or length, or cover less", self.cover.name, want); }
+        if want > MOST { bail!(gb_core::diagnostic::Diagnostic::error("material.tileBudget",&self.cover.name,format!("/material/{}/size",gb_core::diagnostic::pointer(&self.cover.name)),"tile budget exceeded",Some(serde_json::json!({"tiles":want,"size":self.size,"length":self.length,"area":area})),serde_json::json!({"tiles":{"maximum":MOST}}))); }
         // Enough tries at each spot that few gaps are left.
         let step = self.size * self.length / 14.0;
         let (mut left, mut tried) = (0.0, seed << 32);

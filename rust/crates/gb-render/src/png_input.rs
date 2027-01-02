@@ -1,6 +1,8 @@
 //! Normalize one PNG frame to 8-bit samples without changing color space or
 //! compositing alpha. Callers apply their own limits and pixel interpretation.
 use anyhow::{ensure, Context, Result};
+use gb_core::diagnostic::Diagnostic;
+use serde_json::json;
 use png::{BitDepth, ColorType};
 use std::io::Read;
 
@@ -34,12 +36,15 @@ impl DecodedPng {
         // The pixel budget only needs IHDR. Refuse it before reading image
         // data, ancillary chunks or allocating the normalized frame.
         if let Some(limit)=limits.max_pixels {
-            let info=decoder.read_header_info().context("invalid PNG header")?;
+            let info=decoder.read_header_info().map_err(|e|Diagnostic::error("image.pngHeader","PNG","/image/header","Invalid PNG header",Some(json!({"decoderError":e.to_string()})),json!({"format":"PNG"})))?;
             let (w,h)=(info.width as usize,info.height as usize);
             let pixels=w.checked_mul(h).with_context(||format!("PNG {w}x{h} pixel count overflow; limit is {limit} pixels; reduce the image dimensions"))?;
-            ensure!(pixels<=limit,"PNG {w}x{h} has {pixels} pixels; limit is {limit} pixels; reduce the image dimensions");
+            if pixels>limit {
+                return Err(Diagnostic::error("image.pngPixelBudget","PNG","/image/dimensions","PNG pixel budget exceeded",
+                    Some(json!({"width":w,"height":h,"pixels":pixels})),json!({"pixels":{"maximum":limit}})).into());
+            }
         }
-        let mut reader = decoder.read_info().context("invalid PNG header")?;
+        let mut reader = decoder.read_info().map_err(|e|Diagnostic::error("image.pngHeader","PNG","/image/header","Invalid PNG header",Some(json!({"decoderError":e.to_string()})),json!({"format":"PNG"})))?;
         let meta = reader.info();
         let canvas = [meta.width as usize, meta.height as usize];
         let (color, depth) = reader.output_color_type();
@@ -47,12 +52,16 @@ impl DecodedPng {
         let channels = color.samples();
         let (_, bytes) = layout(canvas[0], canvas[1], channels)?;
         if let Some(limit) = limits.max_decoded_bytes {
-            ensure!(bytes <= limit, "decoded PNG needs {bytes} bytes; limit is {limit}");
+            if bytes>limit {return Err(Diagnostic::error("image.pngByteBudget","PNG","/image/decodedBytes","Decoded PNG byte budget exceeded",Some(json!(bytes)),json!({"maximum":limit})).into());}
         }
         if let Some(expected) = limits.expected_size {
-            ensure!(canvas == expected, "PNG dimensions {canvas:?} do not match expected {expected:?}");
+            if canvas!=expected {return Err(Diagnostic::error("image.pngDimensions","PNG","/image/dimensions","PNG dimensions differ from expected size",Some(json!(canvas)),json!({"const":expected})).into());}
         }
-        ensure!(!limits.still_only || meta.animation_control.is_none(), "expected a still PNG, not animated PNG");
+        if limits.still_only {
+            if let Some(control)=meta.animation_control {
+                return Err(Diagnostic::error("image.pngAnimated","PNG","/image/animation","Animated PNG is unsupported by this consumer",Some(json!({"frames":control.num_frames})),json!({"animated":false})).into());
+            }
+        }
         ensure!(reader.output_buffer_size() == bytes, "unexpected decoded PNG canvas layout");
         let mut data = Vec::new();
         data.try_reserve_exact(bytes).context("cannot allocate PNG buffer")?;

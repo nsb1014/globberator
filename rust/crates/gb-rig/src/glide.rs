@@ -29,6 +29,7 @@ pub type Hold = Vec<(usize, f64)>;
 #[derive(Clone, Debug)]
 pub struct Glide {
     pub name: String,
+    pub(crate) source_name: String,
     /// The part it goes over.
     pub on: String,
     /// The limb's first bone.
@@ -162,8 +163,8 @@ pub(crate) fn field_groups() -> Vec<FieldGroup> { vec![
 pub fn glides(recipe: &Value, s: &mut Scene) -> Result<Vec<Glide>> {
     let Some(all) = recipe["rig"].get("glides") else { return Ok(vec![]) };
     let rid = j::s(recipe, "name").unwrap_or("recipe");
-    let bad = |path: String, message: String, fix: &str| err("rig.invalidGlide", rid, path, message, fix);
-    let all = all.as_object().ok_or_else(|| bad("/rig/glides".into(), "glides is an object".into(), "Write {\"NAME\": {\"bone\": BONE, \"along\": {\"way\": [x, y, z], \"range\": [least, most]}}}"))?;
+    let bad = |path: String, message: String, received: Option<Value>, allowed: Value| err("rig.invalidGlide", rid, path, message, received, allowed);
+    let all = all.as_object().ok_or_else(|| bad("/rig/glides".into(), "glides is an object".into(), Some(all.clone()), serde_json::json!({"type":"object"})))?;
     // The bones as they are before any glide is put in.
     let bones = s.bones.clone();
     let place = |name: &str| bones.iter().position(|b| b.name == name);
@@ -171,50 +172,50 @@ pub fn glides(recipe: &Value, s: &mut Scene) -> Result<Vec<Glide>> {
     let index: HashMap<String, usize> = bones.iter().enumerate().map(|(i, b)| (b.name.clone(), i)).collect();
     let mut out: Vec<(Glide, usize)> = vec![];
     for (name, v) in all {
-        let root = format!("/rig/glides/{name}");
-        if !v.is_object() { return Err(bad(root, "a glide is an object".into(), "Write {\"bone\": BONE, \"along\": {\"way\": [x, y, z], \"range\": [least, most]}}")); }
+        let root = format!("/rig/glides/{}", gb_core::diagnostic::pointer(name));
+        if !v.is_object() { return Err(bad(root, "a glide is an object".into(), Some(v.clone()), serde_json::json!({"type":"object"}))); }
         unknown(v, &keys(&GLIDE_FIELDS), &root, rid, "a glide")?;
         let lane = |key: &str| -> Result<Option<(V3, [f64; 2])>> {
             let Some(l) = v.get(key) else { return Ok(None) };
             let path = format!("{root}/{key}");
             unknown(l, &keys(&LANE), &path, rid, key)?;
-            let way = j::v3(&l["way"]).filter(|a| len(*a) > 1e-9).map(norm).ok_or_else(|| bad(format!("{path}/way"), "way is the direction it goes, [x, y, z]".into(), "way is a nonzero vector in recipe coordinates"))?;
+            let way = j::v3(&l["way"]).filter(|a| len(*a) > 1e-9).map(norm).ok_or_else(|| bad(format!("{path}/way"), "way is the direction it goes, [x, y, z]".into(), l.get("way").cloned(), serde_json::json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"},"description":"nonzero direction"})))?;
             let r: Vec<f64> = j::nums(&l["range"]);
             if r.len() != 2 || !(r[0] <= 0.0 && r[1] >= 0.0 && r[1] - r[0] > 1e-9 && r.iter().all(|x| x.is_finite())) {
-                return Err(bad(format!("{path}/range"), "range is [least, most], with 0 in it for where the root is built".into(), "range is measured in recipe units"));
+                return Err(bad(format!("{path}/range"), "range is [least, most], with 0 in it for where the root is built".into(), l.get("range").cloned(), serde_json::json!({"type":"array","minItems":2,"maxItems":2,"prefixItems":[{"type":"number","maximum":0},{"type":"number","minimum":0}],"description":"range span greater than 1e-9"})));
             }
             Ok(Some((way, [r[0], r[1]])))
         };
-        let along = lane("along")?.ok_or_else(|| bad(format!("{root}/along"), "a glide needs a way to go".into(), "Write \"along\": {\"way\": [x, y, z], \"range\": [least, most]}"))?;
+        let along = lane("along")?.ok_or_else(|| bad(format!("{root}/along"), "a glide needs a way to go".into(), None, serde_json::json!({"type":"object"})))?;
         let across = lane("across")?;
         let stay = match v.get("end").map(|e| e.as_str()) {
             None => None, Some(Some("stay")) => Some(true), Some(Some("free")) => Some(false),
-            _ => return Err(bad(format!("{root}/end"), "end is \"stay\" or \"free\"".into(), "Write \"stay\" to keep the end of the limb where the clip has it, or \"free\" to let it go along with the root")),
+            _ => return Err(bad(format!("{root}/end"), "end is \"stay\" or \"free\"".into(), v.get("end").cloned(), serde_json::json!({"enum":["stay","free"]}))),
         };
         for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
             let n = v["bone"].as_str().unwrap_or("");
-            let b = [format!("{n}{suffix}"), n.to_string()].iter().find_map(|n| place(n)).ok_or_else(|| bad(format!("{root}/bone"), format!("no bone {}", v["bone"]), "Name the first bone of a limb or part, and set pair if it has two sides: `describe` lists them"))?;
+            let b = [format!("{n}{suffix}"), n.to_string()].iter().find_map(|n| place(n)).ok_or_else(|| bad(format!("{root}/bone"), format!("no bone {}", v["bone"]), v.get("bone").cloned(), serde_json::json!({"enum":bones.iter().map(|b|b.name.as_str()).collect::<Vec<_>>()})))?;
             let me = &bones[b];
             // The other side is a mirror image across the plane between the two.
             let across_body = me.name.strip_suffix("_R").and_then(|n| place(&format!("{n}_L"))).map(|l| sub(bones[l].position, me.position)).filter(|d| len(*d) > 1e-9).map_or([1.0, 0.0, 0.0], norm);
             let flip = |w: V3| if suffix == "_R" { sub(w, scale(across_body, 2.0 * dot(w, across_body))) } else { w };
-            if me.parent.as_deref().and_then(place).and_then(|p| bones[p].parent.as_ref()).is_none() { return Err(bad(format!("{root}/bone"), format!("{} hangs from no part of the body", me.name), "Name the first bone of a limb or part")); }
-            if out.iter().any(|o| o.1 == b) { return Err(bad(format!("{root}/bone"), format!("{} already glides", me.name), "Leave one of the two out")); }
+            if me.parent.as_deref().and_then(place).and_then(|p| bones[p].parent.as_ref()).is_none() { return Err(bad(format!("{root}/bone"), format!("{} hangs from no part of the body", me.name), v.get("bone").cloned(), serde_json::json!({"description":"bone with parent and grandparent"}))); }
+            if out.iter().any(|o| o.1 == b) { return Err(bad(format!("{root}/bone"), format!("{} already glides", me.name), v.get("bone").cloned(), serde_json::json!({"description":"one glide per bone"}))); }
             let on = v["on"].as_str().unwrap_or("body");
-            let region = [format!("{on}{suffix}"), on.to_string()].iter().find_map(|n| s.regions.iter().position(|r| r == n)).ok_or_else(|| bad(format!("{root}/on"), format!("no part {on:?}"), &format!("Name the part it glides over: {}", s.regions.join(", "))))? as u32;
+            let region = [format!("{on}{suffix}"), on.to_string()].iter().find_map(|n| s.regions.iter().position(|r| r == n)).ok_or_else(|| bad(format!("{root}/on"), format!("no part {on:?}"), v.get("on").cloned(), serde_json::json!({"enum":s.regions})))? as u32;
             let prims: Vec<Prim> = s.prims.iter().zip(s.prim_region).filter(|(_, r)| **r == region).map(|(p, _)| p.clone()).collect();
             let host = Host { prims, step: 0.5 * s.voxel };
             // From the root out to the skin, on the side the limb is.
             let tip = bones.iter().find(|c| c.parent.as_deref() == Some(&me.name)).map(|c| c.position);
-            let start = start(&host, me.position, tip.map(|t| sub(t, me.position))).ok_or_else(|| bad(format!("{root}/on"), format!("{} is not in or on {}", me.name, s.regions[region as usize]), "Name the part it hangs from in `on`. It must be made of clay"))?;
+            let start = start(&host, me.position, tip.map(|t| sub(t, me.position))).ok_or_else(|| bad(format!("{root}/on"), format!("{} is not in or on {}", me.name, s.regions[region as usize]), v.get("on").cloned(), serde_json::json!({"description":"host surface contains or intersects root"})))?;
             let normal = host.out(start);
             let way = { let w = flip(along.0); sub(w, scale(normal, dot(w, normal))) };
-            if len(way) < 0.2 { return Err(bad(format!("{root}/along/way"), "it points straight in or out of the skin there".into(), "The direction must have a tangential component of at least 0.2 at this surface")); }
+            if len(way) < 0.2 { return Err(bad(format!("{root}/along/way"), "it points straight in or out of the skin there".into(), Some(serde_json::json!(len(way))), serde_json::json!({"type":"number","minimum":0.2}))); }
             let way = norm(way);
             let mut side = cross(way, normal);
             if let Some((w, _)) = across {
                 let d = dot(flip(w), side);
-                if d.abs() < 0.2 { return Err(bad(format!("{root}/across/way"), "it runs the same way as `along`, or straight out of the skin".into(), "The across direction must have a transverse component of at least 0.2")); }
+                if d.abs() < 0.2 { return Err(bad(format!("{root}/across/way"), "it runs the same way as `along`, or straight out of the skin".into(), Some(serde_json::json!(d.abs())), serde_json::json!({"type":"number","minimum":0.2}))); }
                 side = scale(side, d.signum());
             } else if suffix == "_R" { side = scale(side, -1.0); }
             let ranges = [along.1, across.map_or([0.0; 2], |a| a.1)];
@@ -223,21 +224,21 @@ pub fn glides(recipe: &Value, s: &mut Scene) -> Result<Vec<Glide>> {
             // One row more at each end, which the curve needs.
             let rows = |[lo, hi]: [f64; 2]| -> Vec<f64> { let n = ((hi - lo) / step).ceil().max(1.0); let h = if hi > lo { (hi - lo) / n } else { step }; (-1..=n as i32 + 1).map(|k| lo + h * k as f64).collect() };
             let at = [rows(ranges[0]), rows(ranges[1])];
-            let (places, _) = patch(&host, start, way, side, &at, ranges).map_err(|(key, got, why)| bad(format!("{root}/{}/range", ["along", "across"][key]),
-                format!("{} can go {:.3} that way over {}, not as far as asked: {why}", me.name, got, s.regions[region as usize]), ""))?;
+            let (places, _) = patch(&host, start, way, side, &at, ranges).map_err(|(key, got, sign, why)| bad(format!("{root}/{}/range", ["along", "across"][key]),
+                format!("{} can go {:.3} that way over {}, not as far as asked: {why}", me.name, got, s.regions[region as usize]), Some(serde_json::json!(ranges[key])), if sign > 0.0 { serde_json::json!({"maximum":got,"description":"positive endpoint travel reaches this distance on host surface"}) } else { serde_json::json!({"minimum":-got,"description":"negative endpoint travel reaches this distance on host surface"}) }))?;
             let skin = crate::skin::skin_clay(&places.iter().flatten().map(|x| *x as f32).collect::<Vec<_>>(), &host.prims, &[], &index, s.falloff, s.voxel, 0.2 * s.voxel, None)?;
             let holds: Vec<Vec<(String, f64)>> = (0..places.len()).map(|i| (4 * i..4 * i + 4).filter(|k| skin.weight[*k] > 0.0).map(|k| (bones[skin.index[k] as usize].name.clone(), skin.weight[k] as f64)).collect()).collect();
             if let Some(own) = holds.iter().flatten().find(|h| above(place(&h.0).unwrap()).any(|x| x == b)) {
-                return Err(bad(format!("{root}/on"), format!("{} moves with {}, so it can't be what that glides over", s.regions[region as usize], own.0), "Name a part that the limb doesn't carry"));
+                return Err(bad(format!("{root}/on"), format!("{} moves with {}, so it can't be what that glides over", s.regions[region as usize], own.0), v.get("on").cloned(), serde_json::json!({"description":"host skin is not carried by gliding bone"})));
             }
             let far = ranges.iter().map(|r| r[1].max(-r[0])).fold(0.0f64, |a, b| a.hypot(b));
-            let blend = match v.get("blend") { None => 3.0 * far, Some(b) => b.as_f64().filter(|b| b.is_finite() && *b > 0.0).ok_or_else(|| bad(format!("{root}/blend"), "blend is a distance above 0".into(), &format!("blend accepts a positive finite distance; default {}", 3.0 * far)))? };
+            let blend = match v.get("blend") { None => 3.0 * far, Some(b) => b.as_f64().filter(|b| b.is_finite() && *b > 0.0).ok_or_else(|| bad(format!("{root}/blend"), "blend is a distance above 0".into(), Some(b.clone()), serde_json::json!({"type":"number","exclusiveMinimum":0})))? };
             // The skin eases over the blend. Past this it would run over itself.
-            if blend < 1.6 * far { return Err(bad(format!("{root}/blend"), format!("{blend} is too short for skin to follow {far:.3} without folding over"), &format!("Minimum blend for the declared range is {:.3}", 1.6 * far))); }
+            if blend < 1.6 * far { return Err(bad(format!("{root}/blend"), format!("{blend} is too short for skin to follow {far:.3} without folding over"), Some(serde_json::json!(blend)), serde_json::json!({"type":"number","minimum":1.6*far}))); }
             let carrier = match me.name.strip_suffix("_L").map(|n| (n, "_L")).or_else(|| me.name.strip_suffix("_R").map(|n| (n, "_R"))) { Some((n, side)) => format!("{n}_glide{side}"), None => format!("{}_glide", me.name) };
-            if place(&carrier).is_some() { return Err(bad(format!("{root}/bone"), format!("there is already a bone {carrier}"), "Rename it")); }
-            let g = Glide { name: format!("{name}{suffix}"), on: s.regions[region as usize].clone(), bone: me.name.clone(), carrier, range: ranges, blend, stay, at, places, holds, shapes: vec![], near: vec![] };
-            check(&g, me.position).map_err(|m| bad(root.clone(), m, ""))?;
+            if place(&carrier).is_some() { return Err(bad(format!("{root}/bone"), format!("there is already a bone {carrier}"), Some(serde_json::json!(carrier)), serde_json::json!({"description":"unique generated carrier name"}))); }
+            let g = Glide { name: format!("{name}{suffix}"), source_name:name.clone(), on: s.regions[region as usize].clone(), bone: me.name.clone(), carrier, range: ranges, blend, stay, at, places, holds, shapes: vec![], near: vec![] };
+            check(&g, me.position).map_err(|m| bad(root.clone(), m, Some(v.clone()), serde_json::json!({"description":"resolved glide passes surface geometry constraints"})))?;
             out.push((g, b));
         }
     }
@@ -246,7 +247,7 @@ pub fn glides(recipe: &Value, s: &mut Scene) -> Result<Vec<Glide>> {
     let mut order: Vec<Glide> = vec![];
     while !out.is_empty() {
         let Some(i) = (0..out.len()).find(|&i| (0..out.len()).all(|k| k == i || !waits(&out[i], &out[k]))) else {
-            return Err(bad(format!("/rig/glides/{}", out[0].0.name.trim_end_matches("_L").trim_end_matches("_R")), "these glide over each other".into(), "Overlapping glides are not supported"));
+            return Err(bad(format!("/rig/glides/{}", gb_core::diagnostic::pointer(&out[0].0.source_name)), "these glide over each other".into(), Some(serde_json::json!(out.iter().map(|o|&o.0.name).collect::<Vec<_>>())), serde_json::json!({"description":"acyclic glide dependencies"})));
         };
         order.push(out.remove(i).0);
     }
@@ -275,9 +276,9 @@ fn start(host: &Host, root: V3, limb: Option<V3>) -> Option<V3> {
 
 /// Every place of the patch: along the path first, then across from each.
 #[allow(clippy::type_complexity)]
-fn patch(host: &Host, start: V3, way: V3, side: V3, at: &[Vec<f64>; 2], ranges: [[f64; 2]; 2]) -> std::result::Result<(Vec<V3>, usize), (usize, f64, &'static str)> {
+fn patch(host: &Host, start: V3, way: V3, side: V3, at: &[Vec<f64>; 2], ranges: [[f64; 2]; 2]) -> std::result::Result<(Vec<V3>, usize), (usize, f64, f64, &'static str)> {
     // From 0 to each row in turn. The one outside the range may be a guess.
-    let line = |from: V3, way: V3, at: &[f64], range: [f64; 2], keep: V3| -> std::result::Result<Vec<(V3, V3, V3)>, (f64, &'static str)> {
+    let line = |from: V3, way: V3, at: &[f64], range: [f64; 2], keep: V3| -> std::result::Result<Vec<(V3, V3, V3)>, (f64, f64, &'static str)> {
         let mut out = vec![([0.0; 3], [0.0; 3], [0.0; 3]); at.len()];
         for sign in [1.0, -1.0] {
             let (mut p, mut w, mut k, mut gone) = (from, scale(way, sign), keep, 0.0);
@@ -288,7 +289,7 @@ fn patch(host: &Host, start: V3, way: V3, side: V3, at: &[Vec<f64>; 2], ranges: 
                 match host.walk(p, w, far) {
                     Ok((q, next)) => { let n = host.out(q); (p, w) = (q, next); k = norm(sub(k, scale(n, dot(k, n)))); }
                     Err(_) if at[i] < range[0] - 1e-9 || at[i] > range[1] + 1e-9 => p = add(p, scale(w, far)),
-                    Err((got, why)) => return Err((gone + got, why)),
+                    Err((got, why)) => return Err((gone + got, sign, why)),
                 }
                 gone = at[i].abs();
                 out[i] = (p, scale(w, sign), k);
@@ -296,11 +297,11 @@ fn patch(host: &Host, start: V3, way: V3, side: V3, at: &[Vec<f64>; 2], ranges: 
         }
         Ok(out)
     };
-    let spine = line(start, way, &at[0], ranges[0], side).map_err(|(d, why)| (0, d, why))?;
+    let spine = line(start, way, &at[0], ranges[0], side).map_err(|(d, sign, why)| (0, d, sign, why))?;
     let mut rows: Vec<Option<Vec<V3>>> = vec![];
     for (i, (p, _, k)) in spine.iter().enumerate() {
         let outside = i == 0 || i + 1 == spine.len();
-        rows.push(match line(*p, *k, &at[1], ranges[1], [0.0, 1.0, 0.0]) { Ok(r) => Some(r.into_iter().map(|x| x.0).collect()), Err(_) if outside => None, Err((d, why)) => return Err((1, d, why)) });
+        rows.push(match line(*p, *k, &at[1], ranges[1], [0.0, 1.0, 0.0]) { Ok(r) => Some(r.into_iter().map(|x| x.0).collect()), Err(_) if outside => None, Err((d, sign, why)) => return Err((1, d, sign, why)) });
     }
     let n = rows.len();
     for (i, a, b) in [(0, 1, 2), (n - 1, n - 2, n - 3)] {

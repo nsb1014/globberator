@@ -30,8 +30,10 @@ struct Axis {
 
 fn axes(bones: &[Bone], s: &Stretch) -> Result<Vec<Axis>> {
     let index = |n: &String| bones.iter().position(|b| b.name == *n && b.parent.is_some());
-    let set = s.bones.iter().map(|n| index(n).ok_or_else(|| {
-        anyhow::anyhow!("no bone {n:?} to stretch; bones: {}", bones.iter().filter(|b| b.parent.is_some()).map(|b| b.name.as_str()).collect::<Vec<_>>().join(", "))
+    let set = s.bones.iter().enumerate().map(|(i,n)| index(n).ok_or_else(|| {
+        anyhow::Error::from(gb_core::diagnostic::Diagnostic::error("shape.unknownStretchBone",n,
+            format!("{}/bones/{i}",s.source_path),format!("no bone {n:?} to stretch"),
+            Some(serde_json::json!(s.source_bones[i])),serde_json::json!({"enum":bones.iter().filter(|b|b.parent.is_some()).map(|b|b.name.as_str()).collect::<Vec<_>>()})))
     })).collect::<Result<Vec<_>>>()?;
     let away = |a: usize, b: usize| sub(bones[b].rest, bones[a].rest);
     let above = |b: usize| bones[b].parent.filter(|&p| bones[p].parent.is_some() && len(away(p, b)) > 1e-6);
@@ -208,7 +210,8 @@ pub(crate) fn apply(asset: &mut Asset) -> Result<()> {
         let n = groups.len();
         let mut share = vec![0f32; n * asset.vertex_count()];
         for (v, row) in share.chunks_exact_mut(n).enumerate() { for k in 0..4 { row[group[asset.skin_index[4 * v + k] as usize]] += asset.skin_weight[4 * v + k]; } }
-        ensure!(share.chunks_exact(n).any(|r| r.iter().zip(&groups).any(|(w, g)| *w > 0.0 && g.1.is_some())), "shape {} stretches no skin: none follows {}", asset.shapes[i].name, s.bones.join(", "));
+        ensure!(share.chunks_exact(n).any(|r| r.iter().zip(&groups).any(|(w, g)| *w > 0.0 && g.1.is_some())),
+            gb_core::diagnostic::Diagnostic::error("shape.missesSkin",asset.shapes[i].name.as_str(),s.source_path.clone(),"shape stretches no skin",Some(serde_json::json!(0)),serde_json::json!({"type":"integer","minimum":1})));
         let rounds = (2.0 * (BLEND * axes.iter().map(|a| a.ease).fold(f64::INFINITY, f64::min) / EASE / step).powi(2)).clamp(4.0, 60.0) as usize;
         soften(&mut share, n, &around, rounds);
         let bones:Vec<(V3,V3)>=(0..asset.vertex_count()).into_par_iter().map(|v|

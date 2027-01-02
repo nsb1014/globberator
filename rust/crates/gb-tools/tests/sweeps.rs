@@ -79,7 +79,6 @@ fn mistakes_name_the_part_and_shape() {
     ] {
         let mut h = horn(false);
         h["params"]["shapes"] = json!([shape]);
-        let e = format!("{:#}", build(h).err().unwrap());
-        assert!(e.contains(say), "{e}");
+        let e=build(h).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();let (code,path)=if say.ends_with("path or coil"){("sweep.input","/params/shapes/0")}else{("prims.sweepOnlyField","/params/shapes/0/coil")};assert_eq!((d.code,d.path.as_str(),d.id.as_str()),(code,path,"horn"));if say.ends_with("path or coil") {assert_eq!(d.received.as_ref(),Some(&json!({"path":false,"coil":false})));assert_eq!(d.allowed["oneOf"].as_array().unwrap().len(),2);}else{assert_eq!(d.received.as_ref(),Some(&json!({})));assert_eq!(d.allowed["requiresType"],"sweep");}
     }
 }

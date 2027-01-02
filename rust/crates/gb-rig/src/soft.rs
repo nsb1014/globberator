@@ -140,8 +140,8 @@ pub struct Physical {
 
 impl Physical {
     fn read(v: &Value, root: &str, name: &str) -> Result<Self> {
-        let bad = |key: &str, what: &str, fix: &str| err("recipe.invalidField", name, format!("{root}{key}"), what.into(), fix);
-        if !v.is_object() { return Err(bad("", "physical is an object", "Give preset, pressurePa and thickness")); }
+        let bad = |key: &str, what: &str, received: Option<Value>, allowed: Value| err("recipe.invalidField", name, format!("{root}{key}"), what.into(), received, allowed);
+        if !v.is_object() { return Err(bad("", "physical is an object", Some(v.clone()), serde_json::json!({"type":"object"}))); }
         unknown(v, &keys(&PHYSICAL_FIELDS), root, name, "prescribed-pressure material")?;
         let preset = match v.get("preset") {
             None if v.get("modulusPa").is_some() => "custom",
@@ -154,11 +154,11 @@ impl Physical {
             "soft" => (1e5, 0.3),
             "elastic" => (1e6, 0.15),
             "custom" if v.get("modulusPa").is_some() => (0.0, MOST),
-            "custom" => return Err(bad("/modulusPa", "custom material needs a compressive modulus", "Supply modulusPa in pascals")),
-            _ => return Err(bad("/preset", "unknown physical material", "Choose rigid, soft, elastic, or custom with modulusPa")),
+            "custom" => return Err(bad("/modulusPa", "custom material needs a compressive modulus", None, serde_json::json!({"type":"number","minimum":1.0,"maximum":1e12}))),
+            _ => return Err(bad("/preset", "unknown physical material", v.get("preset").cloned(), serde_json::json!({"enum":["rigid","soft","elastic","custom"]}))),
         };
-        for (key, fix) in [("pressurePa", "Supply the prescribed compressive pressure in pascals (0 is unloaded)"), ("thickness", "Supply the layer thickness in recipe length units")] {
-            if v.get(key).is_none() { return Err(bad(&format!("/{key}"), "physical material needs this field", fix)); }
+        for key in ["pressurePa", "thickness"] {
+            if v.get(key).is_none() { return Err(bad(&format!("/{key}"), "physical material needs this field", None, if key == "pressurePa" { serde_json::json!({"type":"number","minimum":0.0,"maximum":1e12}) } else { serde_json::json!({"type":"number","minimum":1e-9,"maximum":1e6}) })); }
         }
         let n = |k, default, lo, hi| number(v, k, root, name, default, lo, hi);
         Ok(Self { preset: preset.into(), pressure_pa: n("pressurePa", 0.0, 0.0, 1e12)?,
@@ -192,34 +192,33 @@ const STEP: f64 = 0.3;
 pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
     let Some(all) = recipe.get("soft") else { return Ok(vec![]) };
     let rid = json::s(recipe, "name").unwrap_or("recipe");
-    let bad = |path: String, message: &str, fix: &str| err("recipe.invalidField", rid, path, message.into(), fix);
-    let example = "Write {\"NAME\": {\"by\": [\"PART\"], \"depth\": 0.04}}";
+    let bad = |path: String, message: &str, received: Option<Value>, allowed: Value| err("recipe.invalidField", rid, path, message.into(), received, allowed);
     let mut out = vec![];
-    for (name, v) in all.as_object().ok_or_else(|| bad("/soft".into(), "soft is an object", example))? {
+    for (name, v) in all.as_object().ok_or_else(|| bad("/soft".into(), "soft is an object", Some(all.clone()), serde_json::json!({"type":"object"})))? {
         let root = format!("/soft/{}", gb_core::diagnostic::pointer(name));
-        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') { return Err(bad(root, "its name is letters, digits and _", "Rename it")); }
-        if !v.is_object() { return Err(bad(root, "each is an object", example)); }
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') { return Err(bad(root, "its name is letters, digits and _", Some(serde_json::json!(name)), serde_json::json!({"type":"string","pattern":"^[A-Za-z0-9_]+$"}))); }
+        if !v.is_object() { return Err(bad(root, "each is an object", Some(v.clone()), serde_json::json!({"type":"object"}))); }
         unknown(v, &KEYS, &root, rid, "soft skin")?;
         let n = |key: &str, default: f64, lo: f64, hi: f64| number(v, key, &root, name, default, lo, hi);
-        if v.get("depth").is_none() { return Err(bad(format!("{root}/depth"), "soft skin needs a depth: how far it can be pressed in", "Add depth, in recipe units")); }
+        if v.get("depth").is_none() { return Err(bad(format!("{root}/depth"), "soft skin needs a depth: how far it can be pressed in", None, serde_json::json!({"type":"number","minimum":1e-6,"maximum":10.0}))); }
         let depth = n("depth", 0.0, 1e-6, 10.0)?;
         let physical = v.get("physical").map(|p| Physical::read(p, &format!("{root}/physical"), name)).transpose()?;
         if physical.as_ref().and_then(Physical::retardation).is_some() {
             for field in ["ease", "release"] {
                 if v.get(field).is_some() { return Err(bad(format!("{root}/{field}"), "geometric timing would be applied twice with viscosityPaS",
-                    "Causal viscosityPaS timing and explicit ease/release are mutually exclusive")); }
+                    v.get(field).cloned(), serde_json::json!({"not":{}}))); }
             }
         }
         let names: Vec<&str> = v["by"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
-        if names.is_empty() || v["by"].as_array().is_some_and(|a| a.len() != names.len()) { return Err(bad(format!("{root}/by"), "say what presses it", "Write by: [\"PART\"], with the uid of each limb or part. Without _L or _R, both sides count")); }
+        if names.is_empty() || v["by"].as_array().is_some_and(|a| a.len() != names.len()) { return Err(bad(format!("{root}/by"), "say what presses it", v.get("by").cloned(), serde_json::json!({"type":"array","minItems":1,"items":serde_json::json!({"type":"string"})}))); }
         let mut by = vec![];
         for (i, p) in names.iter().enumerate() {
             let found: Vec<u32> = scene.regions.iter().enumerate().filter(|(_, r)| r == p || r.strip_suffix("_L").or_else(|| r.strip_suffix("_R")) == Some(p)).map(|(k, _)| k as u32).collect();
-            if found.is_empty() { return Err(err("recipe.invalidField", rid, format!("{root}/by/{i}"), format!("no part {p:?}"), &format!("Name one of: {}", scene.regions.join(", ")))); }
+            if found.is_empty() { return Err(err("recipe.invalidField", rid, format!("{root}/by/{i}"), format!("no part {p:?}"), Some(serde_json::json!(p)), serde_json::json!({"enum":scene.regions}))); }
             by.extend(found);
         }
         let edge = n("edge", 3.0 * depth, 1e-6, 10.0)?;
-        if edge < 0.75 * depth { return Err(err("recipe.invalidField", rid, format!("{root}/edge"), format!("an edge of {edge} would fold skin that is pressed in by {depth}"), &format!("Minimum edge for this depth is {:.4}", 0.75 * depth))); }
+        if edge < 0.75 * depth { return Err(err("recipe.invalidField", rid, format!("{root}/edge"), format!("an edge of {edge} would fold skin that is pressed in by {depth}"), Some(serde_json::json!(edge)), serde_json::json!({"type":"number","minimum":0.75*depth,"maximum":10.0}))); }
         let spread = n("spread", 2.0 * edge, 1e-6, 10.0)?;
         let radius = n("radius", 2.0 * scene.voxel, 1e-6, 10.0)?;
         let falloff = n("falloff", (6.0 * scene.voxel).max(2.0 * depth), 1e-6, 10.0)?;
@@ -231,23 +230,23 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
             let mut materials = vec![];
             if let Some(layers) = v.get("materials") {
                 let path = format!("{root}/materials");
-                let layers = layers.as_object().ok_or_else(|| bad(path.clone(), "materials is an object of named local pressure limits", "Give named {mask,physical} objects"))?;
+                let layers = layers.as_object().ok_or_else(|| bad(path.clone(), "materials is an object of named local pressure limits", Some(layers.clone()), serde_json::json!({"type":"object"})))?;
                 if physical.as_ref().and_then(Physical::retardation).is_some() && !layers.is_empty() {
-                    return Err(bad(path, "local materials cannot yet share causal timing", "Local materials currently support static response only"));
+                    return Err(bad(path, "local materials cannot yet share causal timing", v.get("materials").cloned(), serde_json::json!({"type":"object","maxProperties":0})));
                 }
                 for (layer_name, layer) in layers {
                     let path = format!("{root}/materials/{}", gb_core::diagnostic::pointer(layer_name));
                     if layer_name.is_empty() || !layer_name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-                        return Err(bad(path, "its name is letters, digits and _", "Rename it"));
+                        return Err(bad(path, "its name is letters, digits and _", Some(serde_json::json!(layer_name)), serde_json::json!({"type":"string","pattern":"^[A-Za-z0-9_]+$"})));
                     }
-                    if !layer.is_object() { return Err(bad(path, "each material is an object", "Give mask and physical")); }
+                    if !layer.is_object() { return Err(bad(path, "each material is an object", Some(layer.clone()), serde_json::json!({"type":"object"}))); }
                     unknown(layer, &keys(&LAYER_FIELDS), &path, name, "local prescribed-pressure material")?;
                     let physical = Physical::read(&layer["physical"], &format!("{path}/physical"), name)?;
                     if physical.retardation().is_some() {
-                        return Err(bad(format!("{path}/physical/viscosityPaS"), "local materials cannot yet share causal timing", "Local materials currently support static response only"));
+                        return Err(bad(format!("{path}/physical/viscosityPaS"), "local materials cannot yet share causal timing", Some(serde_json::json!(physical.viscosity_pa_s)), serde_json::json!({"not":{}})));
                     }
                     let falloff = number(layer, "falloff", &path, name, falloff, 1e-6, 10.0)?;
-                    let local_mask = layer.get("mask").ok_or_else(|| bad(format!("{path}/mask"), "a local material needs a mask", "Give the region of this contact operation to limit"))?;
+                    let local_mask = layer.get("mask").ok_or_else(|| bad(format!("{path}/mask"), "a local material needs a mask", None, serde_json::json!({"type":"object"})))?;
                     let local_mask = crate::sculpt::mask(scene, local_mask, &f, radius, falloff + 2.0 * scene.voxel, &format!("{path}/mask"), name, suffix)?;
                     materials.push(MaterialLayer { name: layer_name.clone(), physical, mask: local_mask, falloff });
                 }
@@ -268,7 +267,7 @@ pub(crate) fn apply(asset: &mut Asset) -> Result<()> {
     let mut constraints = vec![];
     for i in 0..asset.layout.soft.len() {
         if let Some(s) = asset.layout.shapes.iter().find(|s| s.name.starts_with("soft_")) {
-            return Err(err("recipe.invalidField", &s.name, format!("/shapes/{}", s.name), "names that start with soft_ belong to soft skin".into(), "Rename the shape"));
+            return Err(err("recipe.invalidField", &s.name, format!("/shapes/{}", s.name), "names that start with soft_ belong to soft skin".into(), Some(serde_json::json!(s.name)), serde_json::json!({"type":"string","not":{"pattern":"^soft_"}})));
         }
         let mut soft = asset.layout.soft[i].clone();
         size(asset, &mut soft);
@@ -357,7 +356,7 @@ fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>,
     // What is firm gives nothing, but what goes into it has to be told all the same.
     let covers: Vec<bool> = if soft.firm.is_empty() { vec![false; clay] } else { (0..clay).into_par_iter().map(|v| own(v) && crate::pads::share(asset, v, &soft.mask, soft.falloff, 0.0, &[]) > 0.3).collect() };
     let core: Vec<usize> = (0..clay).filter(|&v| on[v] > 0.3).collect();
-    if core.len() < 3 { return Err(err("soft.missesSkin", &soft.name, if covers.contains(&true) { format!("{path}/protect") } else { format!("{path}/mask") }, if covers.contains(&true) { "all of its skin is protected" } else { "the mask misses the skin" }.into(), &format!("Mask has {} qualifying unprotected skin vertices; at least 3 required. Skin protected by one area is firm for all areas", core.len()))); }
+    if core.len() < 3 { return Err(err("soft.missesSkin", &soft.name, if covers.contains(&true) { format!("{path}/protect") } else { format!("{path}/mask") }, if covers.contains(&true) { "all of its skin is protected" } else { "the mask misses the skin" }.into(), Some(serde_json::json!(core.len())), serde_json::json!({"type":"integer","minimum":3}))); }
     let close = reached(asset, soft, &core);
     let some: Vec<usize> = (0..clay).filter(|&v| (on[v] > 0.0 || swells[v] > 0.0 || covers[v]) && close(at(v))).collect();
     let near = neighbours(asset, clay);
@@ -385,7 +384,7 @@ fn places(asset: &Asset, soft: &Soft) -> Result<(Vec<Place>, Vec<Option<usize>>,
     sorted.sort_by(f64::total_cmp);
     let thickest = sorted.get(sorted.len() * 9 / 10).copied().unwrap_or(0.0);
     if soft.depth > MOST * thickest {
-        return Err(err("soft.tooDeep", &soft.name, format!("{path}/depth"), format!("a depth of {} is most of the way through what is there, which is {thickest:.4} thick", soft.depth), &format!("Maximum depth for this local thickness is {:.4}", MOST * thickest)));
+        return Err(err("soft.tooDeep", &soft.name, format!("{path}/depth"), format!("a depth of {} is most of the way through what is there, which is {thickest:.4} thick", soft.depth), Some(serde_json::json!(soft.depth)), serde_json::json!({"type":"number","maximum":MOST*thickest})));
     }
     for _ in 0..8 { crate::detail::pass(&fine, &mut thick, |i, x, _| skin[i].near.iter().fold(x[i], |s, u| s + x[*u as usize]) / (1 + skin[i].near.len()) as f64); }
     let mut limits = vec![];
@@ -504,7 +503,18 @@ mod physical_tests {
             (json!({"preset":"soft","pressurePa":10,"thickness":1,"viscosityPaS":null}), "/viscosityPaS")
         ] {
             let error = Physical::read(&v, "/soft/test/physical", "test").unwrap_err();
-            assert!(format!("{error:#}").contains(field), "{v}: {error:#}");
+            let d=error.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+            let path=if field=="/physical" {"/soft/test/physical".into()} else {format!("/soft/test/physical{field}")};
+            assert_eq!(d.path,path);
+            if field=="/presssure" {
+                assert_eq!(d.code,"recipe.unknownField");
+                assert_eq!(d.received,Some(json!("presssure")));
+                assert!(d.allowed["enum"].as_array().unwrap().contains(&json!("pressurePa")));
+            } else {
+                assert_eq!(d.code,"recipe.invalidField");
+                assert_eq!(d.received,if field=="/physical" {Some(v.clone())} else {v.pointer(field).cloned()});
+                assert!(d.allowed.is_object());
+            }
         }
     }
 }

@@ -2,8 +2,8 @@
 //! solid, later ones are ghosts at equal times, and each named foot, limb end
 //! or bone leaves the path it takes.
 use crate::render::Source;
-use anyhow::{bail, Result};
-use gb_core::math::*;
+use anyhow::Result;
+use gb_core::{math::*,diagnostic::Diagnostic};
 use gb_motion::Clip;
 use gb_render::{render, Camera, Image, Options, Scene};
 use gb_rig::Asset;
@@ -45,7 +45,7 @@ fn points(asset: &Asset, names: &[String]) -> Result<Vec<Point>> {
             Some((n, "side")) => (n, Some([1.0, 0.0, 0.0])),
             Some((n, "top")) => (n, Some([0.0, 1.0, 0.0])),
             Some((n, "front")) => (n, Some([0.0, 0.0, 1.0])),
-            Some((_, w)) => bail!("--paths {asked}: a marker is :side, :top or :front, not :{w}"),
+            Some((_, w)) => return Err(Diagnostic::error("paths.marker",asked,"--paths","Unsupported path marker",Some(json!(w)),json!({"enum":["side","top","front"]})).into()),
         };
         let mut found = vec![];
         for (_, l) in &asset.layout.limbs {
@@ -63,7 +63,8 @@ fn points(asset: &Asset, names: &[String]) -> Result<Vec<Point>> {
         if found.is_empty() {
             let mut limbs: Vec<&str> = asset.layout.limbs.iter().map(|l| l.1.uid.as_str()).collect();
             limbs.dedup();
-            bail!("--paths: no limb, part or bone {name}. Limbs: {}. Bones: {}", limbs.join(", "), asset.bones.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", "));
+            return Err(Diagnostic::error("paths.name",name,"--paths","Path name does not resolve to a limb, part or bone",Some(json!(name)),
+                json!({"limbs":limbs,"bones":asset.bones.iter().map(|b|b.name.as_str()).collect::<Vec<_>>()})).into());
         }
         for (mut name, bone, mut rest) in found {
             let mut foot = None;
@@ -77,7 +78,7 @@ fn points(asset: &Asset, names: &[String]) -> Result<Vec<Point>> {
             if out.iter().all(|p| p.name != name) { out.push(Point { name, bone, rest, foot }); }
         }
     }
-    if out.len() > COLORS.len() { bail!("--paths draws at most {} paths, and these are {}: {}", COLORS.len(), out.len(), out.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ")); }
+    if out.len()>COLORS.len(){return Err(Diagnostic::error("paths.count","paths","--paths","Resolved path count exceeds limit",Some(json!({"count":out.len(),"names":out.iter().map(|p|p.name.as_str()).collect::<Vec<_>>()})),json!({"count":{"maximum":COLORS.len()}})).into());}
     Ok(out)
 }
 
@@ -130,12 +131,12 @@ pub struct Paths<'a> {
 
 impl<'a> Paths<'a> {
     pub fn new(src: &'a Source, clip: &str, names: &[String], held: Option<&str>, poses: Vec<f64>) -> Result<Self> {
-        let Source::Asset { asset, clips, scenes, mpu } = src else { bail!("--paths needs a recipe") };
-        let clip: &Clip = clips.iter().find(|c| c.name == clip).ok_or_else(|| anyhow::anyhow!("no clip {clip}"))?;
+        let Source::Asset { asset, clips, scenes, mpu } = src else { return Err(Diagnostic::error("paths.source","paths","--paths","Path review requires a recipe source",Some(json!("glb")),json!({"const":"recipe"})).into()); };
+        let clip: &Clip = clips.iter().find(|c| c.name == clip).ok_or_else(||Diagnostic::error("paths.clip","paths","--clip","Unknown clip",Some(json!(clip)),json!({"enum":clips.iter().map(|c|&c.name).collect::<Vec<_>>()})))?;
         let reference=scenes.get(&clip.name).map(|s|(s,*mpu));
-        anyhow::ensure!(reference.is_none()||held.is_none(),"scene paths use a shared world frame; omit --hold-still");
+        if reference.is_some()&&held.is_some(){return Err(Diagnostic::error("paths.sceneHold","paths","--hold-still","Scene path review uses a shared world frame",held.map(|b|json!(b)),json!({"mustExist":false})).into());}
         let held = held.map(|b| {
-            let bone = *asset.bone_index.get(b).ok_or_else(|| anyhow::anyhow!("--hold-still: no bone {b}. Bones: {}", asset.bones.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", ")))?;
+            let bone = *asset.bone_index.get(b).ok_or_else(|| Diagnostic::error("paths.holdBone",b,"--hold-still","Unknown hold-still bone",Some(json!(b)),json!({"enum":asset.bones.iter().map(|b|b.name.as_str()).collect::<Vec<_>>()})))?;
             let (turn, at) = pose(asset, clip, poses[0]);
             anyhow::Ok((bone, Place(turn[bone], at[bone])))
         }).transpose()?;

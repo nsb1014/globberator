@@ -145,8 +145,7 @@ fn answer(asset: &Asset, recipe: &gb_core::Recipe, clips: &mut [Clip],table:&gb_
                     let Some(native)=table.rows[tr.bone].native_loose.as_ref() else{continue;};
                     if let crate::Channel::Translation(v)=&tr.channel{
                         let b=&asset.bones[tr.bone];let rest=sub(b.rest,asset.bones[b.parent.unwrap()].rest).map(|x|x as f32 as f64);
-                        anyhow::ensure!(v.iter().all(|p|len(sub(p.map(f64::from),rest))<=1e-6),
-                            "motion.loose {}: clip {} needs at least four baked keys to simulate a nonzero loose spring target; extend the duration or increase fps",native.source,c.name);
+                        anyhow::ensure!(v.iter().all(|p|len(sub(p.map(f64::from),rest))<=1e-6),gb_core::diagnostic::Diagnostic::error("motion.looseKeys",&native.carrier,&native.source,"nonzero loose spring target requires at least four baked keys",Some(serde_json::json!({"clip":c.name,"keyCount":c.times.len(),"peakDisplacement":v.iter().map(|p|len(sub(p.map(f64::from),rest))).fold(0.,f64::max)})),serde_json::json!({"properties":{"keyCount":{"minimum":4}}})));
                     }
                 }
             }
@@ -203,14 +202,11 @@ fn require_procedural_authority(asset:&Asset,recipe:&gb_core::Recipe,table:&gb_r
                     (path,"undeclared (zero allowed rotation)".to_owned())
                 }
             };
-            let peak=request["peakProposedDegrees"].as_f64().map_or("unknown".to_owned(),|p|format!("{p:.4} degrees"));
-            let time=request["sourceSampleSeconds"].as_f64().map_or("unknown".to_owned(),|t|format!("{t:.6}s"));
             let source=request["sourceClip"].as_str().unwrap_or(&clip.name);
-            let context=if source!=clip.name {format!("originating source clip {source:?} before copy/retime, sample")}else{"recorded sample".into()};
-            missing.push(format!("clip {:?}: {} at {}: {}; peak proposed local rotation {} ({context} {time})",clip.name,row.name,path,reason,peak));
+            missing.push(serde_json::json!({"clip":clip.name,"sourceClip":source,"path":path,"bone":row.name,"channel":"rotation","reason":reason,"peakProposedDegrees":request["peakProposedDegrees"],"sourceSampleSeconds":request["sourceSampleSeconds"],"allowed":{"rotationDegrees":{"const":0}}}));
         }
     }
-    anyhow::ensure!(missing.is_empty(),"motion.jointIntent: procedural IK proposed rotation without declared authority. Declare appropriate rotation ranges and reference frames in rig.constraints.BONE (or the authored limb articulation), explicitly constrain intended fixed joints, or revise the motion:\n{}",missing.join("\n"));
+    anyhow::ensure!(missing.is_empty(),gb_core::diagnostic::Diagnostic::error("motion.jointIntent","motion","/motion/clips","procedural IK requested rotation without declared authority",Some(serde_json::json!(missing)),serde_json::json!({"type":"array","maxItems":0})));
     Ok(())
 }
 

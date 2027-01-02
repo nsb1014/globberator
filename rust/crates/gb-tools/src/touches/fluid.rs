@@ -2,7 +2,7 @@
 //! recipe skin is sampled, not the animator's stock gait or a rigid box. This
 //! is a diagnostic, never fed back to poses, the medium or a game export.
 use anyhow::{bail, ensure, Context, Result};
-use gb_core::{math::*, json as j, Recipe};
+use gb_core::{diagnostic::{Diagnostic,pointer},math::*, json as j, Recipe};
 use gb_motion::{Channel, Clip};
 use gb_physics::{fluid::{self, Load, Medium}, GRAVITY, Wrench};
 use gb_rig::{Asset, mass::{masses, Masses}};
@@ -27,7 +27,7 @@ fn affordable(faces: usize, verts: usize, intervals: usize) -> Result<()> {
     if intervals > MAX_INTERVALS || faces > MAX_WORK || verts > MAX_WORK {
         return Err(gb_core::diagnostic::Diagnostic::error("fluid.workLimit", "fluid", "motion fluid",
             format!("fluid load analysis would sample {faces} panels and {verts} skin points over {intervals} intervals"),
-            format!("limits are {MAX_WORK} panel samples, {MAX_WORK} skin point samples, {MAX_INTERVALS} intervals")).into());
+            Some(json!({"panelSamples":faces,"skinPointSamples":verts,"intervals":intervals})),json!({"properties":{"panelSamples":{"maximum":MAX_WORK},"skinPointSamples":{"maximum":MAX_WORK},"intervals":{"maximum":MAX_INTERVALS}}})).into());
     }
     Ok(())
 }
@@ -37,7 +37,7 @@ fn affordable(faces: usize, verts: usize, intervals: usize) -> Result<()> {
 pub(super) struct Travel<'a> { times: &'a [f32], recorded: Option<Vec<(Quat, V3)>>, velocity: V3, mode: &'static str }
 impl<'a> Travel<'a> {
     pub(super) fn read(c: &'a Clip, a: &Args, s: f64) -> Result<Self> {
-        ensure!(a.velocity.is_none() || a.in_place, "--velocity requires --in-place (supplied world travel)");
+        ensure!(a.velocity.is_none() || a.in_place, Diagnostic::error("fluid.velocityNeedsInPlace",c.name.clone(),"--velocity","--velocity requires --in-place",a.velocity.map(|v|json!(v)),json!({"when":{"--in-place":false},"absent":true})));
         let has = c.report["travel"].as_array().is_some_and(|r| r.len() >= 2);
         if a.in_place {
             Ok(Self { times: &c.times, recorded: None, velocity: a.velocity.unwrap_or([0.0;3]), mode: "supplied in-place travel" })
@@ -69,12 +69,12 @@ pub(super) fn times(c: &Clip, from: Option<f64>, to: Option<f64>) -> Result<Vec<
     let (start,end) = (c.times[0] as f64,*c.times.last().unwrap() as f64);
     let (a,b) = (from.unwrap_or(start),to.unwrap_or(end));
     ensure!(a.is_finite() && b.is_finite() && a >= start-1e-6 && b <= end+1e-6 && b > a,
-        "--from and --to must choose an increasing interval inside {} ({} to {} s)", c.name,start,end);
+        Diagnostic::error("fluid.interval",c.name.clone(),"--from/--to","interval must increase within the clip",Some(json!([a,b])),json!({"items":{"type":"number","minimum":start-1e-6,"maximum":end+1e-6},"increasing":true})));
     let (a,b) = (a.max(start),b.min(end));
     if c.report["grounded"] != json!(false) {
         let spans = j::rows(&c.report["groundTimes"]);
         let meets = spans.is_empty() || spans.iter().any(|s| s.len()==2 && s[0] <= b+1e-9 && s[1] >= a-1e-9);
-        ensure!(!meets, "{} is grounded in the selected interval [{a}, {b}] s; fluid analysis supports fully immersed/free motion without ground support",c.name);
+        ensure!(!meets, Diagnostic::error("fluid.grounded",c.name.clone(),format!("/motion/clips/{}/ground",pointer(&c.name)),"selected interval overlaps ground support",Some(json!({"interval":[a,b],"groundTimes":spans})),json!({"groundOverlap":false})));
     }
     let mut t = vec![a];
     t.extend(c.times.iter().map(|x| *x as f64).filter(|x| *x > a+1e-6 && *x < b-1e-6));
@@ -197,8 +197,10 @@ impl Analysis {
 fn medium(a: &Args) -> Result<Medium> {
     let density=match a.medium.as_str() {"water"=>1000.0,"air"=>1.225,_=>bail!("--medium is water or air")};
     let medium=Medium{density:a.density.unwrap_or(density),flow:a.flow,normal:a.normal.unwrap_or(1.0),tangent:a.tangent.unwrap_or(0.01)};
-    ensure!((0.0..=1e9).contains(&medium.density),"--density is 0 to 1e9 kg/m3");
-    ensure!((0.0..=100.0).contains(&medium.normal)&&(0.0..=100.0).contains(&medium.tangent),"--normal and --tangent are coefficients from 0 to 100");
+    ensure!((0.0..=1e9).contains(&medium.density),Diagnostic::error("fluid.density","fluid","--density","density outside supported range",Some(json!(medium.density)),json!({"type":"number","minimum":0,"maximum":1e9})));
+    for (flag,value) in [("--normal",medium.normal),("--tangent",medium.tangent)] {
+        ensure!((0.0..=100.0).contains(&value),Diagnostic::error("fluid.coefficient","fluid",flag,"coefficient outside supported range",Some(json!(value)),json!({"type":"number","minimum":0,"maximum":100})));
+    }
     ensure!(a.flow.iter().chain(a.velocity.iter().flatten()).all(|x|x.is_finite()&&x.abs()<=1e5),"--flow and --velocity are finite X,Y,Z metres per second (up to 100000 per component)");
     ensure!((20..=400).contains(&a.columns),"--columns is 20 to 400");
     Ok(medium)
@@ -208,7 +210,7 @@ pub fn command(path:&Path,a:&Args,out:Option<&Path>)->Result<Value> {
     let began=std::time::Instant::now();
     ensure!(path.extension().is_none_or(|e|e!="glb"),"motion fluid needs a recipe, not an exported GLB");
     medium(a)?;
-    if let Some(o)=out {ensure!(o!=path && gb_core::file_access::canonicalize(o).ok().zip(gb_core::file_access::canonicalize(path).ok()).is_none_or(|(a,b)|a!=b),"--out must not replace the source recipe");}
+    if let Some(o)=out {ensure!(o!=path && gb_core::file_access::canonicalize(o).ok().zip(gb_core::file_access::canonicalize(path).ok()).is_none_or(|(a,b)|a!=b),Diagnostic::error("fluid.outputAlias","fluid","--out","output must not replace source recipe",Some(json!(o.display().to_string())),json!({"not":{"const":path.display().to_string()},"distinctResolvedPath":true})));}
     let recipe=Recipe::load(path)?.expanded()?.into_owned();
     let asset=gb_rig::assemble(&recipe,&gb_rig::AssembleOptions{voxel:a.voxel,..Default::default()})?;
     let s=gb_game::resolve_scale(&asset,&recipe,None)?.meters_per_unit;
@@ -398,13 +400,12 @@ mod tests {
         let err = affordable(2_000_000,500_000,100).unwrap_err();
         let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
         assert_eq!((d.code,d.path.as_str()),("fluid.workLimit","motion fluid"));
-        let nums=|s:&str|s.split_whitespace().filter_map(|word|word.trim_matches(|c:char|!c.is_ascii_digit()).parse::<usize>().ok()).collect::<Vec<_>>();
-        assert_eq!(nums(&d.message),[200_000_000,100_500_000,100]);
-        assert_eq!(nums(&d.fix),[MAX_WORK,MAX_WORK,MAX_INTERVALS]);
+        assert_eq!(d.received,Some(json!({"panelSamples":200_000_000,"skinPointSamples":100_500_000,"intervals":100})));
+        assert_eq!(d.allowed,json!({"properties":{"panelSamples":{"maximum":30_000_000},"skinPointSamples":{"maximum":30_000_000},"intervals":{"maximum":4000}}}));
         let err=affordable(usize::MAX,usize::MAX,usize::MAX).unwrap_err();
         let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
         assert_eq!(d.code,"fluid.workLimit");
-        assert_eq!(nums(&d.message),[usize::MAX,usize::MAX,usize::MAX]);
+        assert_eq!(d.received,Some(json!({"panelSamples":usize::MAX,"skinPointSamples":usize::MAX,"intervals":usize::MAX})));
     }
 }
 

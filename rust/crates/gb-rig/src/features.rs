@@ -86,15 +86,15 @@ pub struct MembraneEntry {
     pub roots: Vec<usize>,
 }
 
-fn err(code: &'static str, id: &str, path: String, message: String, fix: &str) -> anyhow::Error {
-    Diagnostic::error(code, id, path, message, fix).into()
+fn err(code: &'static str, id: &str, path: String, message: String, received: Option<Value>, allowed: Value) -> anyhow::Error {
+    Diagnostic::error(code, id, path, message, received, allowed).into()
 }
 
 fn number(params: &Value, key: &str, default: f64, lo: f64, hi: f64, path: &str, id: &str) -> Result<f64> {
     match params.get(key) {
         None => Ok(default),
         Some(v) => v.as_f64().filter(|x| x.is_finite() && *x >= lo && *x <= hi).ok_or_else(|| err("recipe.invalidField", id,
-            format!("{path}/{key}"), format!("{key} must be a number from {lo} to {hi}"), &format!("Set {key} between {lo} and {hi}"))),
+            format!("{path}/{key}"), format!("{key} must be a number from {lo} to {hi}"), Some(v.clone()), serde_json::json!({"type":"number","minimum":lo,"maximum":hi}))),
     }
 }
 
@@ -119,7 +119,7 @@ pub fn order(parts: &[Value]) -> Result<Vec<usize>> {
             let k = late.iter().position(|&x| x == i).unwrap();
             let path = deps[k].first().map(|d| d.1.clone()).unwrap_or_default();
             return Err(err("rig.cycle", json::s(&parts[i], "uid").unwrap_or(""), path,
-                "anchors loop: each feature hangs from another's surface".into(), "Anchor one of them on a joint, station or socket"));
+                "anchors loop: each feature hangs from another's surface".into(), Some(serde_json::json!(anchors_of(&parts[i],i).iter().map(|(p,a)| (p, *a)).collect::<Vec<_>>())), serde_json::json!({"description":"acyclic feature dependencies"})));
         } _ => {} }
         state[i] = 1;
         let k = late.iter().position(|&x| x == i).unwrap();
@@ -173,15 +173,15 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
     for k in params.as_object().into_iter().flat_map(|o| o.keys()) {
         if !MEMBRANE_KEYS.contains(&k.as_str()) {
             return Err(err("recipe.unknownField", uid, format!("{path}/{}", pointer(k)), format!("membrane has no parameter {k:?}"),
-                &format!("Remove it, or check the spelling against: {}", MEMBRANE_KEYS.join(", "))));
+                Some(serde_json::json!(k)), serde_json::json!({"enum":MEMBRANE_KEYS})));
         }
     }
     let rails_v = params["rails"].as_array().filter(|r| r.len() == 2)
         .ok_or_else(|| err("recipe.invalidField", uid, format!("{path}/rails"), "rails is two arrays of two or more anchors".into(),
-            "Write rails: [[ANCHOR, ANCHOR, ...], [ANCHOR, ANCHOR, ...]], each rail root first"))?;
+            params.get("rails").cloned(), serde_json::json!({"type":"array","minItems":2,"maxItems":2,"items":serde_json::json!({"type":"array","minItems":2,"items":serde_json::json!({"type":"object"})})})))?;
     if let Some(r) = rails_v.iter().position(|x| !x.as_array().is_some_and(|a| a.len() >= 2)) {
         return Err(err("recipe.invalidField", uid, format!("{path}/rails/{r}"), "a rail is an array of two or more anchors, root first".into(),
-            "Each rail requires at least two anchors"));
+            Some(rails_v[r].clone()), serde_json::json!({"type":"array","minItems":2,"items":serde_json::json!({"type":"object"})})));
     }
     let thickness = number(params, "thickness", 0.004, 1e-5, 1.0, &path, uid)?;
     let edge = number(params, "edge", thickness, thickness, 1.0, &path, uid)?;
@@ -189,21 +189,21 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
     let rows = number(params, "rows", 6.0, 1.0, 48.0, &path, uid)?.round() as usize;
     let billow = number(params, "billow", 0.0, -0.5, 0.5, &path, uid)?;
     let tone = match params.get("tone") { None => None, Some(_) => Some(number(params, "tone", 0.55, 0.0, 1.0, &path, uid)?) };
-    let flag = |k: &str, what: &str| match params.get(k) {
+    let flag = |k: &str| match params.get(k) {
         None => Ok(false),
-        Some(v) => v.as_bool().ok_or_else(|| err("recipe.invalidField", uid, format!("{path}/{k}"), format!("{k} is true or false"), what)),
+        Some(v) => v.as_bool().ok_or_else(|| err("recipe.invalidField", uid, format!("{path}/{k}"), format!("{k} is true or false"), Some(v.clone()), serde_json::json!({"type":"boolean"}))),
     };
-    let folds = flag("folds", "folds controls whether the sheet closes up in a clip")?;
-    let closed = flag("closed", "closed controls whether the rails form loops")?;
+    let folds = flag("folds")?;
+    let closed = flag("closed")?;
     if closed && rails_v.iter().any(|r| r.as_array().unwrap().len() < 3) {
         return Err(err("recipe.invalidField", uid, format!("{path}/closed"), "a ring needs three or more anchors on each rail".into(),
-            "A closed rail requires at least three anchors; its last anchor is automatically joined to its first"));
+            Some(serde_json::json!(rails_v.iter().map(|r| r.as_array().unwrap().len()).collect::<Vec<_>>())), serde_json::json!({"type":"array","items":{"type":"integer","minimum":3}})));
     }
     // A column for every anchor, or the sheet would cut a corner. The report's
     // `grid` has the number used.
     let columns = columns.max(rails_v.iter().map(|r| r.as_array().unwrap().len() - usize::from(!closed)).max().unwrap_or(0));
     if columns > 96 {
-        return Err(err("recipe.invalidField", uid, format!("{path}/rails"), "a rail has more anchors than the 96 columns a sheet can have".into(), &format!("Required columns {columns}; maximum 96")));
+        return Err(err("recipe.invalidField", uid, format!("{path}/rails"), "a rail has more anchors than the 96 columns a sheet can have".into(), Some(serde_json::json!(columns)), serde_json::json!({"type":"integer","maximum":96})));
     }
     let mut rails: [Vec<Anchor>; 2] = [vec![], vec![]];
     for (r, rail) in rails_v.iter().enumerate() {
@@ -212,7 +212,7 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
         }
         for w in rails[r].windows(2) {
             if len(sub(w[1].point, w[0].point)) < 1e-6 {
-                return Err(err("membrane.collapsedRail", uid, w[1].path.clone(), "two consecutive anchors of a rail coincide".into(), "Consecutive anchors must have distinct positions"));
+                return Err(err("membrane.collapsedRail", uid, w[1].path.clone(), "two consecutive anchors of a rail coincide".into(), Some(serde_json::json!(len(sub(w[1].point,w[0].point)))), serde_json::json!({"type":"number","minimum":1e-6})));
             }
         }
     }
@@ -235,7 +235,7 @@ pub fn membrane(ctx: &Ctx, part: &Value, index: usize, suffix: &str, mesh_index:
         };
         return Err(err(f.code, &format!("{uid}{suffix}"), format!("{path}/rails"),
             format!("{what} at column {} of {columns}{} (rest pose)", f.column, f.row.map(|r| format!(", row {r}")).unwrap_or_default()),
-            "Reorder the rail anchors so both rails run root to tip the same way, or move them apart"));
+            Some(serde_json::json!({"column":f.column,"row":f.row})), serde_json::json!({"description":"rails do not cross; faces do not invert; span at least twice thickness"})));
     }
     let mut m = mem::mesh(&grid, tone);
     m.tag = format!("{uid}{suffix}");
@@ -275,23 +275,23 @@ pub struct VolumeEntry {
 /// A profile along the path: a number, or `[[t, value], ...]` with t from 0
 /// to 1 ascending; linear between samples, held beyond them.
 fn profile(params: &Value, key: &str, default: f64, path: &str, id: &str) -> Result<Vec<(f64, f64)>> {
-    let bad = |at: String, what: &str| err("recipe.invalidField", id, at, format!("{key} {what}"),
-        &format!("Write {key} as a radius, or [[t, radius], ...] with t from 0 to 1 ascending and radii above 0"));
+    let bad = |at: String, what: &str, received: Option<Value>, allowed: Value| err("recipe.invalidField", id, at, format!("{key} {what}"),
+        received, allowed);
     match params.get(key) {
         None => Ok(vec![(0.0, default)]),
-        Some(Value::Number(n)) => n.as_f64().filter(|x| x.is_finite() && *x > 0.0).map(|x| vec![(0.0, x)]).ok_or_else(|| bad(format!("{path}/{key}"), "must be above 0")),
+        Some(Value::Number(n)) => n.as_f64().filter(|x| x.is_finite() && *x > 0.0).map(|x| vec![(0.0, x)]).ok_or_else(|| bad(format!("{path}/{key}"), "must be above 0", params.get(key).cloned(), serde_json::json!({"type":"number","exclusiveMinimum":0}))),
         Some(Value::Array(rows)) if !rows.is_empty() => {
             let mut out: Vec<(f64, f64)> = vec![];
             for (k, row) in rows.iter().enumerate() {
                 let tv = row.as_array().filter(|r| r.len() == 2).and_then(|r| Some((r[0].as_f64()?, r[1].as_f64()?)))
                     .filter(|(t, v)| t.is_finite() && v.is_finite() && (0.0..=1.0).contains(t) && *v > 0.0)
-                    .ok_or_else(|| bad(format!("{path}/{key}/{k}"), "sample must be [t, radius] with t in 0..1 and radius above 0"))?;
-                if out.last().is_some_and(|l| tv.0 <= l.0) { return Err(bad(format!("{path}/{key}/{k}"), "samples must have ascending t")); }
+                    .ok_or_else(|| bad(format!("{path}/{key}/{k}"), "sample must be [t, radius] with t in 0..1 and radius above 0", Some(row.clone()), serde_json::json!({"type":"array","minItems":2,"maxItems":2,"prefixItems":[{"type":"number","minimum":0,"maximum":1},{"type":"number","exclusiveMinimum":0}]})))?;
+                if out.last().is_some_and(|l| tv.0 <= l.0) { return Err(bad(format!("{path}/{key}/{k}"), "samples must have ascending t", Some(row.clone()), serde_json::json!({"type":"array","minItems":2,"maxItems":2,"prefixItems":[{"type":"number","exclusiveMinimum":out.last().unwrap().0,"maximum":1},{"type":"number","exclusiveMinimum":0}]}))); }
                 out.push(tv);
             }
             Ok(out)
         }
-        Some(_) => Err(bad(format!("{path}/{key}"), "must be a number or an array of [t, radius]")),
+        Some(_) => Err(bad(format!("{path}/{key}"), "must be a number or an array of [t, radius]", params.get(key).cloned(), serde_json::json!({"oneOf":[{"type":"number","exclusiveMinimum":0},{"type":"array","minItems":1,"items":{"type":"array","minItems":2,"maxItems":2,"prefixItems":[{"type":"number","minimum":0,"maximum":1},{"type":"number","exclusiveMinimum":0}]}}]}))),
     }
 }
 
@@ -313,15 +313,15 @@ pub fn volume(ctx: &Ctx, part: &Value, index: usize, suffix: &str) -> Result<(gb
     for k in params.as_object().into_iter().flat_map(|o| o.keys()) {
         if !VOLUME_KEYS.contains(&k.as_str()) {
             return Err(err("recipe.unknownField", uid, format!("{path}/{}", pointer(k)), format!("volume has no parameter {k:?}"),
-                &format!("Remove it, or check the spelling against: {}", VOLUME_KEYS.join(", "))));
+                Some(serde_json::json!(k)), serde_json::json!({"enum":VOLUME_KEYS})));
         }
     }
     let raw = params["anchors"].as_array().filter(|a| a.len() >= 2)
         .ok_or_else(|| err("recipe.invalidField", uid, format!("{path}/anchors"), "anchors is an array of two or more anchors".into(),
-            "Write anchors: [ANCHOR, ANCHOR, ...] from one end of the volume to the other"))?;
+            params.get("anchors").cloned(), serde_json::json!({"type":"array","minItems":2,"items":serde_json::json!({"type":"object"})})))?;
     let shape = match params.get("shape").map(|v| v.as_str()) {
         None => "swept", Some(Some(s @ ("swept" | "fusiform"))) => s,
-        _ => return Err(err("recipe.invalidField", uid, format!("{path}/shape"), "shape is swept or fusiform".into(), "Set shape to swept (constant ends) or fusiform (spindle)")),
+        _ => return Err(err("recipe.invalidField", uid, format!("{path}/shape"), "shape is swept or fusiform".into(), params.get("shape").cloned(), serde_json::json!({"enum":["swept","fusiform"]}))),
     };
     let width = profile(params, "width", 0.03, &path, uid)?;
     let depth = match params.get("depth") { None => width.clone(), Some(_) => profile(params, "depth", 0.03, &path, uid)? };
@@ -330,34 +330,34 @@ pub fn volume(ctx: &Ctx, part: &Value, index: usize, suffix: &str) -> Result<(gb
     let samples = number(params, "samples", 24.0, 4.0, 256.0, &path, uid)?.round() as usize;
     let tone = match params.get("tone") { None => None, Some(_) => Some(number(params, "tone", 0.55, 0.0, 1.0, &path, uid)?) };
     let subtract = match params.get("subtract") { None => false, Some(Value::Bool(b)) => *b,
-        Some(_) => return Err(err("recipe.invalidField", uid, format!("{path}/subtract"), "subtract is true or false".into(), "Set subtract: true to carve")) };
+        Some(_) => return Err(err("recipe.invalidField", uid, format!("{path}/subtract"), "subtract is true or false".into(), params.get("subtract").cloned(), serde_json::json!({"type":"boolean"}))) };
     let caps = gb_parts::body::caps(params.get("caps"), uid, &format!("{path}/caps"))?;
     let region = match params.get("region") { None => format!("{uid}{suffix}"), Some(Value::String(r)) if !r.is_empty() => format!("{r}{suffix}"),
-        Some(_) => return Err(err("recipe.invalidField", uid, format!("{path}/region"), "region is a name".into(), "Name the export region, e.g. \"belly\"")) };
+        Some(_) => return Err(err("recipe.invalidField", uid, format!("{path}/region"), "region is a name".into(), params.get("region").cloned(), serde_json::json!({"type":"string","minLength":1}))) };
     // Bulges: a smooth bump on one quadrant of the section.
     let mut bulges = vec![];
     for (k, b) in params["bulge"].as_array().into_iter().flatten().enumerate() {
         let at = format!("{path}/bulge/{k}");
         for key in b.as_object().into_iter().flat_map(|o| o.keys()) {
             if !BULGE_KEYS.contains(&key.as_str()) {
-                return Err(err("recipe.unknownField", uid, format!("{at}/{}", pointer(key)), format!("a bulge has no field {key:?}"), &format!("Use {}", BULGE_KEYS.join(", "))));
+                return Err(err("recipe.unknownField", uid, format!("{at}/{}", pointer(key)), format!("a bulge has no field {key:?}"), Some(serde_json::json!(key)), serde_json::json!({"enum":BULGE_KEYS})));
             }
         }
         let t = number(b, "at", 0.5, 0.0, 1.0, &at, uid)?;
         let spread = number(b, "spread", 0.25, 0.01, 1.0, &at, uid)?;
         let amount = number(b, "amount", 0.0, -1.0, 1.0, &at, uid)?;
         let toward = match b.get("toward").and_then(Value::as_str) { Some(d @ ("up" | "down" | "out" | "in")) => d, None => "up",
-            _ => return Err(err("recipe.invalidField", uid, format!("{at}/toward"), "toward is up, down, out or in".into(), "toward accepts up, down, out or in")) };
+            _ => return Err(err("recipe.invalidField", uid, format!("{at}/toward"), "toward is up, down, out or in".into(), b.get("toward").cloned(), serde_json::json!({"enum":["up","down","out","in"]}))) };
         bulges.push((t, spread, amount, toward));
     }
     if params.get("bulge").is_some_and(|b| !b.is_array()) {
-        return Err(err("recipe.invalidField", uid, format!("{path}/bulge"), "bulge is an array of {at, spread, amount, toward}".into(), "Write bulge: [{\"at\": 0.5, \"amount\": 0.02, \"toward\": \"down\"}]"));
+        return Err(err("recipe.invalidField", uid, format!("{path}/bulge"), "bulge is an array of {at, spread, amount, toward}".into(), params.get("bulge").cloned(), serde_json::json!({"type":"array","minItems":0,"items":serde_json::json!({"type":"object"})})));
     }
     let mut anchors = vec![];
     for (k, a) in raw.iter().enumerate() { anchors.push(anchor::resolve(ctx, a, &format!("{path}/anchors/{k}"), uid, suffix)?); }
     for w in anchors.windows(2) {
         if len(sub(w[1].point, w[0].point)) < 1e-6 {
-            return Err(err("volume.collapsedPath", uid, w[1].path.clone(), "two consecutive anchors coincide".into(), "Consecutive anchors must have distinct positions"));
+            return Err(err("volume.collapsedPath", uid, w[1].path.clone(), "two consecutive anchors coincide".into(), Some(serde_json::json!(len(sub(w[1].point,w[0].point)))), serde_json::json!({"type":"number","minimum":1e-6})));
         }
     }
     // Smooth path through the anchors: a cubic Hermite on chord length with
@@ -457,7 +457,7 @@ pub fn resolution_warnings(recipe: &Value) -> Vec<Diagnostic> {
             if least.is_finite() && least < voxel {
                 out.push(Diagnostic::warning("volume.belowResolution", uid, format!("/parts/{i}/params/{key}"),
                     format!("volume {uid} {key} falls to {least:.4}, below the clay voxel {voxel}"),
-                    ""));
+                    Some(serde_json::json!(least)), serde_json::json!({"type":"number","minimum":voxel})));
             }
         }
     }

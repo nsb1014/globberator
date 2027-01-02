@@ -1,7 +1,7 @@
 //! No aggregate quality checks: explicit pictures, native validity, authored
 //! scoped contracts and independent deterministic builds through the CLI.
 use serde_json::{json, Value};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 
 struct Project(PathBuf);
@@ -45,7 +45,7 @@ impl Project {
 fn obsolete_quality_route_cannot_write_or_populate_a_cache() {
     let p=Project::new("only");p.write(9.,0.12);
     for args in [vec!["check"],vec!["check","r.json","--only","stretch","--out","refused"],vec!["build","r.json","--check","--out","refused"]] {
-        let e=p.run(&args).unwrap_err();assert!(e.contains("check")&&(e.contains("validate")||e.contains("--show")),"{e}");
+        let e=p.run(&args).unwrap_err();let d=serde_json::from_str::<Value>(&e).unwrap()["diagnostic"].clone();if args[0]=="check"{assert_eq!(d["code"],"command.retired");assert_eq!(d["path"],"command");assert_eq!(d["received"],"check");}else{assert_eq!(d["code"],"argument.retired");assert_eq!(d["path"],"--check");assert_eq!(d["received"],true);}
     }
     assert!(!p.0.join("refused").exists());assert!(!p.0.join(".globberator/checks").exists());
     let built=p.build("build",&[]);let report=p.report(&built);let bytes=p.bytes(&built);
@@ -121,7 +121,7 @@ fn omitted_required_clip_is_not_an_approval_and_explicit_absence_is_refused() {
     assert_eq!(invalid_clip["requiredClipsReadable"],false);
     assert_eq!(invalid_clip["missingRequiredClips"],json!(["bow"]));
     let e=p.run(&["build","r.json","--clips","bow","--out","invalid"]).unwrap_err();
-    assert!(e.contains("bow"),"{e}");assert!(!p.0.join("invalid").exists());
+    let d=serde_json::from_str::<Value>(&e).unwrap()["diagnostic"].clone();assert_eq!(d["code"],"motion.unavailable");assert_eq!(d["received"],"bow");assert!(!p.0.join("invalid").exists());
 }
 
 fn deformation_recipe(p:&Project)->Value {

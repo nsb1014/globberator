@@ -405,7 +405,10 @@ fn specular_glossiness_and_dual_model_materials_edit_cleanly() {
         &sg_bytes,
         &[MaterialPatch { material: 0, base_color_srgb: None, metallic: Some(0.5), roughness: None, emissive_srgb: None }],
     ).unwrap_err();
-    assert!(err.to_string().contains("metallic-roughness"), "{err}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("glb.materialModel","--metallic"));
+    assert_eq!(d.received.as_ref().unwrap()["metallic"],0.5);
+    assert_eq!(d.allowed["required"],json!(["pbrMetallicRoughness"]));
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -434,6 +437,28 @@ fn recipe_srgb_and_glb_edit_produce_identical_linear_color() {
 }
 
 #[test]
+fn empty_edit_specs_are_refused_without_output() {
+    let dir=temp_dir("empty-edits");
+    let src=dir.join("source.glb");
+    let base=make_rigged_multimat_glb();
+    std::fs::write(&src,&base).unwrap();
+    for (label,raw,path) in [("array",json!([]),""),("wrapped",json!({"edits":[]}),"/edits")] {
+        let spec=dir.join(format!("{label}.json"));
+        let out=dir.join(format!("{label}.glb"));
+        std::fs::write(&spec,raw.to_string()).unwrap();
+        let argv=["glb","edit",src.to_str().unwrap(),"--spec",spec.to_str().unwrap(),"--out",out.to_str().unwrap()].map(String::from);
+        let err=gb_tools::cmd::dispatch(&argv).unwrap_err();
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("glb.emptyEdits",path));
+        assert_eq!(d.received,Some(json!([])));
+        assert_eq!(d.allowed["minItems"],1);
+        assert!(!out.exists());
+        assert_eq!(std::fs::read(&src).unwrap(),base);
+    }
+    let _=std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn rejects_overwrites_unknown_material_required_ext_and_invalid_inputs() {
     let dir = temp_dir("reject");
     let base = make_rigged_multimat_glb();
@@ -446,14 +471,20 @@ fn rejects_overwrites_unknown_material_required_ext_and_invalid_inputs() {
 
     // Same-file overwrite rejected; source untouched.
     let err = gb_tools::glb_edit::edit(&base_path, &patch0, &base_path).unwrap_err();
-    assert!(err.to_string().contains("source GLB"), "{err}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("glb.editSourceAlias","--out"));
+    assert_eq!(d.received,Some(json!(base_path)));
+    assert_eq!(d.allowed["not"]["const"],json!(base_path));
     assert_eq!(sha256(&std::fs::read(&base_path).unwrap()), orig_sha);
 
     // Unrelated existing destination rejected; both untouched.
     let existing = dir.join("existing.glb");
     std::fs::write(&existing, b"do-not-overwrite").unwrap();
     let err = gb_tools::glb_edit::edit(&base_path, &patch0, &existing).unwrap_err();
-    assert!(err.to_string().contains("already exists"), "{err}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("glb.editOutputExists","--out"));
+    assert_eq!(d.received,Some(json!(existing)));
+    assert_eq!(d.allowed["mustExist"],false);
     assert_eq!(std::fs::read(&existing).unwrap(), b"do-not-overwrite");
     assert_eq!(sha256(&std::fs::read(&base_path).unwrap()), orig_sha);
 
@@ -461,7 +492,10 @@ fn rejects_overwrites_unknown_material_required_ext_and_invalid_inputs() {
     let hardlink = dir.join("hardlink_alias.glb");
     if std::fs::hard_link(&base_path, &hardlink).is_ok() {
         let err = gb_tools::glb_edit::edit(&base_path, &patch0, &hardlink).unwrap_err();
-        assert!(err.to_string().contains("already exists"), "{err}");
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("glb.editOutputExists","--out"));
+    assert_eq!(d.received,Some(json!(hardlink)));
+    assert_eq!(d.allowed["mustExist"],false);
         assert_eq!(sha256(&std::fs::read(&base_path).unwrap()), orig_sha);
     }
 
@@ -478,7 +512,10 @@ fn rejects_overwrites_unknown_material_required_ext_and_invalid_inputs() {
     unk_mat["materials"][0]["extensions"]["VENDOR_required_shader"] = json!({"mode": 1});
     let unk_bytes = pack_glb(&unk_mat, bin, None);
     let err = edit_materials(&unk_bytes, &patch0).unwrap_err();
-    assert!(err.to_string().contains("VENDOR_required_shader"), "{err}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("glb.materialRequiredExtension","/materials/0/extensions"));
+    assert_eq!(d.received,Some(json!(["VENDOR_required_shader"])));
+    assert!(!d.allowed["items"]["enum"].as_array().unwrap().contains(&json!("VENDOR_required_shader")));
     // Meanwhile editing material 1 (which does NOT have VENDOR_required_shader) still succeeds!
     let patch1 = [MaterialPatch { material: 1, base_color_srgb: Some([0.1, 0.2, 0.3]), metallic: None, roughness: None, emissive_srgb: None }];
     assert!(edit_materials(&unk_bytes, &patch1).is_ok());
@@ -488,7 +525,10 @@ fn rejects_overwrites_unknown_material_required_ext_and_invalid_inputs() {
     bad_alpha["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"] = json!([0.5, 0.5, 0.5, 1.5]);
     let bad_alpha_bytes = pack_glb(&bad_alpha, bin, None);
     let err = edit_materials(&bad_alpha_bytes, &patch0).unwrap_err();
-    assert!(err.to_string().contains("0..=1"), "{err}");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("glb.materialFactor","/materials/0/pbrMetallicRoughness/baseColorFactor/3"));
+    assert_eq!(d.received,Some(json!(1.5)));
+    assert_eq!(d.allowed["maximum"],1);
 
     // Out-of-range material index & RGB rejected.
     assert!(edit_materials(&base, &[MaterialPatch { material: 9, base_color_srgb: Some([0.1, 0.2, 0.3]), metallic: None, roughness: None, emissive_srgb: None }]).is_err());

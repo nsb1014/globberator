@@ -173,7 +173,7 @@ fn tip_mesh_never_falls_back_to_its_host() {
     let err=gb_rig::assemble(&r,&Default::default()).err().expect("tiny buried tipMesh must fail");
     let diag=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
     assert_eq!(diag.code,"rig.insufficientTipMeshContactVertices");
-    assert_eq!(diag.path,"/limbs");
+    assert_eq!(diag.path,"/limbs/0/tip/contactMode");
     assert!(matches!(diag.id.as_str(),"fore_L"|"fore_R"),"{diag:?}");
-    assert!(diag.message.split_whitespace().next_back().unwrap().parse::<usize>().unwrap()<3,"{diag:?}");
+    assert!(diag.received.as_ref().unwrap().as_u64().unwrap()<3,"{diag:?}");assert_eq!(diag.allowed["minimum"],3);
 }

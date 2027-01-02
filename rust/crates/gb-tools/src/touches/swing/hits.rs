@@ -46,7 +46,7 @@ impl Hits {
         let level = shown(x, vec![])?.level(0)?;
         let ground = names.iter().any(|n| n == "ground");
         let mut sides_: Vec<Side> = vec![];
-        for n in names.iter().filter(|n| *n != "ground") { for q in sides(&level, n).with_context(|| format!("--hits: {n}. Write ground for the ground"))? { if !sides_.iter().any(|o| o.same(&q)) { sides_.push(q); } } }
+        for n in names.iter().filter(|n| *n != "ground") { for q in sides_at(&level, n,"--hits")? { if !sides_.iter().any(|o| o.same(&q)) { sides_.push(q); } } }
         let up = |b: usize| std::iter::successors(Some(b), |&b| asset.bones[b].parent);
         let piece: Vec<Option<usize>> = (0..asset.bones.len()).map(|b| up(b).find_map(|u| x.heavy.iter().position(|h| *h == u))).collect();
         let part: HashMap<u32, usize> = level.groups.iter().enumerate().flat_map(|(i, g)| g.1.iter().map(move |p| (*p, i))).collect();
@@ -130,8 +130,8 @@ impl Hits {
                 pairs.push((a, b, deep));
             }
         }
-        ensure!(ground || !pairs.is_empty(), "--hits: nothing that swings can hit {}, as {}", names.join(", "),
-            if !joined.is_empty() { "they are joined there" } else if !buried.is_empty() { "they lie in each other at rest" } else if !thin.is_empty() { "their skin is too thin or too small to be a solid" } else { "it is all one piece" });
+        ensure!(ground || !pairs.is_empty(), Diagnostic::error("swing.noHitPairs","motion swing","--hits","nothing that swings has an eligible proxy pair with the selected parts",
+            Some(json!({"names":names,"joined":joined,"embeddedAtRest":buried,"thin":thin})),json!({"eligiblePairCount":{"minimum":1}})));
         // Only what can be hit has to be there.
         let used: Vec<usize> = (0..shapes.len()).filter(|k| shapes[*k].piece.is_some() || pairs.iter().any(|p| p.0 == *k || p.1 == *k)).collect();
         for p in &mut pairs { p.0 = used.binary_search(&p.0).unwrap(); p.1 = used.binary_search(&p.1).unwrap(); }

@@ -78,8 +78,11 @@ fn broad_scan_retains_measured_pairs_and_separate_estimates_without_ranking() {
     let named_estimate=cli(&["motion","touch",file,"--between","sheet_ball,sheet"]).unwrap();
     assert_eq!(named_estimate["pairs"][0]["between"],json!(["sheet_ball","sheet"]));
     assert!(named_estimate["pairs"][0]["worst"]["estimate"].is_string());
-    let err=cli(&["motion","touch",file,"--between","rest_a,rest_b","move_a,move_b"]).unwrap_err().to_string();
-    assert!(err.contains("repeat --between A,B --between C,D"),"{err}");
+    let err=cli(&["motion","touch",file,"--between","rest_a,rest_b","move_a,move_b"]).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("touch.arguments","arguments"));
+    assert_eq!(d.received,Some(json!([file,"move_a,move_b"])));
+    assert_eq!(d.allowed,json!({"type":"array","minItems":1,"maxItems":1}));
     // An explicit input declaration remains distinct from raw measurements:
     // forbidden rest contact and excessive press still report their actual
     // disagreement, without giving them an automatic review rank.

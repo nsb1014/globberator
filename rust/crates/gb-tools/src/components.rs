@@ -162,40 +162,40 @@ pub fn set_inputs(preset: &Value, value: &mut Value, given: &Value) -> Result<Ve
     for (k, _) in given.as_object().into_iter().flatten() {
         if !inputs.contains_key(k) {
             return Err(Diagnostic::error("preset.unknownInput", &name, format!("/inputs/{}", gb_core::diagnostic::pointer(k)),
-                format!("the component has no input {k}"), format!("Choose one of: {}", inputs.keys().cloned().collect::<Vec<_>>().join(", "))).into());
+                format!("the component has no input {k}"), Some(json!(k)), json!({"enum":inputs.keys().collect::<Vec<_>>()})).into());
         }
     }
     for (k, input) in &inputs {
         let at = format!("/inputs/{}", gb_core::diagnostic::pointer(k));
         let units = j::s(input, "units").unwrap_or("recipe");
         if !UNITS.contains(&units) {
-            return Err(Diagnostic::error("preset.invalidInput", &name, format!("{at}/units"), format!("units must be one of {}", UNITS.join(", ")), "Pick the input's units").into());
+            return Err(Diagnostic::error("preset.invalidInput", &name, format!("{at}/units"), format!("units must be one of {}", UNITS.join(", ")), Some(json!(units)), json!({"enum":UNITS})).into());
         }
         let range = j::nums(&input["range"]);
         if range.len() != 2 || range[0] > range[1] {
-            return Err(Diagnostic::error("preset.invalidInput", &name, format!("{at}/range"), "range must be [low, high]", "Give the supported range").into());
+            return Err(Diagnostic::error("preset.invalidInput", &name, format!("{at}/range"), "range must be [low, high]", input.get("range").cloned(), json!({"type":"array","minItems":2,"maxItems":2,"relation":"low <= high"})).into());
         }
         let v = match given.get(k) {
-            Some(x) => x.as_f64().ok_or_else(|| Diagnostic::error("preset.invalidInput", &name, at.clone(), format!("input {k} needs a number"), "Give a number in the input's units"))?,
+            Some(x) => x.as_f64().ok_or_else(|| Diagnostic::error("preset.invalidInput", &name, at.clone(), format!("input {k} needs a number"), Some(x.clone()), json!({"type":"number","unit":units})))?,
             None => match input["value"].as_f64() { Some(v) => v, None => continue },
         };
         if units == "count" && v.fract() != 0.0 {
-            return Err(Diagnostic::error("preset.invalidInput", &name, at, format!("input {k} counts, so it must be whole"), "Give a whole number").into());
+            return Err(Diagnostic::error("preset.invalidInput", &name, at, format!("input {k} counts, so it must be whole"), Some(json!(v)), json!({"type":"integer","unit":units})).into());
         }
         // Only the author's declared numeric range is meaningful; three
         // ordinary build samples do not establish a safe continuous range.
         if v < range[0] || v > range[1] {
             warnings.push(Diagnostic::warning("preset.outsideRange", &name, at.clone(),
                 format!("input {k} = {v} {units} is outside the declared range [{}, {}]",range[0],range[1]),
-                "The range was declared in the component input; it is not an inferred geometry limit"));
+                Some(json!(v)), json!({"minimum":range[0],"maximum":range[1],"unit":units,"source":"declared input"})));
         }
         let targets: Vec<&str> = input["targets"].as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
         if targets.is_empty() {
-            return Err(Diagnostic::error("preset.invalidInput", &name, format!("{at}/targets"), format!("input {k} has no targets"), "List JSON Pointers into value").into());
+            return Err(Diagnostic::error("preset.invalidInput", &name, format!("{at}/targets"), format!("input {k} has no targets"), input.get("targets").cloned(), json!({"type":"array","minItems":1,"items":{"type":"string"}})).into());
         }
         for (t, ptr) in targets.iter().enumerate() {
             let slot = value.pointer_mut(ptr).ok_or_else(|| Diagnostic::error("preset.invalidInput", &name, format!("{at}/targets/{t}"),
-                format!("{ptr} is not in the component's value"), "Point at an existing number in value"))?;
+                format!("{ptr} is not in the component's value"), Some(json!(ptr)), json!({"relation":"pointer resolves to a number in value"})))?;
             ensure!(slot.is_number(), "{name}: input {k} target {ptr} is not a number");
             *slot = json!(v);
         }
@@ -269,14 +269,14 @@ pub fn apply(recipe: &Recipe, preset: &Value, uid: Option<&str>, given: &Value) 
         };
         if !found {
             return Err(Diagnostic::error("preset.missingDependency", &name, format!("/requires/{k}"),
-                format!("the destination has no {kind} {id}"), "The dependency must resolve to a destination item, directly or through the preset remap").into());
+                format!("the destination has no {kind} {id}"), Some(json!({"kind":kind,"id":id})), json!({"relation":"dependency resolves to an item in the destination"})).into());
         }
     }
     // No clash with what the destination already has.
     for jn in j::arr(&value, "joints") {
         let id = j::s(jn, "id").unwrap_or("");
         if authored.contains(id) || bones.contains(id) {
-            bail!("preset.duplicateJoint: the destination already has joint {id}; pass --uid for a new root or remap it");
+            bail!(Diagnostic::error("preset.duplicateJoint", id, "/joints", format!("destination already has joint {id}"), Some(json!(id)), json!({"relation":"joint identifiers do not collide with destination"})));
         }
     }
     for p in j::arr(&value, "parts") {

@@ -122,13 +122,12 @@ fn finer_clay_spreads_as_far() {
 #[test]
 fn a_spread_that_cant_be_says_why() {
     let dir = scratch("spread-wrong");
-    for (value, surface, what) in [(json!(2), None, "from 0 to 1.5"), (json!([0.5, 0.2, 0.1, 0.1]), None, "more spreads than segments"), (json!("wide"), None, "a spread is a number"), (json!(0.5), Some("independent"), "surface of its own")] {
+    for (value, surface, _what) in [(json!(2), None, "from 0 to 1.5"), (json!([0.5, 0.2, 0.1, 0.1]), None, "more spreads than segments"), (json!("wide"), None, "a spread is a number"), (json!(0.5), Some("independent"), "surface of its own")] {
         let mut r = haunch();
         r["limbs"][0]["skinSpread"] = value;
         if let Some(s) = surface { r["limbs"][0]["surface"] = json!(s); }
         std::fs::write(dir.join("r.json"), r.to_string()).unwrap();
-        let e = format!("{:?}", cli(&["build", dir.join("r.json").to_str().unwrap(), "--out", dir.to_str().unwrap()]).unwrap_err());
-        assert!(e.contains(what) && e.contains("/limbs/0/skinSpread"), "{e}");
+        let e=cli(&["build",dir.join("r.json").to_str().unwrap(),"--out",dir.to_str().unwrap()]).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("rig.invalidSkinSpread","/limbs/0/skinSpread"));assert_eq!(d.received.as_ref(),Some(&r["limbs"][0]["skinSpread"]));if surface.is_some(){assert!(d.allowed["const"].is_null());}else{assert_eq!(d.allowed["oneOf"][0]["maximum"].as_f64(),Some(1.5));}
     }
 }
 

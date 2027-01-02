@@ -143,15 +143,23 @@ fn a_grip_out_of_reach_is_reported_and_impossible_ones_are_refused() {
     assert_eq!((&c.row[0]["reached"], &c.row[0]["code"]), (&json!(false), &json!("motion.holdOutOfReach")));
     let arm = |t: f64| len(sub(c.at("arm_1_L", t).0, c.at("arm_0_L", t).0));
     assert!((arm(1.0) - len(sub(c.rest("arm_1_L"), c.rest("arm_0_L")))).abs() < 1e-5);
-    for (want, ops) in [
-        ("holdCycle", json!([{"op": "hold", "limb": "arm_L", "to": "arm_R", "end": 2}, {"op": "hold", "limb": "arm_R", "to": "arm_L", "end": 2}])),
-        ("same time", json!([{"op": "hold", "limb": "arm_L", "to": "scene", "end": 2}, {"op": "hold", "limb": "arm_L", "to": "bone:bar", "end": 1}])),
-        ("moves with", json!([{"op": "hold", "limb": "arm_L", "to": "arm_L", "end": 2}])),
-        ("two sides", json!([{"op": "hold", "limb": "arm", "to": "scene", "end": 2}])),
-        ("unknown bone", json!([{"op": "hold", "limb": "arm_L", "to": "bone:rope", "end": 2}])),
+    for (code,path,ops) in [
+        ("motion.holdCycle","/motion/clips/grip/ops",json!([{"op":"hold","id":"a","limb":"arm_L","to":"arm_R","end":2},{"op":"hold","id":"b","limb":"arm_R","to":"arm_L","end":2}])),
+        ("motion.conflict","/motion/clips/grip/ops",json!([{"op":"hold","id":"a","limb":"arm_L","to":"scene","end":2},{"op":"hold","id":"b","limb":"arm_L","to":"bone:bar","end":1}])),
+        ("motion.holdSelfTarget","/motion/clips/grip/ops/0/to",json!([{"op":"hold","limb":"arm_L","to":"arm_L","end":2}])),
+        ("motion.holdAmbiguousLimb","/motion/clips/grip/ops/0/limb",json!([{"op":"hold","limb":"arm","to":"scene","end":2}])),
+        ("motion.holdUnknownBone","/motion/clips/grip/ops/0/to",json!([{"op":"hold","limb":"arm_L","to":"bone:rope","end":2}])),
     ] {
-        let e = format!("{:#}", build(recipe(ops, json!({}))).err().unwrap());
-        assert!(e.contains(want), "wanted {want:?}: {e}");
+        let e=build(recipe(ops,json!({}))).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),(code,path));let got=d.received.as_ref().unwrap();
+        match code {
+            "motion.holdCycle"=>assert_eq!(got,&json!(["a","b"])),
+            "motion.conflict"=>assert_eq!(got["ops"],json!(["a","b"])),
+            "motion.holdSelfTarget"=>assert_eq!(got,"arm_L"),
+            "motion.holdAmbiguousLimb"=>{assert_eq!(got,"arm");assert_eq!(d.allowed["enum"],json!(["arm_L","arm_R"]));},
+            "motion.holdUnknownBone"=>{assert_eq!(got,"bone:rope");assert!(!d.allowed["enum"].as_array().unwrap().contains(got));},
+            _=>unreachable!(),
+        }
     }
 }
 
@@ -390,8 +398,11 @@ fn hold_uses_declared_rotated_axis_and_does_not_unlock_fixed_neighbours() {
     assert_eq!(c.row[0]["reached"],true,"{}",c.row[0]);
     assert!(len(sub(c.at("ball",0.5).0,c.rest("ball")))<1e-5);
     r["motion"]["clips"]["grip"]["ops"][0]["at"] = json!(add(a.bones[a.bone_index["ball"]].rest,[0.12,0.,0.]));
-    let e = format!("{:#}",build(r).err().unwrap());
-    assert!(e.contains("motion.jointIntent") && e.contains("carried joint ball"),"{e}");
+    let e=build(r).err().unwrap();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.id.as_str()),("motion.jointIntent","ball"));
+    let got=d.received.as_ref().unwrap();assert_eq!(got["clip"],"grip");let delta:V3=serde_json::from_value(got["translation"].clone()).unwrap();assert!(len(delta)>0.1);
+    assert_eq!(d.allowed["range"],json!([[0.0,0.0],[0.0,0.0],[0.0,0.0]]));
 }
 
 // The same command paths exposed by the CLI and MCP return actual assembled
@@ -1267,8 +1278,10 @@ fn direct_scene_holds_follow_finite_perch_in_export() {
     assert!(red_gap>0.05 && red.row[0]["reached"]==false,"removed travel did not cause a substantial miss");
     let mut invalid=r.clone();
     invalid["motion"]["clips"]["grip"]["ops"][0]["to"]=json!("scene:wrong");
-    let err=build(invalid).err().unwrap().to_string();
-    assert!(err.contains("perch")&&err.contains("wrong"),"{err}");
+    let err=build(invalid).err().unwrap();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str(),d.received.clone()),("motion.sceneUnknownTarget","/motion/clips/grip/ops/0/to",Some(json!("scene:wrong"))));
+    assert!(d.allowed["enum"].as_array().unwrap().contains(&json!("scene:perch")));
     r["motion"]["clips"]["grip"]["ops"][0]["at"]["point"]=json!([0,100]);
     assert!(build(r).is_err());
 }
@@ -1351,7 +1364,7 @@ fn direct_scene_hold_static_tilt_and_ground_range() {
         let err=gb_motion::environment::Environment::all(&Recipe::from_value(bad).unwrap()).unwrap_err();
         let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().expect("typed scene source reuse refusal");
         assert_eq!((d.code,d.path.as_str(),d.id.as_str()),("motion.sceneSourceReuse",path,"later"));
-        assert!(d.message.contains("grip"),"{d}");
+        assert_eq!(d.received,Some(json!("grip")));assert!(!d.allowed["enum"].as_array().unwrap().contains(&json!("grip")));
     }
 }
 

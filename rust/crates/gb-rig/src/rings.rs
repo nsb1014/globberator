@@ -35,12 +35,12 @@ const COUNT: usize = 9;
 
 /// The bones to cut round. None if the recipe doesn't ask.
 fn read(recipe: &Recipe, a: &Asset) -> Result<Option<Vec<usize>>> {
-    let wrong = |at: &str, what: String, fix: &str| Err(err("recipe.invalidField", recipe.name(), format!("/skin/rings{at}"), what, fix));
+    let wrong = |at: &str, what: String, received: Option<Value>, allowed: Value| Err(err("recipe.invalidField", recipe.name(), format!("/skin/rings{at}"), what, received, allowed));
     let v = recipe.get("skin").get("rings");
     let names: Vec<&str> = match v {
         None | Some(Value::Null) => return Ok(None),
         Some(Value::Array(l)) if l.iter().all(Value::is_string) => l.iter().filter_map(Value::as_str).collect(),
-        Some(v) => return wrong("", format!("rings is {v}"), "Give a list of the joints that bend far, such as [\"arm_0\", \"hind_1\"]"),
+        Some(v) => return wrong("", format!("rings is {v}"), Some(v.clone()), serde_json::json!({"type":"array","minItems":0,"items":serde_json::json!({"type":"string"})})),
     };
     let limbs = &a.layout.limbs;
     let mut bones: Vec<usize> = vec![];
@@ -49,14 +49,14 @@ fn read(recipe: &Recipe, a: &Asset) -> Result<Option<Vec<usize>>> {
         for (_, l) in limbs.iter().filter(|(_, l)| l.uid == **n || format!("{}{}", l.uid, l.suffix) == **n) { bones.extend(l.bones.iter().filter_map(|b| a.bone_index.get(b))); }
         if bones.len() == before { bones.extend(["", "_L", "_R"].iter().filter_map(|s| a.bone_index.get(&format!("{n}{s}")))); }
         if bones.len() == before {
-            return wrong(&format!("/{i}"), format!("no bone or limb is called {n:?}"), &format!("Bones are {}. Leave out _L and _R for both sides", a.bones.iter().map(|b| b.name.as_str()).collect::<Vec<_>>().join(", ")));
+            return wrong(&format!("/{i}"), format!("no bone or limb is called {n:?}"), Some(serde_json::json!(n)), serde_json::json!({"description":"existing bone or limb name"}));
         }
-        if let Some(b) = bones[before..].iter().find(|b| a.bones[**b].parent.is_none()) { return wrong(&format!("/{i}"), format!("{} is the root, which has no joint above it", a.bones[*b].name), "Name the bone below the joint that bends"); }
+        if let Some(b) = bones[before..].iter().find(|b| a.bones[**b].parent.is_none()) { return wrong(&format!("/{i}"), format!("{} is the root, which has no joint above it", a.bones[*b].name), Some(serde_json::json!(n)), serde_json::json!({"description":"non-root bone"})); }
     }
     bones.sort_unstable();
     bones.dedup();
     if bones.len() > JOINTS {
-        return wrong("", format!("it names {} joints, counting both sides, and {JOINTS} is the most", bones.len()), "Name only the joints that bend far. Use a bone's name in place of a limb's to leave the rest of the limb out");
+        return wrong("", format!("it names {} joints, counting both sides, and {JOINTS} is the most", bones.len()), Some(serde_json::json!(bones.len())), serde_json::json!({"type":"integer","maximum":JOINTS}));
     }
     Ok(Some(bones))
 }
@@ -103,7 +103,7 @@ fn cut(a: &mut Asset, recipe: &Recipe, most: usize) -> Result<()> {
                 let k = (0..3).find(|k| up[*k] == (ups == 1)).unwrap();
                 let [o, p, q] = [f[k], f[(k + 1) % 3], f[(k + 2) % 3]];
                 if mids.len() + [p, q].iter().filter(|e| !new.contains_key(&[o.min(**e), o.max(**e)])).count() > most {
-                    return Err(err("recipe.invalidField", recipe.name(), "/skin/rings".into(), format!("the rings would add more than {most} points to the clay"), "Name fewer joints, or make clay.voxel larger"));
+                    return Err(err("recipe.invalidField", recipe.name(), "/skin/rings".into(), format!("the rings would add more than {most} points to the clay"), Some(serde_json::json!(mids.len() + [p,q].iter().filter(|e| !new.contains_key(&[o.min(**e),o.max(**e)])).count())), serde_json::json!({"type":"integer","maximum":most})));
                 }
                 let [r, s] = [p, q].map(|e| {
                     let ends = [o.min(e), o.max(e)];
@@ -240,8 +240,11 @@ mod tests {
         assert!(added > 50);
         for most in [0, added / 2, added - 1] {
             let mut b = plain.clone();
-            let e = format!("{:?}", cut(&mut b, &r, most).unwrap_err());
-            assert!(e.contains("/skin/rings") && e.contains(&format!("more than {most} points")) && e.contains("voxel"), "{e}");
+            let e=cut(&mut b,&r,most).unwrap_err();
+            let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+            assert_eq!((d.code,d.path.as_str()),("recipe.invalidField","/skin/rings"));
+            assert!(d.received.as_ref().unwrap().as_u64().unwrap()>most as u64);
+            assert_eq!(d.allowed,serde_json::json!({"type":"integer","maximum":most}));
             assert!(b.positions == plain.positions && b.indices == plain.indices);
         }
         cut(&mut plain.clone(), &r, added).unwrap();

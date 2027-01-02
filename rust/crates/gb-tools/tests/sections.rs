@@ -173,9 +173,8 @@ fn a_wrong_section_names_its_path() {
     let file = dir.join("r.json");
     for (at, field, v) in [("/limbs/0/sections/1/at", "at", json!(-0.8)), ("/limbs/0/sections/1/back", "back", json!("far")), ("/limbs/0/sections/1/top", "top", json!(0.1))] {
         let mut r = haunch();
-        r["limbs"][0]["sections"][1][field] = v;
+        r["limbs"][0]["sections"][1][field] = v.clone();
         std::fs::write(&file, r.to_string()).unwrap();
-        let e = format!("{:#}", cli(&["describe", file.to_str().unwrap()]).unwrap_err());
-        assert!(e.contains(at), "{e}");
+        let e=cli(&["describe",file.to_str().unwrap()]).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.path,at);assert_eq!(d.code,"rig.invalidSection");assert!(d.received.is_some());assert!(d.allowed.is_object());
     }
 }

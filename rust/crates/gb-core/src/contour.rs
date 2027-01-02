@@ -17,7 +17,7 @@
 use crate::curve::{section_point, Section};
 use crate::diagnostic::Diagnostic;
 use anyhow::Result;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// Points per canonical contour.
 pub const SAMPLES: usize = 64;
@@ -200,13 +200,13 @@ pub fn of_section(sec: &Section) -> Vec<P2> {
 /// station's contour (or the bad point) and name the crossing edges.
 pub fn read(v: &Value, id: &str, i: usize) -> Result<Vec<P2>> {
     let at = format!("/spine/{i}/contour");
-    let bad = |path: String, message: String, fix: &str| -> anyhow::Error { Diagnostic::error("recipe.invalidContour", id, path, message, fix).into() };
-    let arr = v.as_array().ok_or_else(|| bad(at.clone(), format!("station {id} contour is not an array of [u, v] points"), "Write contour: [[u, v], [u, v], [u, v], ...]"))?;
-    if arr.len() < 3 { return Err(bad(at.clone(), format!("station {id} contour has {} points; a closed contour needs at least 3", arr.len()), "A closed contour has at least three points")); }
+    let bad = |path: String, message: String, received: &Value, allowed: Value| -> anyhow::Error { Diagnostic::error("recipe.invalidContour", id, path, message, Some(received.clone()), allowed).into() };
+    let arr = v.as_array().ok_or_else(|| bad(at.clone(), format!("station {id} contour is not an array of [u, v] points"), v, json!({"type":"array","minItems":3})))?;
+    if arr.len() < 3 { return Err(bad(at.clone(), format!("station {id} contour has {} points; a closed contour needs at least 3", arr.len()), v, json!({"type":"array","minItems":3}))); }
     let mut p = vec![];
     for (k, q) in arr.iter().enumerate() {
         let xy = q.as_array().filter(|a| a.len() == 2).and_then(|a| Some([a[0].as_f64()?, a[1].as_f64()?])).filter(|xy| xy.iter().all(|x| x.is_finite()))
-            .ok_or_else(|| bad(format!("{at}/{k}"), format!("station {id} contour point {k} is {q}, expected [u, v] finite numbers"), "Write each point as [u, v] in recipe units"))?;
+            .ok_or_else(|| bad(format!("{at}/{k}"), format!("station {id} contour point {k} is {q}, expected [u, v] finite numbers"), q, json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}})))?;
         p.push(xy);
     }
     p.dedup_by(|a, b| len2(sub2(*a, *b)) < 1e-12);
@@ -214,14 +214,14 @@ pub fn read(v: &Value, id: &str, i: usize) -> Result<Vec<P2>> {
     if let Some((a, b)) = self_crossing(&p) {
         return Err(Diagnostic::error("spine.selfCrossingContour", id, at,
             format!("station {id} contour crosses itself: edge {a} (points {a}-{}) meets edge {b} (points {b}-{})", (a + 1) % p.len(), (b + 1) % p.len()),
-            "Contour edges must form one non-self-crossing closed section").into());
+            Some(v.clone()), json!({"type":"array","simplePolygon":true})).into());
     }
     let span = p.iter().fold(0.0f64, |m, q| m.max(len2(*q)));
     if area2(&p).abs() < 1e-6 * span * span {
-        return Err(bad(at, format!("station {id} contour encloses no area (twice-area magnitude {}, squared span {})",area2(&p).abs(),span*span), "Contour twice-area magnitude must be at least 0.000001 times squared span"));
+        return Err(bad(at, format!("station {id} contour encloses no area (twice-area magnitude {}, squared span {})",area2(&p).abs(),span*span), v, json!({"type":"array","twiceAreaOverSquaredSpan":{"minimum":1e-6}})));
     }
     if !inside(&p, [0.0, 0.0]) {
-        return Err(bad(at, format!("station {id} contour does not enclose the trunk curve (u = 0, v = 0)"), "The contour must enclose (0,0); u and v are offsets from the curve"));
+        return Err(bad(at, format!("station {id} contour does not enclose the trunk curve (u = 0, v = 0)"), v, json!({"type":"array","encloses":[0,0]})));
     }
     Ok(p)
 }

@@ -1,7 +1,7 @@
 //! Review renders and video, for a recipe or an exported GLB (any LOD).
 use rayon::prelude::*;
-use anyhow::{anyhow, Context, Result};
-use gb_core::Recipe;
+use anyhow::{anyhow, Result};
+use gb_core::{Recipe,diagnostic::Diagnostic};
 use gb_motion::Clip;
 use gb_render::{camera_for, contact_sheet, render, scene::GlbAsset, video, Image, Options, Scene};
 use gb_rig::Asset;
@@ -91,10 +91,13 @@ impl Source {
     pub fn clip_names(&self) -> Vec<String> {
         match self { Source::Asset { clips, .. } => clips.iter().map(|c| c.name.clone()).collect(), Source::Glb { glb, .. } => glb.animation_names() }
     }
+    fn clip_error(&self,clip:&str)->Diagnostic {
+        Diagnostic::error("render.unknownClip","clip","--clip","Selected clip is unavailable",Some(json!(clip)),json!({"enum":self.clip_names()}))
+    }
     pub fn duration(&self, clip: &str) -> Result<f64> {
         match self {
-            Source::Asset { clips, .. } => clips.iter().find(|c| c.name == clip).map(|c| c.duration).ok_or_else(|| anyhow!("no clip {clip}; have {:?}", self.clip_names())),
-            Source::Glb { glb, .. } => glb.animation_duration(clip).ok_or_else(|| anyhow!("no clip {clip}; have {:?}", self.clip_names())),
+            Source::Asset { clips, .. } => clips.iter().find(|c| c.name == clip).map(|c| c.duration).ok_or_else(|| self.clip_error(clip).into()),
+            Source::Glb { glb, .. } => glb.animation_duration(clip).ok_or_else(|| self.clip_error(clip).into()),
         }
     }
     /// Whether a clip ends where it starts. Unmarked GLBs retain loop sampling.
@@ -108,7 +111,7 @@ impl Source {
     fn root_travels(&self, clip: &str, times: &[f64]) -> Result<bool> {
         match self {
             Self::Asset { asset, clips, .. } => {
-                let c = clips.iter().find(|c| c.name == clip).with_context(|| format!("no clip {clip}"))?;
+                let c = clips.iter().find(|c| c.name == clip).ok_or_else(||self.clip_error(clip))?;
                 // Recipe rendering applies the authored root path after skinning.
                 // Match that exact path, without posing or reading the skin here.
                 Ok(times.iter().any(|&t| gb_motion::loose::authored_root_at(c, t)
@@ -125,7 +128,7 @@ impl Source {
     pub fn scene(&self, clip: Option<&str>, t: f64, heat_bone: Option<&str>) -> Result<Scene> {
         match self {
             Source::Asset { asset, clips, scenes, mpu } => {
-                let c = match clip { Some(n) => Some(clips.iter().find(|c| c.name == n).ok_or_else(|| anyhow!("no clip {n}"))?), None => None };
+                let c = match clip { Some(n) => Some(clips.iter().find(|c| c.name == n).ok_or_else(|| self.clip_error(n))?), None => None };
                 let mut s=gb_render::from_asset(asset,c,t,heat_bone)?;
                 if let Some((c,e))=c.and_then(|c|scenes.get(&c.name).map(|e|(c,e))){
                     let mut f=crate::environment::frame(&c.report,t,c.duration)?;
@@ -157,8 +160,10 @@ impl Default for RenderArgs {
 /// parts/joints against the actual source only after accepting the spelling.
 pub(crate) fn validate_view(view: &str, action: &str) -> Result<()> {
     let named = ["part:", "joint:"].iter().any(|p| view.strip_prefix(*p).is_some_and(|n| !n.is_empty()));
-    anyhow::ensure!(gb_render::VIEWS.contains(&view) || named,
-        "unknown {action} view {view:?}. Use {}, part:UID or joint:BONE (rear looks from behind)", gb_render::VIEWS.join(", "));
+    if !(gb_render::VIEWS.contains(&view) || named) {
+        return Err(Diagnostic::error("render.view",action,if action=="video"{"--view"}else{"--views"},"Unknown view",
+            Some(json!(view)),json!({"anyOf":[{"enum":gb_render::VIEWS},{"pattern":"^part:.+$"},{"pattern":"^joint:.+$"}]})).into());
+    }
     Ok(())
 }
 
@@ -641,18 +646,29 @@ pub const MAX_VIDEO_FRAMES: usize = 18_000;
 
 /// A cheap lower-bound check before opening a recipe or allocating images.
 pub(crate) fn validate_video_request(seconds: f64, fps: f64) -> Result<()> {
-    anyhow::ensure!(seconds.is_finite() && seconds>=0.0,"--seconds requested {seconds}; supply a finite nonnegative duration (0 plays at least one loop)");
-    anyhow::ensure!(fps.is_finite() && fps>0.0,"--fps requested {fps}; supply a finite positive frame rate");
+    if !(seconds.is_finite() && seconds>=0.0) {
+        return Err(Diagnostic::error("video.seconds","video","--seconds","Invalid duration",Some(if seconds.is_finite(){json!(seconds)}else{json!(seconds.to_string())}),json!({"type":"number","minimum":0})).into());
+    }
+    if !(fps.is_finite() && fps>0.0) {
+        return Err(Diagnostic::error("video.fps","video","--fps","Invalid frame rate",Some(if fps.is_finite(){json!(fps)}else{json!(fps.to_string())}),json!({"type":"number","exclusiveMinimum":0})).into());
+    }
     let minimum=(seconds*fps).floor();
-    anyhow::ensure!(minimum.is_finite() && minimum <= MAX_VIDEO_FRAMES as f64,
-        "video --seconds {seconds} / --fps {fps}: requested at least {minimum} frames; limit is {MAX_VIDEO_FRAMES} total frames");
+    if !(minimum.is_finite() && minimum<=MAX_VIDEO_FRAMES as f64) {
+        return Err(Diagnostic::error("video.frameBudget","video","--seconds","Requested duration exceeds frame budget",
+            Some(json!({"seconds":seconds,"fps":fps,"frames":if minimum.is_finite(){json!(minimum)}else{json!(minimum.to_string())}})),
+            json!({"frames":{"maximum":MAX_VIDEO_FRAMES}})).into());
+    }
     Ok(())
 }
 
 fn add_video_frames(total: usize, n: f64, clip: &str, seconds: f64, fps: f64) -> Result<usize> {
     let requested=total as f64+n;
-    anyhow::ensure!(n.is_finite() && n >= 1.0 && requested <= MAX_VIDEO_FRAMES as f64,
-        "video clip {clip}: requested {n} frames at --seconds {seconds} / --fps {fps}, at least {requested} total frames; limit is {MAX_VIDEO_FRAMES} total frames (minimum 1 per clip)");
+    if !(n.is_finite() && n>=1.0 && requested<=MAX_VIDEO_FRAMES as f64) {
+        return Err(Diagnostic::error("video.frameBudget",clip,"--seconds","Requested clip frames exceed total video budget or are empty",
+            Some(json!({"seconds":seconds,"fps":fps,"frames":if requested.is_finite(){json!(requested)}else{json!(requested.to_string())},
+                "clipFrames":if n.is_finite(){json!(n)}else{json!(n.to_string())},"priorFrames":total})),
+            json!({"frames":{"maximum":MAX_VIDEO_FRAMES},"clipFrames":{"minimum":1}})).into());
+    }
     Ok(requested as usize)
 }
 
@@ -733,13 +749,19 @@ mod tests {
     #[test]
     fn video_frame_budget_checked_without_rendering() {
         assert!(super::validate_video_request(600.0, 30.0).is_ok());
-        let error = super::validate_video_request(1_000_000.0, 30.0).unwrap_err().to_string();
-        assert!(error.contains("30000000") && error.contains("18000"), "{error}");
+        let error = super::validate_video_request(1_000_000.0, 30.0).unwrap_err();
+        let d=error.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("video.frameBudget","--seconds"));
+        assert_eq!(d.received.as_ref().unwrap()["frames"],json!(30_000_000.));
+        assert_eq!(d.allowed["frames"]["maximum"],18_000);
         // Whole cycles and the extra frame at a non-looping scene endpoint
         // are already reflected in each planned count; accumulate them exactly.
         assert_eq!(super::add_video_frames(12_000, 6_000.0, "second", 200.0, 30.0).unwrap(), 18_000);
-        let error = super::add_video_frames(12_000, 6_001.0, "second", 200.0, 30.0).unwrap_err().to_string();
-        assert!(error.contains("18001") && error.contains("18000") && error.contains("second"), "{error}");
+        let error = super::add_video_frames(12_000, 6_001.0, "second", 200.0, 30.0).unwrap_err();
+        let d=error.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.id.as_str(),d.path.as_str()),("video.frameBudget","second","--seconds"));
+        assert_eq!(d.received.as_ref().unwrap()["frames"],json!(18_001.));
+        assert_eq!(d.allowed["frames"]["maximum"],18_000);
         assert!(super::add_video_frames(0, f64::INFINITY, "huge", 1.0, 30.0).is_err());
     }
 
@@ -991,8 +1013,12 @@ mod tests {
         assert!(a.validate_pictures().is_ok());
         a.clip=Some("walk".into());
         a.frames=8;
-        let e=a.validate_pictures().unwrap_err().to_string();
-        assert!(e.contains("contact sheet")&&e.contains("50331648")&&e.contains("fewer views/frames"),"{e}");
+        let e=a.validate_pictures().unwrap_err();
+        let d=e.downcast_ref::<Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("picture.pixelLimit","--size"));
+        assert_eq!(d.received.as_ref().unwrap()["picture"],"contact sheet");
+        assert!(d.received.as_ref().unwrap()["pixels"].as_u64().unwrap()>50_331_648);
+        assert_eq!(d.allowed["pixels"]["maximum"],50_331_648);
         a.frames=0;assert!(a.validate_pictures().is_err());
         a.frames=1;a.views.clear();assert!(a.validate_pictures().is_err());
     }

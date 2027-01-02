@@ -654,8 +654,11 @@ fn resource_limits_are_enforced() {
     // 1. File byte limit
     let mut lim = Limits::default();
     lim.max_file_bytes = 64;
-    let err = read_fbx_bytes(bytes, &lim).unwrap_err().to_string();
-    assert!(err.contains("max_file_bytes"), "got: {err}");
+    let err = read_fbx_bytes(bytes, &lim).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{err:#}"));
+    assert_eq!((d.code,d.path.as_str()),("fbx.resourceLimit","/limits/max_file_bytes"));
+    assert_eq!(d.received,Some(serde_json::json!(bytes.len())));
+    assert_eq!(d.allowed["maximum"],serde_json::json!(64));
 
     // 2. Allocator memory limit (enforced inside ufbx)
     let mut lim = Limits::default();
@@ -665,20 +668,29 @@ fn resource_limits_are_enforced() {
     // 3. Vertex limit
     let mut lim = Limits::default();
     lim.max_vertices = 2;
-    let err = read_fbx_bytes(bytes, &lim).unwrap_err().to_string();
-    assert!(err.contains("max_vertices"), "got: {err}");
+    let err = read_fbx_bytes(bytes, &lim).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{err:#}"));
+    assert_eq!((d.code,d.path.as_str()),("fbx.resourceLimit","/limits/max_vertices"));
+    assert_eq!(d.received,Some(serde_json::json!(4)));
+    assert_eq!(d.allowed["maximum"],serde_json::json!(2));
 
     // 4. Bone limit
     let mut lim = Limits::default();
     lim.max_bones = 1;
-    let err = read_fbx_bytes(bytes, &lim).unwrap_err().to_string();
-    assert!(err.contains("max_bones"), "got: {err}");
+    let err = read_fbx_bytes(bytes, &lim).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{err:#}"));
+    assert_eq!((d.code,d.path.as_str()),("fbx.resourceLimit","/limits/max_bones"));
+    assert_eq!(d.received,Some(serde_json::json!(2)));
+    assert_eq!(d.allowed["maximum"],serde_json::json!(1));
 
     // 5. Clip length limit
     let mut lim = Limits::default();
     lim.max_clip_seconds = 0.5;
-    let err = read_fbx_bytes(bytes, &lim).unwrap_err().to_string();
-    assert!(err.contains("max_clip_seconds"), "got: {err}");
+    let err = read_fbx_bytes(bytes, &lim).unwrap_err();
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{err:#}"));
+    assert_eq!((d.code,d.path.as_str()),("fbx.resourceLimit","/limits/max_clip_seconds"));
+    assert_eq!(d.received,Some(serde_json::json!(1.0)));
+    assert_eq!(d.allowed["maximum"],serde_json::json!(0.5));
 
     // 6. Node depth limit
     let mut lim = Limits::default();
@@ -1219,8 +1231,11 @@ fn exact_triangle_dedup_respects_every_corner_value_and_reports_unweighted() {
 fn small_caps_refuse_expanded_geometry_morphs_animation_and_output() {
     let quad=skinned_clip_fbx();
     let refuse=|text: &str, limits: Limits, field: &str| {
-        let err=format!("{:#}",read_fbx_bytes(text.as_bytes(),&limits).unwrap_err());
-        assert!(err.contains(field),"{field}: {err}");
+        let err=read_fbx_bytes(text.as_bytes(),&limits).unwrap_err();
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{field}: {err:#}"));
+        assert!(matches!(d.code,"fbx.resourceLimit"|"fbx.invalidLimit"),"{d:?}");
+        assert_eq!(d.path,format!("/limits/{field}"));
+        assert!(d.received.as_ref().unwrap().as_f64().unwrap()>d.allowed["maximum"].as_f64().unwrap());
     };
     // 4 original control points, 6 triangle corners even after dedup.
     refuse(&quad,Limits{max_expanded_vertices:5,..Default::default()},"max_expanded_vertices");
@@ -1320,11 +1335,33 @@ fn picture_and_directory_caps_refuse_tiny_inputs_before_oversized_work() {
     ] {
         let limits = Limits { texture_limits, ..Default::default() };
         let err = p.read(&limits).expect_err(name);
-        let why = format!("{err:#}");
-        assert!(why.contains(name), "{name}: {why}");
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{name}: {err:#}"));
+        let received=d.received.as_ref().unwrap();
+        match name {
+            "max_file_bytes"|"max_total_bytes" => {
+                assert_eq!((d.code,d.path.as_str()),("fbx.textureEncodedLimit","--textures"));
+                assert_eq!(received["bytes"],png.len());
+                assert_eq!(d.allowed["bytes"]["maximum"],png.len()-1);
+            }
+            "max_axis" => {
+                assert_eq!((d.code,d.path.as_str()),("fbx.textureDimensions","/texture_limits/max_axis"));
+                assert_eq!(*received,serde_json::json!([2,2]));
+                assert_eq!(d.allowed["items"]["maximum"],1);
+            }
+            _ => {
+                assert_eq!(d.code,"fbx.textureLimit");
+                assert_eq!(d.path,format!("/texture_limits/{name}"));
+                let maximum=match name {"max_pixels"=>3,"max_decoded_bytes"=>15,"max_dir_entries"=>2,"max_dir_depth"=>1,_=>panic!("{name}")};
+                assert_eq!(d.allowed["maximum"],maximum);
+                assert!(received.as_u64().unwrap()>maximum as u64);
+            }
+        }
     }
     std::fs::write(p.0.join("textures/paint.PNG"), &png).unwrap();
     let limits = Limits { texture_limits: TextureLimits { max_candidates: 1, ..Default::default() }, ..Default::default() };
-    let why = format!("{:#}", p.read(&limits).expect_err("max_candidates"));
-    assert!(why.contains("max_candidates"), "{why}");
+    let err=p.read(&limits).expect_err("max_candidates");
+    let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap_or_else(||panic!("{err:#}"));
+    assert_eq!((d.code,d.path.as_str()),("fbx.textureLimit","/texture_limits/max_candidates"));
+    assert_eq!(d.received,Some(serde_json::json!(2)));
+    assert_eq!(d.allowed["maximum"],1);
 }

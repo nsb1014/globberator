@@ -267,15 +267,17 @@ fn a_foot_stands_on_another_back_and_two_limbs_can_share_a_skin() {
 #[test]
 fn mistakes_are_named() {
     let hold = |more: Value| { let mut op = json!({"id": "h", "op": "hold", "limb": "arm_L", "to": "skin:body", "end": 2}); for (k, v) in more.as_object().unwrap() { op[k] = v.clone(); } op };
-    for (want, more) in [
-        ("no skin called \"back\"; there is body", json!({"to": "skin:back"})),
-        ("moves with what would hold it", json!({"to": "skin:arm_L"})),
-        ("only a hold to \"skin\" has a gap", json!({"to": "bone:bar", "gap": 0.1})),
-        ("the times must increase", json!({"at": [[1, 0, 0, 0], [0.5, 0, 0, 0]]})),
-        ("the times must be within", json!({"at": [[1, 0, 0, 0], [3, 0, 0, 0]]})),
-        ("to slide", json!({"at": [1, 2]}))] {
-        let e = format!("{:#}", build(recipe(json!([hold(more)]), json!({}))).err().unwrap_or_else(|| panic!("{want}: built")));
-        assert!(e.contains(want), "{want}: {e}");
+    for (more,code,suffix,received) in [
+        (json!({"to":"skin:back"}),"motion.holdUnknownSkin","to",json!("skin:back")),
+        (json!({"to":"skin:arm_L"}),"motion.holdSelfSkin","to",json!({"target":"skin:arm_L","triangles":0})),
+        (json!({"to":"bone:bar","gap":0.1}),"motion.holdGap","gap",json!(0.1)),
+        (json!({"at":[[1,0,0,0],[0.5,0,0,0]]}),"motion.holdPathOrder","at/1/0",json!(0.5)),
+        (json!({"at":[[1,0,0,0],[3,0,0,0]]}),"motion.holdPathTime","at",json!({"first":1.0,"last":3.0})),
+        (json!({"at":[1,2]}),"motion.holdPath","at",json!([1,2])),
+    ] {
+        let e=build(recipe(json!([hold(more)]),json!({}))).err().unwrap();
+        let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,code);
+        assert_eq!(d.path,format!("/motion/clips/grip/ops/0/{suffix}"));assert_eq!(d.received,Some(received));
     }
 }
 

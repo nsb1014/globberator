@@ -94,8 +94,9 @@ fn mistakes_are_named() {
         (json!({"a": {"colour": [1, 0, 0]}}), "colour"),
         (json!({"a": {"pattern": "scales", "size": 0.0002}}), "Raise size"),
     ] {
-        let e = format!("{:#}", build(&recipe(m)).err().unwrap());
-        assert!(e.contains(say) && e.contains("material"), "{e}");
+        let e=build(&recipe(m.clone())).err().unwrap();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        let (code,path)=match say {"no pattern"=>("recipe.invalidField","/material/a/pattern"),"needs a size"=>("recipe.invalidField","/material/a/size"),"from 0 to 1"=>("recipe.invalidField","/material/a/color"),"does nothing without tiles"=>("recipe.invalidField","/material/a/size"),"changes nothing"=>("recipe.invalidField","/material/a"),"aoStrength must be a number from 0 to 1"=>("recipe.invalidField","/material/a/aoStrength"),"a material layer is an object"=>("recipe.invalidField","/material/aoStrength"),"no region \"tusk\""=>("recipe.invalidField","/material/a/on"),"without a mask"=>("recipe.invalidField","/material/a/falloff"),"colour"=>("recipe.unknownField","/material/a/colour"),_=>("material.tileBudget","/material/a/size")};
+        assert_eq!((d.code,d.path.as_str()),(code,path));assert!(d.allowed.is_object());if say=="needs a size" {assert!(d.received.is_none());}else if say=="Raise size"{assert!(d.received.as_ref().unwrap()["tiles"].as_f64().unwrap()>d.allowed["tiles"]["maximum"].as_f64().unwrap());}else{assert!(d.received.is_some());}
     }
 }
 
@@ -155,8 +156,8 @@ fn a_texel_that_misses_the_clay_is_painted_too() {
     let surface = gb_game::bake::surfaces(&asset);
     let mut coat = gb_game::material::Coat::new(&asset, &surface, asset.bones.len(), 1.0, asset.ground).unwrap();
     let maps = gb_game::bake_maps(&gb_game::bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, host: asset.indices.len(), host_vertices: asset.vertex_count(), surface: &surface }, &lods[0], 256, 4, 0.85, coat.as_mut()).unwrap();
-    let invalid = gb_game::bake_maps(&gb_game::bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, host: asset.indices.len(), host_vertices: asset.vertex_count(), surface: &surface }, &lods[0], 256, 1025, 0.85, coat.as_mut()).err().expect("unsafe direct bake allocation was accepted").to_string();
-    assert!(invalid.contains("--ao-rays") && invalid.contains("1025") && invalid.contains("1024"), "{invalid}");
+    let invalid = gb_game::bake_maps(&gb_game::bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, host: asset.indices.len(), host_vertices: asset.vertex_count(), surface: &surface }, &lods[0], 256, 1025, 0.85, coat.as_mut()).err().expect("unsafe direct bake allocation was accepted");
+    let d=invalid.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("build.aoRaysRange","--ao-rays"));assert_eq!(d.received.as_ref(),Some(&json!(1025)));assert_eq!(d.allowed["maximum"],1024);
     assert!(maps.stats["missRate"] == 1.0 && maps.stats["unmappedTexels"].as_u64().unwrap() > 1000, "{}", maps.stats);
     assert!(maps.color.chunks_exact(4).all(|c| c[0] < 5 && c[1] > 250 && c[2] < 5));
     assert!(maps.orm.chunks_exact(4).all(|o| o[0]==255), "fallback AO did not receive the layer");
@@ -182,8 +183,7 @@ fn patches_break_a_layer_up_by_their_share_and_streaks_run_down() {
     let change = |d: [f64; 3]| (0..400).map(|i| { let p = [0.013 * (i % 20) as f64, 0.017 * (i / 20) as f64, 0.011 * (i % 7) as f64]; (cover.weight(p, "body") - cover.weight([p[0] + d[0], p[1] + d[1], p[2] + d[2]], "body")).abs() }).sum::<f64>();
     assert!(change([0.02, 0.0, 0.0]) > 3.0 * change([0.0, 0.02, 0.0]));
     for (patches, says) in [(json!({}), "patches need a size"), (json!({"size": 0.1, "shares": 1}), "shares"), (json!({"size": 0.1, "along": [0, 0, 0]}), "along is a direction")] {
-        let e = format!("{:#}", build(&recipe(json!({"blotch": {"color": [1, 0, 0], "patches": patches}}))).err().expect("it built"));
-        assert!(e.contains(says), "{e}");
+        let e=build(&recipe(json!({"blotch":{"color":[1,0,0],"patches":patches}}))).err().expect("it built");let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();let (code,field)=match says{"patches need a size"=>("recipe.invalidField","size"),"shares"=>("recipe.unknownField","shares"),_=>("recipe.invalidField","along")};assert_eq!(d.code,code);assert_eq!(d.path,format!("/material/blotch/patches/{field}"));assert!(d.allowed.is_object());
     }
 }
 

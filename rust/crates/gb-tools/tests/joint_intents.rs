@@ -118,11 +118,10 @@ fn missing_geometric_axis_is_unresolved_not_free_and_conflicting_exact_binding_r
     assert!(matches!(row.intent.effective_rotation(),Limit::Zero));
     v["rig"]["constraints"][&l.bones[0]]=json!({"type":"free","forward":[0,0,1],"up":[0,1,0]});
     let r=Recipe::from_value(v).unwrap();let a=gb_rig::assemble(&r,&Default::default()).unwrap();
-    let e=JointTable::new(&a,&r).unwrap_err().to_string();
-    assert!(e.contains("conflicting rotation declaration"),"{e}");
+    let e=JointTable::new(&a,&r).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"rig.conflictingRotation");assert!(d.received.is_some());
     let mut bad=fixture();bad["rig"]["constraints"]["not_a_real_joint"]=json!({"type":"fixed"});
     let r=Recipe::from_value(bad).unwrap();let a=gb_rig::assemble(&r,&Default::default()).unwrap();
-    assert!(JointTable::new(&a,&r).unwrap_err().to_string().contains("unknown resolved bone"));
+    let e=JointTable::new(&a,&r).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"rig.unknownJoint");assert_eq!(d.received.as_ref(),Some(&json!("not_a_real_joint")));
 }
 #[test]
 fn placed_part_linear_slide_and_surface_glide_are_distinct_coordinates(){
@@ -159,8 +158,8 @@ fn placed_part_linear_slide_and_surface_glide_are_distinct_coordinates(){
     let mut competing=v.clone();
     competing["rig"]["constraints"][&p.bone]=json!({"translation":[[0,1],[0,0],[0,0]]});
     let r=Recipe::from_value(competing).unwrap();
-    assert!(JointTable::new(&a,&r).unwrap_err().to_string().contains("conflicting direct translation"));
+    let e=JointTable::new(&a,&r).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"rig.conflictingSlide");assert!(d.received.is_some());
     v["rig"]["constraints"][&a.layout.glides[0].carrier]=json!({"type":"free","forward":[0,0,1],"up":[0,1,0]});
     let r=Recipe::from_value(v).unwrap();
-    assert!(JointTable::new(&a,&r).unwrap_err().to_string().contains("competing direct carrier intent"));
+    let e=JointTable::new(&a,&r).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"rig.conflictingGlide");assert!(d.received.is_some());
 }

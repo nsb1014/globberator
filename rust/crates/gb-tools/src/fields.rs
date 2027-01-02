@@ -1,5 +1,5 @@
 //! Exact, standalone lookup of the parser-owned field facts. No recipe I/O.
-use anyhow::{anyhow, bail, ensure, Context, Result};
+use anyhow::{anyhow, ensure, Context, Result};
 use gb_core::field_fact::{FieldAlias, FieldFact, FieldGroup};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -315,8 +315,7 @@ impl Registry {
     fn describe(&self, path: &str) -> Result<Value> {
         let written = if self.known(path) { None } else { self.written(path) };
         if let Some(Written::Ambiguous(paths)) = &written {
-            bail!("no exact field lookup for {path:?}; ambiguous written path; use one exact field path: {}.",
-                paths.join(", "));
+            return Err(gb_core::diagnostic::Diagnostic::error("field.ambiguous","describe","--field",format!("no exact field lookup for {path:?}; ambiguous written path; use one exact field path: {}.",paths.join(", ")),Some(json!(path)),json!({"enum":paths})).into());
         }
         let canonical = match &written {
             Some(Written::Known(at)) => at.as_str(),
@@ -328,15 +327,14 @@ impl Registry {
             let mut tried = path.to_owned();
             if let Some(Written::Missing { at, tail }) = &written {
                 if let Some((kinds, paths)) = self.required_op_kind(at, tail) {
-                    bail!("no exact field lookup for {path:?}; put the op's kind after ops: {at}.KIND.{tail}, where KIND is {}; try {}.",
-                        kinds.join(", "), paths.join(", "));
+                    return Err(gb_core::diagnostic::Diagnostic::error("field.missingKind","describe","--field",format!("no exact field lookup for {path:?}; put the op's kind after ops: {at}.KIND.{tail}, where KIND is {}; try {}.",kinds.join(", "),paths.join(", ")),Some(json!(path)),json!({"enum":paths,"kind":kinds,"pattern":format!("{at}.KIND.{tail}")})).into());
                 }
                 tried = format!("{at}.{tail}");
             }
             let suggestions = self.suggestions(&tried);
             let hint = if suggestions.is_empty() { String::new() }
                 else { format!("; try {}", suggestions.join(", ")) };
-            bail!("no exact field lookup for {path:?}{hint}. Other descriptions remain available through describe --part and help.");
+            return Err(gb_core::diagnostic::Diagnostic::error("field.unknown","describe","--field",format!("no exact field lookup for {path:?}{hint}. Other descriptions remain available through describe --part and help."),Some(json!(path)),json!({"type":"string","format":"known-field-path","suggestions":suggestions})).into());
         }
         let mut value = json!({"field": canonical});
         if let Some(f) = fact {
@@ -438,8 +436,9 @@ pub(crate) fn canonical(path: &str) -> Result<Option<String>> {
 
 
 pub(crate) fn describe(path: &str) -> Result<Value> {
-    ensure!(!path.is_empty() && path.len() <= 256 && !path.chars().any(char::is_whitespace),
-        "describe --field needs one exact path (up to 256 characters), e.g. motion.clips.rootMotion");
+    if path.is_empty() || path.len()>256 || path.chars().any(char::is_whitespace) {
+        return Err(gb_core::diagnostic::Diagnostic::error("field.invalidPath","describe","--field","expected one exact field path",Some(json!(path)),json!({"type":"string","minLength":1,"maxLength":256,"pattern":"^\\S+$"})).into());
+    }
     registry()?.describe(path)
 }
 
@@ -540,12 +539,12 @@ mod tests {
     #[test]
     fn wrong_paths_suggest_known_variants_or_siblings_without_selecting() {
         let r=registry().unwrap();
-        let missing=r.describe("motion.clips.ops.at").unwrap_err().to_string();
+        let missing=r.describe("motion.clips.ops.at").unwrap_err().downcast::<gb_core::diagnostic::Diagnostic>().unwrap();
         for p in ["motion.clips.ops.hold.at","motion.clips.ops.plant.at","motion.clips.ops.release.at"] {
-            assert!(missing.contains(p),"{missing}");
+            assert!(missing.allowed["enum"].as_array().unwrap().contains(&json!(p)),"{missing:?}");
         }
-        let typo=r.describe("motion.clips.ops.hold.gpa").unwrap_err().to_string();
-        assert!(typo.contains("motion.clips.ops.hold.gap"),"{typo}");
+        let typo=r.describe("motion.clips.ops.hold.gpa").unwrap_err().downcast::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!(typo.code,"field.unknown");assert!(typo.allowed["suggestions"].as_array().unwrap().contains(&json!("motion.clips.ops.hold.gap")));
         let literal=r.describe("motion.clips.tracks.bone:NAME.rotation.keys").unwrap();
         assert!(literal["fact"].is_string());
         let hold=r.describe("motion.clips.ops.hold").unwrap();
@@ -590,19 +589,19 @@ mod tests {
     #[test]
     fn written_paths_do_not_guess_a_missing_kind_or_repair_typos() {
         let r=registry().unwrap();
-        let op=r.describe("motion.clips.sway.ops[0].limb").unwrap_err().to_string();
-        assert!(op.contains("put the op's kind after ops: motion.clips.ops.KIND.limb"), "{op}");
+        let op=r.describe("motion.clips.sway.ops[0].limb").unwrap_err().downcast::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!(op.code,"field.missingKind");assert_eq!(op.allowed["pattern"],"motion.clips.ops.KIND.limb");
         for &kind in r.children["motion.clips.ops.op"].keys() {
             let p=format!("motion.clips.ops.{kind}.limb");
-            assert_eq!(op.contains(&p), r.known(&p), "{kind}: {op}");
+            assert_eq!(op.allowed["enum"].as_array().unwrap().contains(&json!(p)),r.known(&p),"{kind}: {op:?}");
         }
-        let short=r.describe("hold.at").unwrap_err().to_string();
-        assert!(short.contains("motion.clips.ops.hold.at"), "{short}");
-        let typo=r.describe("motion.clips.rootMoton").unwrap_err().to_string();
-        assert!(typo.contains("motion.clips.rootMotion"), "{typo}");
-        let outside=r.describe("unmigrated.radii").unwrap_err().to_string();
+        let short=r.describe("hold.at").unwrap_err().downcast::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert!(short.allowed["suggestions"].as_array().unwrap().contains(&json!("motion.clips.ops.hold.at")));
+        let typo=r.describe("motion.clips.rootMoton").unwrap_err().downcast::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert!(typo.allowed["suggestions"].as_array().unwrap().contains(&json!("motion.clips.rootMotion")));
+        let outside=r.describe("unmigrated.radii").unwrap_err().downcast::<gb_core::diagnostic::Diagnostic>().unwrap();
         assert_eq!(r.describe("limbs.radii").unwrap()["field"], "limbs.radii");
-        assert!(!outside.contains("; try ") && !outside.contains("motion.clips"), "{outside}");
+        assert_eq!(outside.allowed["suggestions"],json!([]));
         for invalid in [
             "motion.0.clips.rootMotion",
             "motion.clips[0].rootMotion",
@@ -643,10 +642,10 @@ mod tests {
             FieldGroup::new("motion.clips.scene",OBJS), FieldGroup::new("motion.clips.scene.objects",SHAPES),
             FieldGroup::new("motion.clips.objects",SHAPE), FieldGroup::new("motion.clips.objects.shape",KEYS),
         ]).unwrap();
-        let e=r.describe("motion.clips.scene.objects.shape.keys").unwrap_err().to_string();
-        assert!(e.contains("ambiguous written path"),"{e}");
+        let e=r.describe("motion.clips.scene.objects.shape.keys").unwrap_err().downcast::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!(e.code,"field.ambiguous");
         for p in ["motion.clips.scene.objects.keys","motion.clips.objects.shape.keys"] {
-            assert!(e.contains(p),"{e}");
+            assert!(e.allowed["enum"].as_array().unwrap().contains(&json!(p)),"{e:?}");
         }
     }
 
@@ -691,8 +690,8 @@ mod tests {
         ]).unwrap();
         assert_eq!(r.describe("/a/items/0/height").unwrap()["field"], "a.items.one.height");
         assert_eq!(r.describe("a.items.two.radius").unwrap()["field"], "a.items.two.radius");
-        let e=r.describe("/a/items/0/radius").unwrap_err().to_string();
-        assert!(e.contains("ambiguous written path") && e.contains("a.items.one.radius") && e.contains("a.items.two.radius"),"{e}");
+        let e=r.describe("/a/items/0/radius").unwrap_err().downcast::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!(e.code,"field.ambiguous");assert_eq!(e.allowed["enum"],json!(["a.items.one.radius","a.items.two.radius"]));
         assert!(r.describe("/a/items/0/1/height").is_err());
         assert!(r.describe("a.items.unknown").is_err());
     }
@@ -740,11 +739,11 @@ mod tests {
         }
         assert_eq!(r.describe("/sculpt/ops/0/pinch").unwrap()["field"], "sculpt.ops.pinch");
         assert!(r.describe("/sculpt/ops/0/op/strength").is_err());
-        let e=r.describe("/parts/0/params/shapes/2/r").unwrap_err().to_string();
+        let e=r.describe("/parts/0/params/shapes/2/r").unwrap_err().downcast::<gb_core::diagnostic::Diagnostic>().unwrap();
         for p in ["parts.params.prims.shapes.cone.r","parts.params.prims.shapes.sweep.r"] {
-            assert!(e.contains(p),"{e}");
+            assert!(e.allowed["enum"].as_array().unwrap().contains(&json!(p)),"{e:?}");
         }
-        assert!(e.contains("ambiguous written path"),"{e}");
+        assert_eq!(e.code,"field.ambiguous");
         for path in ["/parts/0/params/rails/0/from/joint","/limbs/2/connect/0/1/mode",
             "body.params.radial_body.shapes.plate.length"] {
             assert!(r.describe(path).is_err(), "{path}");

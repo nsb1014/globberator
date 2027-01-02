@@ -87,8 +87,8 @@ pub struct Ctx<'a> {
 
 const IDENTITY: [V3; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
-fn err(code: &'static str, id: &str, path: String, message: String, fix: &str) -> anyhow::Error {
-    Diagnostic::error(code, id, path, message, fix).into()
+fn err(code: &'static str, id: &str, path: String, message: String, received: Option<Value>, allowed: Value) -> anyhow::Error {
+    Diagnostic::error(code, id, path, message, received, allowed).into()
 }
 
 fn apply(axes: &[V3; 3], v: V3) -> V3 { add(add(scale(axes[0], v[0]), scale(axes[1], v[1])), scale(axes[2], v[2])) }
@@ -107,34 +107,34 @@ pub fn surfaces(v: &Value) -> Vec<String> {
 /// Every key, kind and value problem of an anchor object, before resolving it.
 pub fn validate(v: &Value, path: &str, id: &str) -> Result<()> {
     let Some(o) = v.as_object() else {
-        return Err(err("recipe.invalidField", id, path.into(), "an anchor is an object".into(), "Write {\"joint\": NAME} or a station, socket or surface anchor"));
+        return Err(err("recipe.invalidField", id, path.into(), "an anchor is an object".into(), Some(v.clone()), serde_json::json!({"type":"object"})));
     };
     for k in o.keys() {
         if !KEYS.contains(&k.as_str()) {
             return Err(err("recipe.unknownField", id, format!("{path}/{}", gb_core::diagnostic::pointer(k)), format!("an anchor has no field {k:?}"),
-                "Use joint, station, socket or surface, with at, side and from"));
+                Some(serde_json::json!(k)), serde_json::json!({"enum":KEYS})));
         }
     }
     let kinds: Vec<&str> = KINDS.iter().copied().filter(|k| o.contains_key(*k)).collect();
     if kinds.len() != 1 {
         return Err(err("rig.invalidAnchor", id, path.into(), format!("an anchor names exactly one of joint, station, socket or surface (found {})", if kinds.is_empty() { "none".into() } else { kinds.join(", ") }),
-            "Keep one of joint, station, socket or surface"));
+            Some(v.clone()), crate::sculpt::one_of_fields(&KINDS)));
     }
     if let Some(at) = v.get("at") {
         if json::v3(at).filter(|p| at.as_array().is_some_and(|a| a.len() == 3) && p.iter().all(|x| x.is_finite())).is_none() {
-            return Err(err("recipe.invalidField", id, format!("{path}/at"), "at must be [x, y, z]".into(), "Supply a finite local offset"));
+            return Err(err("recipe.invalidField", id, format!("{path}/at"), "at must be [x, y, z]".into(), Some(at.clone()), crate::sculpt::vector_schema(3)));
         }
     }
     if let Some(side) = v.get("side") {
         if !matches!(side.as_str(), Some("L" | "R" | "center")) {
-            return Err(err("recipe.invalidField", id, format!("{path}/side"), "side is L, R or center".into(), "Pick L, R or center"));
+            return Err(err("recipe.invalidField", id, format!("{path}/side"), "side is L, R or center".into(), Some(side.clone()), serde_json::json!({"enum":["L","R","center"]})));
         }
     }
     if kinds[0] == "surface" {
-        let from = v.get("from").ok_or_else(|| err("rig.invalidAnchor", id, path.into(), "a surface anchor needs from: the anchor it projects".into(), "Add from: {\"joint\": NAME}"))?;
+        let from = v.get("from").ok_or_else(|| err("rig.invalidAnchor", id, format!("{path}/from"), "a surface anchor needs from: the anchor it projects".into(), None, serde_json::json!({"type":"object"})))?;
         validate(from, &format!("{path}/from"), id)?;
     } else if v.get("from").is_some() {
-        return Err(err("rig.invalidAnchor", id, format!("{path}/from"), "only a surface anchor takes from".into(), "Remove from"));
+        return Err(err("rig.invalidAnchor", id, format!("{path}/from"), "only a surface anchor takes from".into(), v.get("from").cloned(), serde_json::json!({"not":{}})));
     }
     Ok(())
 }
@@ -156,12 +156,11 @@ fn named(ctx: &Ctx, v: &Value, kind: &str, path: &str, id: &str, suffix: &str, e
     let _ = ctx;
     sided(name, suffix, json::s(v, "side"), exists).map_err(|why| match why {
         "ambiguous" => err("rig.ambiguousAnchor", id, format!("{path}/{kind}"), format!("{name} is paired ({name}_L, {name}_R) and this feature is centred"),
-            "The anchor requires explicit side L or R unless the feature is in mirrored context"),
+            v.get(kind).cloned(), serde_json::json!({"description":"explicit side L or R or a mirrored feature context"})),
         _ => {
-            let mut known = list();
-            known.truncate(12);
+            let known = list();
             err("rig.unknownAnchor", id, format!("{path}/{kind}"), format!("no {kind} {name}{}", if suffix.is_empty() { String::new() } else { format!(" (side {suffix})") }),
-                &format!("Name an existing {kind}: {}", known.join(", ")))
+                v.get(kind).cloned(), serde_json::json!({"enum":known}))
         }
     })
 }
@@ -202,9 +201,9 @@ pub fn resolve(ctx: &Ctx, v: &Value, path: &str, id: &str, suffix: &str) -> Resu
         return Ok(Anchor { kind: "joint", target: name.clone(), point, axes, bone: name.clone(), weights: vec![(name, 1.0)], path: path.into() });
     }
     if let Some(st) = json::s(v, "station") {
-        let sp = ctx.spine.ok_or_else(|| err("rig.unknownAnchor", id, format!("{path}/station"), "this recipe has no trunk stations".into(), "Anchor on a joint or socket"))?;
+        let sp = ctx.spine.ok_or_else(|| err("rig.unknownAnchor", id, format!("{path}/station"), "this recipe has no trunk stations".into(), Some(serde_json::json!(st)), serde_json::json!({"not":{}})))?;
         let arc = sp.arc_of(st).map_err(|_| err("rig.unknownAnchor", id, format!("{path}/station"), format!("no station {st}"),
-            "Name a station id from the spine"))?;
+            Some(serde_json::json!(st)), serde_json::json!({"description":"existing spine station id"})))?;
         let f = sp.frame_at_arc(arc);
         let axes = [f.lateral, f.up, f.tangent];
         let point = add(f.center, offset(&axes, at, right));
@@ -238,7 +237,7 @@ pub fn resolve(ctx: &Ctx, v: &Value, path: &str, id: &str, suffix: &str) -> Resu
     let side_suffix = match json::s(v, "side") { Some("L") => "_L", Some("R") => "_R", Some(_) => "", None => suffix };
     let prims = (ctx.surface)(host, side_suffix).or_else(|| (ctx.surface)(host, "")).filter(|p| !p.is_empty())
         .ok_or_else(|| err("rig.unknownAnchor", id, format!("{path}/surface"), format!("no surface {host} laid out before this feature"),
-            "Name body, or a part, limb or tree listed before it"))?;
+            Some(serde_json::json!(host)), serde_json::json!({"description":"surface with previously laid out clay"})))?;
     let sdf = |p: V3| prims.iter().filter(|q| !q.subtract).map(|q| q.sdf(p)).fold(f64::INFINITY, f64::min);
     let mut p = from.point;
     let h = 1e-5;
@@ -251,7 +250,7 @@ pub fn resolve(ctx: &Ctx, v: &Value, path: &str, id: &str, suffix: &str) -> Resu
         p = sub(p, scale(g, d / (gl * gl)));
     }
     if sdf(p).abs() > 1e-4 || !p.iter().all(|c| c.is_finite()) {
-        return Err(err("rig.unknownAnchor", id, format!("{path}/surface"), format!("could not project onto {host}'s surface"), "Start the projection from a nearer anchor"));
+        return Err(err("rig.unknownAnchor", id, format!("{path}/surface"), format!("could not project onto {host}'s surface"), Some(serde_json::json!({"surface":host,"from":from.point})), serde_json::json!({"description":"surface projection residual at most 1e-4 and finite position"})));
     }
     let owner = prims.iter().filter(|q| !q.subtract).min_by(|a, b| a.sdf(p).partial_cmp(&b.sdf(p)).unwrap()).unwrap();
     let weights = match &owner.owner { Owner::Bone(b) => vec![(b.clone(), 1.0)], Owner::Weights(f) => f(p), Owner::None => from.weights.clone() };

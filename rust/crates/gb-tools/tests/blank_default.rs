@@ -30,8 +30,7 @@ fn default_is_the_blank_template_with_no_clips() {
 
     // Explicitly requesting the removed quadruped starter must fail clearly without writing output.
     let removed = tmp.join("removed_quad.json");
-    let err = format!("{:#}", cli(&["new", "--template", "quadruped", "--out", removed.to_str().unwrap()]).unwrap_err());
-    assert!(err.contains("was removed") && err.contains("new --template blank"), "{err}");
+    let err=cli(&["new", "--template", "quadruped", "--out", removed.to_str().unwrap()]).unwrap_err();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("recipe.removedTemplate","--template"));assert_eq!(d.received.as_ref(),Some(&json!("quadruped")));assert_eq!(d.allowed["enum"],json!(["blank"]));
     assert!(!removed.exists(), "removed quadruped starter must not write a recipe");
 
     let usage = gb_tools::actions::usage();
@@ -143,7 +142,7 @@ fn stale_invalid_and_missing_host_edits_fail_atomically() {
         "shapes": [{"type": "cone", "a": [0, 0, 0], "b": [0, 0.1, 0], "r": [0.03, 0.01]}]}}));
     let d = fails_atomically(&blank, &out, &["attach", b, fin.to_str().unwrap(), "--on", "MISSING", "--out", o]);
     assert_eq!(d["code"], "rig.unknownHost");
-    assert!(d["message"].as_str().unwrap().contains("MISSING"), "{d}");
+    assert_eq!(d["received"],"MISSING");
 }
 
 #[test]
@@ -154,14 +153,14 @@ fn unknown_fields_and_other_formats_are_refused_and_write_nothing() {
     for (name, key, value, code) in [("odd", "colour", json!("red"), "recipe.unknownField"), ("newer", "version", json!(2), "recipe.unsupportedVersion"),
         ("other", "format", json!("something.else"), "recipe.format"), ("old", "format", json!("globberator3js.recipe"), "recipe.oldFormat")] {
         let mut r = blank.clone();
-        r[key] = value;
+        r[key] = value.clone();
         let path = tmp.join(format!("{name}.json"));
         write_json(&path, &r);
         let out = tmp.join(format!("{name}-build"));
         let d = fails_atomically(&path, &out, &["build", path.to_str().unwrap(), "--out", out.to_str().unwrap()]);
         assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some(code), Some(format!("/{key}").as_str())), "{name}");
         // The old format reports the accepted header and changed semantics.
-        if name == "old" { for says in ["\"format\": \"globberator.recipe\"", "\"version\": 1", "mount.frame=\"world\"", "roll", "trunk-local axes"] { assert!(d["fix"].as_str().unwrap().contains(says), "{d}"); } }
+        assert_eq!(d["received"],if name=="odd" {json!(key)} else {value}); if name=="old" { assert_eq!(d["allowed"]["const"],"globberator.recipe"); }
     }
 }
 
@@ -210,8 +209,7 @@ fn removed_examples_have_exact_field_paths_and_no_public_route() {
 #[test]
 fn a_removed_template_is_named_and_writes_nothing() {
     let out = scratch("blank-removed").join("q.json");
-    let err = format!("{:#}", cli(&["new", "--template", "quadruped", "--out", out.to_str().unwrap()]).unwrap_err());
-    assert!(err.contains("was removed") && err.contains("new --template blank"), "{err}");
+    let err=cli(&["new", "--template", "quadruped", "--out", out.to_str().unwrap()]).unwrap_err();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("recipe.removedTemplate","--template"));assert_eq!(d.received.as_ref(),Some(&json!("quadruped")));assert_eq!(d.allowed["enum"],json!(["blank"]));
     assert!(!out.exists());
 }
 

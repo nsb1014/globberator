@@ -43,8 +43,8 @@ pub struct Body {
     pub joint_table:gb_rig::joint_limits::JointTable,
 }
 
-fn invalid(code: &'static str, id: &str, path: String, message: String, fix: &str) -> anyhow::Error {
-    Diagnostic::error(code, id, path, message, fix).into()
+fn invalid(code: &'static str, id: &str, path: String, message: String, received: Option<Value>, allowed: Value) -> anyhow::Error {
+    Diagnostic::error(code, id, path, message, received, allowed).into()
 }
 
 impl Body {
@@ -71,7 +71,7 @@ impl Body {
 
     fn index(&self, name: &str, path: &str) -> Result<usize> {
         self.names.iter().position(|n| n == name).ok_or_else(|| invalid("rig.unknownJoint", name, path.into(),
-            format!("no bone {name}"), "Name a bone from rig resolve"))
+            format!("no bone {name}"), Some(json!(name)), json!({"enum":self.names})))
     }
 
     fn descendants(&self, i: usize) -> BTreeSet<usize> {
@@ -129,7 +129,7 @@ enum Aim { Point(V3), Bone(usize) }
 fn aim(body: &Body, v: &Value, path: &str) -> Result<Aim> {
     if let Some(name) = v.as_str() { return Ok(Aim::Bone(body.index(name, path)?)); }
     let p = j::v3(v).filter(|p| v.as_array().is_some_and(|a| a.len() == 3) && p.iter().all(|x| x.is_finite()))
-        .ok_or_else(|| invalid("recipe.invalidField", "reach", path.into(), format!("{path} must be [x, y, z] or a bone name"), "Supply a point or bone"))?;
+        .ok_or_else(|| invalid("recipe.invalidField", "reach", path.into(), format!("{path} must be [x, y, z] or a bone name"), Some(v.clone()), json!({"anyOf":[{"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}},{"enum":body.names}]})))?;
     Ok(Aim::Point(p))
 }
 
@@ -154,19 +154,19 @@ fn chain_of(body: &Body, s: &Value, path: &str) -> Result<Vec<usize>> {
             match body.parent[*c.last().unwrap()] {
                 Some(p) => c.push(p),
                 None => return Err(invalid("rig.invalidChain", &body.names[to], format!("{path}/from"),
-                    format!("{} is not an ancestor of {}", body.names[from], body.names[to]), "Choose from above to")),
+                    format!("{} is not an ancestor of {}", body.names[from], body.names[to]), Some(json!(body.names[from])), json!({"relation":"from is ancestor of to","to":body.names[to]}))),
             }
         }
         c.reverse();
         c
     };
     if chain.len() < 2 {
-        return Err(invalid("rig.invalidChain", "reach", format!("{path}/chain"), "a chain needs two or more joints".into(), "The chain requires at least two joints"));
+        return Err(invalid("rig.invalidChain", "reach", format!("{path}/chain"), "a chain needs two or more joints".into(), Some(json!(chain.len())), json!({"minimum":2})));
     }
     for (k, w) in chain.windows(2).enumerate() {
         if body.parent[w[1]] != Some(w[0]) {
             return Err(invalid("rig.invalidChain", &body.names[w[1]], format!("{path}/chain/{}", k + 1),
-                format!("{} is not a child of {}", body.names[w[1]], body.names[w[0]]), "List a parent-to-child chain"));
+                format!("{} is not a child of {}", body.names[w[1]], body.names[w[0]]), Some(json!(body.names[w[1]])), json!({"relation":"direct child","parent":body.names[w[0]]})));
         }
     }
     Ok(chain)
@@ -396,10 +396,10 @@ pub fn reach(recipe: &Recipe, spec: &Value) -> Result<Value> {
         let path = format!("/angles/{}", gb_core::diagnostic::pointer(name));
         let i = body.index(name, &path)?;
         let Limit::Hinge { axis, min, max, reference } = body.limits[i] else {
-            return Err(invalid("rig.invalidPose", name, path, format!("{name} has no hinge limit to pose by angle"), "Angle posing requires a hinge limit"));
+            return Err(invalid("rig.invalidPose", name, path, format!("{name} has no hinge limit to pose by angle"), Some(v.clone()), json!({"requiresLimit":"hinge"})));
         };
         let want = match v { Value::String(s) if s == "min" => min, Value::String(s) if s == "max" => max,
-            x => x.as_f64().map(|d| d.to_radians() - reference).ok_or_else(|| invalid("recipe.invalidField", name, path.clone(), "an angle is degrees, min or max".into(), "Supply degrees"))? };
+            x => x.as_f64().map(|d| d.to_radians() - reference).ok_or_else(|| invalid("recipe.invalidField", name, path.clone(), "an angle is degrees, min or max".into(), Some(x.clone()), json!({"anyOf":[{"type":"number"},{"enum":["min","max"]}]})))? };
         let (q, h, act) = project(&body.limits[i], ID, want);
         pose.q[i] = q;
         pose.hinge[i] = h;
@@ -420,7 +420,7 @@ pub fn reach(recipe: &Recipe, spec: &Value) -> Result<Value> {
         let pole = s.get("pole").map(|p| aim(&body, p, &format!("{path}/pole"))).transpose()?;
         let solver = j::s(s, "solver").unwrap_or("auto").to_string();
         if !matches!(solver.as_str(), "auto" | "twoLink" | "iterative") {
-            return Err(invalid("recipe.invalidField", "reach", format!("{path}/solver"), format!("solver {solver}"), "Use auto, twoLink or iterative"));
+            return Err(invalid("recipe.invalidField", "reach", format!("{path}/solver"), format!("solver {solver}"), Some(json!(solver)), json!({"enum":["auto","twoLink","iterative"]})));
         }
         let iterations = s["iterations"].as_u64().unwrap_or(200).clamp(1, 10_000) as usize;
         let tolerance = j::f(s, "tolerance", 1e-5).max(1e-12);
@@ -439,13 +439,13 @@ pub fn reach(recipe: &Recipe, spec: &Value) -> Result<Value> {
         for &i in &s.chain[..s.chain.len() - 1] {
             if let Some(other) = driven.insert(i, k) {
                 return Err(invalid("rig.contradiction", &body.names[i], format!("{}/chain", s.path),
-                    format!("{} is driven by solves {other} and {k}", body.names[i]), "Each joint may be driven by at most one solve"));
+                    format!("{} is driven by solves {other} and {k}", body.names[i]), Some(json!([other,k])), json!({"maxItems":1})));
             }
         }
         for a in std::iter::once(&s.target).chain(s.pole.iter()) {
             if let Aim::Bone(b) = a { if moves[k].contains(b) {
                 return Err(invalid("rig.cycle", &body.names[*b], s.path.clone(),
-                    format!("dependency loop: {} moves with the chain that aims at it", body.names[*b]), "An aim bone cannot be moved by its own solve chain"));
+                    format!("dependency loop: {} moves with the chain that aims at it", body.names[*b]), Some(json!(body.names[*b])), json!({"relation":"aim outside driven chain"})));
             } }
         }
     }
@@ -458,7 +458,7 @@ pub fn reach(recipe: &Recipe, spec: &Value) -> Result<Value> {
         match state[k] {
             2 => return Ok(()),
             1 => return Err(invalid("rig.cycle", "reach", solves[k].path.clone(),
-                "dependency loop between solves: each moves what another aims at".into(), "Solve dependencies must be acyclic")),
+                "dependency loop between solves: each moves what another aims at".into(), Some(json!(k)), json!({"acyclic":true}))),
             _ => {}
         }
         state[k] = 1;
@@ -484,7 +484,7 @@ pub fn reach(recipe: &Recipe, spec: &Value) -> Result<Value> {
             && matches!(body.limits[s.chain[1]], Limit::Free | Limit::Hinge { .. });
         if s.solver == "twoLink" && !two {
             return Err(invalid("rig.invalidChain", &body.names[s.chain[0]], format!("{}/solver", s.path),
-                "twoLink needs three joints with a free root and a hinge or free middle".into(), "Use iterative or auto"));
+                "twoLink needs three joints with a free root and a hinge or free middle".into(), Some(json!(s.solver)), json!({"relation":"twoLink needs three joints, free root and hinge or free middle"})));
         }
         let (solver, iterations, active) = if two && s.solver != "iterative" {
             ("twoLink", 0, two_link(&body, &mut pose, &s.chain, target, pole))
@@ -610,7 +610,7 @@ fn tracks(body: &Body, pose: &Pose) -> Value {
 }
 
 fn ensure_finite(ok: bool, path: &str) -> Result<()> {
-    if ok { Ok(()) } else { Err(invalid("rig.nonFinite", "reach", path.into(), "the solve produced a non-finite pose".into(), "Report this recipe")) }
+    if ok { Ok(()) } else { Err(invalid("rig.nonFinite", "reach", path.into(), "the solve produced a non-finite pose".into(), None, json!({"finite":true}))) }
 }
 
 #[cfg(test)]

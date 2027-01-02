@@ -14,28 +14,30 @@ An agent writes or edits a 3D asset as a recipe. Globberator previews its actual
 
 The command line saves pictures as PNG files. The agent decides what to look at, when and how to change the asset. Diagnostics are on demand, not automatic quality gates. Globberator builds, rigs and animates assets, exports GLB or FBX, and is not tied to a particular game engine.
 
-Some of these capabilities are newer than the pinned release. `globberator help` lists what the installed version supports. See [Documentation](#documentation), the [Rust engine](rust/README.md), [AGENTS.md](AGENTS.md) for engine development, and the optional [Blender handoff](docs/local-handoff.md).
+`globberator help` lists what the installed version supports. See [Documentation](#documentation), the [Rust engine](rust/README.md), [AGENTS.md](AGENTS.md) for engine development, and the optional [Blender handoff](docs/local-handoff.md).
 
 ## Install
 
-Install the pinned [v0.3.0 prerelease](https://github.com/nsb1014/globberator/releases/tag/v0.3.0) binary into a fresh directory from a writable folder. No Rust, Python or Blender is needed for core modeling. Use the exact version URL: GitHub's `releases/latest` API returns 404 while only prereleases are available.
+Install the pinned [v0.4.0 prerelease](https://github.com/nsb1014/globberator/releases/tag/v0.4.0) binary into a fresh directory from a writable folder. No Rust, Python or Blender is needed for core modeling. Use the exact version URL: GitHub's `releases/latest` API returns 404 while only prereleases are available.
 
 **Linux x64** (Bash, with curl, coreutils and tar):
 
 ```sh
 (
   set -eu
-  mkdir globberator-v0.3.0-install
-  cd globberator-v0.3.0-install
-  base=https://github.com/nsb1014/globberator/releases/download/v0.3.0
-  archive=globberator-v0.3.0-linux-x64.tar.gz
+  mkdir globberator-v0.4.0-install
+  cd globberator-v0.4.0-install
+  base=https://github.com/nsb1014/globberator/releases/download/v0.4.0
+  archive=globberator-v0.4.0-linux-x64.tar.gz
   curl -fL "$base/$archive" -o "$archive"
   curl -fL "$base/checksums.txt" -o checksums.txt
   awk -v file="$archive" '$2 == file { print; n++ } END { if (n != 1) exit 1 }' checksums.txt > archive.sha256
   sha256sum --check --strict archive.sha256
   tar -xzf "$archive"
-  ./globberator-v0.3.0-linux-x64/globberator --version
-  ./globberator-v0.3.0-linux-x64/globberator help
+  version=$(./globberator-v0.4.0-linux-x64/globberator --version)
+  test "$version" = "globberator 0.4.0"
+  printf '%s\n' "$version"
+  ./globberator-v0.4.0-linux-x64/globberator help
 )
 ```
 
@@ -45,22 +47,23 @@ Install the pinned [v0.3.0 prerelease](https://github.com/nsb1014/globberator/re
 & {
     $ErrorActionPreference = 'Stop'
     $ProgressPreference = 'SilentlyContinue'
-    $install = New-Item -ItemType Directory -Path 'globberator-v0.3.0-install'
+    $install = New-Item -ItemType Directory -Path 'globberator-v0.4.0-install'
     Push-Location -LiteralPath $install.FullName
     try {
-        $base = 'https://github.com/nsb1014/globberator/releases/download/v0.3.0'
-        $archive = 'globberator-v0.3.0-windows-x64.zip'
+        $base = 'https://github.com/nsb1014/globberator/releases/download/v0.4.0'
+        $archive = 'globberator-v0.4.0-windows-x64.zip'
         Invoke-WebRequest -UseBasicParsing "$base/$archive" -OutFile $archive
         Invoke-WebRequest -UseBasicParsing "$base/checksums.txt" -OutFile checksums.txt
-        $lines = @(Get-Content checksums.txt | Where-Object { $_ -match '^[0-9a-fA-F]{64}\s+\*?globberator-v0\.3\.0-windows-x64\.zip$' })
+        $lines = @(Get-Content checksums.txt | Where-Object { $_ -match '^[0-9a-fA-F]{64}\s+\*?globberator-v0\.4\.0-windows-x64\.zip$' })
         if ($lines.Count -ne 1) { throw 'Missing or ambiguous archive checksum' }
         if ((Get-FileHash -Algorithm SHA256 $archive).Hash -ne $lines[0].Substring(0,64)) {
             throw 'Archive checksum mismatch'
         }
         Expand-Archive -LiteralPath $archive -DestinationPath .
-        & '.\globberator-v0.3.0-windows-x64\globberator.exe' --version
-        if ($LASTEXITCODE -ne 0) { throw 'Version check failed' }
-        & '.\globberator-v0.3.0-windows-x64\globberator.exe' help
+        $version = & '.\globberator-v0.4.0-windows-x64\globberator.exe' --version
+        if ($LASTEXITCODE -ne 0 -or $version -ne 'globberator 0.4.0') { throw 'Version check failed' }
+        $version
+        & '.\globberator-v0.4.0-windows-x64\globberator.exe' help
         if ($LASTEXITCODE -ne 0) { throw 'Help failed' }
     } finally {
         Pop-Location
@@ -68,7 +71,7 @@ Install the pinned [v0.3.0 prerelease](https://github.com/nsb1014/globberator/re
 }
 ```
 
-Both commands stop before unpacking if verification fails. Use the absolute path to the verified executable in your project folder. Its built-in help matches the installed version; current source features may not yet be in the pinned prerelease.
+Both commands stop before unpacking if verification fails. Use the absolute path to the verified executable in your project folder. Its built-in help matches the installed version.
 
 Review video needs ffmpeg. Optional Khronos GLB validation needs Node and the matching release checkout's `rust/tools` (see [validation setup](rust/README.md#run-the-cli)). Build from source when changing the engine, needing an unreleased feature, or using an unsupported platform such as macOS. See [source build](rust/README.md#run-the-cli).
 

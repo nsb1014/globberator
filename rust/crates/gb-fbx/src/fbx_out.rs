@@ -122,14 +122,45 @@ pub(super) fn rest_trs(n:&Value)->Result<([f64;3],[f64;4],[f64;3])>{
     Ok(([m[12],m[13],m[14]],q,scale))
 }
 fn trs_matrix(t:[f64;3],q:[f64;4],scale:[f64;3])->Mat{let mut m=quat_matrix(q);for c in 0..3{for i in 0..3{m[c*4+i]*=scale[c];}}m[12..15].copy_from_slice(&t);m}
-struct Scene<'a>{glb:&'a Glb, limits:&'a Limits, model_ids:Vec<i64>, global:Vec<Mat>, objects:Vec<N>, connections:Vec<N>, next_id:i64, notes:Vec<String>,seen_notes:BTreeSet<String>, morph_ids:Vec<Vec<i64>>, vertices:usize,corners:usize,morph_rows:usize,morph_corner_rows:usize,estimated_bytes:usize,targets:usize, image_bytes:usize,image_budget:crate::textures::Budget<'a>,texture_count:usize, material_ids:BTreeMap<usize,i64>, video_ids:BTreeMap<usize,i64>}
+// Source-indexed limitations: kind and reason are fixed at the call site,
+// never inferred from display names. Context and feature identify actual
+// occurrences, including identical display names on different source items.
+#[derive(Default)]
+pub(super) struct Notes {
+    rows:BTreeMap<(&'static str,String,Option<String>),(&'static str,String)>
+}
+impl Notes {
+    pub(super) fn record(&mut self,kind:&'static str,reason:&'static str,context:impl Into<String>,feature:Option<&str>,detail:impl Into<String>){
+        self.rows.entry((kind,context.into(),feature.map(str::to_owned))).or_insert_with(||(reason,detail.into()));
+    }
+    fn into_report(self)->(Vec<String>,Vec<Value>){
+        let mut details=Vec::new();
+        let mut groups=BTreeMap::<&str,(&str,usize,BTreeMap<String,usize>)>::new();
+        for ((kind,context,feature),(reason,detail)) in self.rows {
+            details.push(format!("{context}: {detail}"));
+            let group=groups.entry(kind).or_insert_with(||(reason,0,BTreeMap::new()));
+            group.1+=1;
+            if let Some(feature)=feature{*group.2.entry(feature).or_default()+=1;}
+        }
+        let kinds=groups.into_iter().map(|(kind,(reason,count,features))|{
+            let mut row=json!({"kind":kind,"reason":reason,"count":count});
+            if !features.is_empty(){row["features"]=json!(features);}
+            row
+        }).collect();
+        (details,kinds)
+    }
+}
+struct Scene<'a>{glb:&'a Glb, limits:&'a Limits, model_ids:Vec<i64>, global:Vec<Mat>, objects:Vec<N>, connections:Vec<N>, next_id:i64, notes:Notes, morph_ids:Vec<Vec<i64>>, vertices:usize,corners:usize,morph_rows:usize,morph_corner_rows:usize,estimated_bytes:usize,targets:usize, image_bytes:usize,image_budget:crate::textures::Budget<'a>,texture_count:usize, material_ids:BTreeMap<usize,i64>, video_ids:BTreeMap<usize,i64>}
 impl Scene<'_>{
     fn account(&mut self,rows:usize,width:usize)->Result<()>{
         let n=rows.checked_mul(width).context("FBX working-array size overflow")?;
         self.estimated_bytes=self.estimated_bytes.checked_add(n).context("FBX working-array size overflow")?;
         ensure!(self.estimated_bytes<=self.limits.max_memory_bytes,"FBX working-array estimate exceeds memory limit");Ok(())
     }
-    fn next(&mut self)->i64{id(&mut self.next_id)} fn note(&mut self,n:String){if self.seen_notes.insert(n.clone()){self.notes.push(n)}}}
+    fn next(&mut self)->i64{id(&mut self.next_id)}
+    fn note(&mut self,kind:&'static str,reason:&'static str,context:impl Into<String>,detail:impl Into<String>){self.notes.record(kind,reason,context,None,detail)}
+    fn note_feature(&mut self,kind:&'static str,reason:&'static str,context:impl Into<String>,feature:&str,detail:impl Into<String>){self.notes.record(kind,reason,context,Some(feature),detail)}
+}
 #[derive(Debug,Clone)]
 pub struct FbxWriteResult{pub fbx:Vec<u8>,pub report:Value}
 /// Convert a self-contained GLB without changing the source bytes. The report
@@ -152,10 +183,13 @@ fn write_fbx_impl(bytes:&[u8],limits:&Limits,hz:Option<f64>)->Result<FbxWriteRes
     ensure!(doc["asset"]["version"].as_str()==Some("2.0"),"expected glTF 2.0");
     for b in list(doc,"buffers")?{ensure!(b.get("uri").is_none(),"external/data-URI GLB buffers unsupported");}
     for e in list(doc,"extensionsRequired")?{bail!("required glTF extension unsupported: {e}");}
-    let mut ctx=Scene{glb:&glb,limits,model_ids:vec![],global:vec![],objects:vec![],connections:vec![],next_id:1000,notes:vec![],seen_notes:BTreeSet::new(),morph_ids:vec![],vertices:0,corners:0,morph_rows:0,morph_corner_rows:0,estimated_bytes:0,targets:0,image_bytes:0,image_budget:crate::textures::Budget::new(limits),texture_count:0,material_ids:BTreeMap::new(), video_ids:BTreeMap::new()};
-    ctx.note("Maya, Unity and Unreal Engine compatibility has not been independently verified".into());
-    for e in list(doc,"extensionsUsed")? {ctx.note(format!("glTF extension {e} not reproduced; only its core fallback is exported"));}
-    if doc.get("extras").is_some(){ctx.note("glTF application metadata is not represented in FBX".into());}
+    let mut ctx=Scene{glb:&glb,limits,model_ids:vec![],global:vec![],objects:vec![],connections:vec![],next_id:1000,notes:Notes::default(),morph_ids:vec![],vertices:0,corners:0,morph_rows:0,morph_corner_rows:0,estimated_bytes:0,targets:0,image_bytes:0,image_budget:crate::textures::Budget::new(limits),texture_count:0,material_ids:BTreeMap::new(), video_ids:BTreeMap::new()};
+    ctx.note("consumerCompatibility","Consumer compatibility has not been independently verified","export","Maya, Unity and Unreal Engine compatibility has not been independently verified");
+    for e in list(doc,"extensionsUsed")? {
+        let name=e.as_str().context("extensionsUsed entry must be a string")?;
+        ctx.note_feature("gltfExtension","Only core glTF fallback is exported","extensionsUsed",name,format!("glTF extension {name} not reproduced; only its core fallback is exported"));
+    }
+    if doc.get("extras").is_some(){ctx.note("applicationMetadata","Application metadata is not represented","glTF","glTF application metadata is not represented in FBX");}
     let nodes=list(doc,"nodes")?; let (parents,order)=hierarchy(doc,Some(limits.max_node_depth as usize))?;
     ensure!(nodes.len()<=limits.max_expanded_vertices,"too many scene nodes");ctx.account(nodes.len(),2048)?;
     let scenes=list(doc,"scenes")?;let mut selected=vec![false;nodes.len()];
@@ -164,7 +198,7 @@ fn write_fbx_impl(bytes:&[u8],limits:&Limits,hz:Option<f64>)->Result<FbxWriteRes
         let scene=scenes.get(chosen).context("default scene missing")?;
         for root in list(scene,"nodes")?{let i=index(root,"scene root")?;ensure!(i<nodes.len()&&parents[i].is_none(),"invalid scene root");selected[i]=true;}
         for &i in &order{if let Some(p)=parents[i]{selected[i]=selected[p];}}
-        if scenes.len()>1||selected.iter().any(|x|!*x){ctx.note("Only the default scene is exported; non-selected scenes/nodes are not represented".into());}
+        if scenes.len()>1||selected.iter().any(|x|!*x){ctx.note("sceneSelection","Only the default scene is exported","scenes","Only the default scene is exported; non-selected scenes/nodes are not represented");}
     }
     ctx.model_ids=selected.iter().map(|on|if *on{id(&mut ctx.next_id)}else{0}).collect();
     ctx.global=vec![IDENTITY;nodes.len()];ctx.morph_ids=vec![vec![];nodes.len()];
@@ -187,8 +221,8 @@ fn write_fbx_impl(bytes:&[u8],limits:&Limits,hz:Option<f64>)->Result<FbxWriteRes
             p("RotationOrder","enum","","",vec![P::I(0)]),p("InheritType","enum","","",vec![P::I(1)])]),N::new("Shading",vec![P::I(1)]),N::new("Culling",vec![s("CullingOff")])]));
         ctx.connections.push(oo(model,parent));
         if joint_nodes.contains(&i)&&kind!="Mesh"{let attr=ctx.next();ctx.objects.push(N::with("NodeAttribute",vec![P::L(attr),objname(&name,"NodeAttribute"),s("LimbNode")],vec![N::new("TypeFlags",vec![s("Skeleton")])]));ctx.connections.push(oo(attr,model));}
-        if n.get("camera").is_some(){ctx.note(format!("nodes[{i}].camera is not reproduced"));}
-        if n.get("extras").is_some(){ctx.note(format!("nodes[{i}].extras is not reproduced"));}
+        if n.get("camera").is_some(){ctx.note("camera","Cameras are not reproduced",format!("nodes[{i}].camera"),format!("nodes[{i}].camera is not reproduced"));}
+        if n.get("extras").is_some(){ctx.note("applicationMetadata","Application metadata is not represented",format!("nodes[{i}].extras"),format!("nodes[{i}].extras is not reproduced"));}
     }
     for (i,n) in nodes.iter().enumerate(){if selected[i]&&n.get("mesh").is_some(){mesh::emit(&mut ctx,i,n)?;}}
     motion::emit(&glb,&ctx.model_ids,&ctx.morph_ids,limits,hz,&mut ctx.objects,&mut ctx.connections,&mut ctx.next_id,&mut ctx.notes)?;
@@ -207,7 +241,8 @@ fn write_fbx_impl(bytes:&[u8],limits:&Limits,hz:Option<f64>)->Result<FbxWriteRes
     N::with("Definitions",vec![],definitions),N::with("Objects",vec![],ctx.objects),N::with("Connections",vec![],ctx.connections)];
     let fbx=encode(&roots,limits.max_output_bytes.min(512*1024*1024))?;
     let motion_measurement=motion::measure(&glb,&fbx,&ctx.model_ids,&ctx.morph_ids,limits,hz).unwrap_or_else(|e|json!({"maxVertexError":null,"reason":format!("optional probe unavailable: {e}")}));
-    Ok(FbxWriteResult{report:json!({"format":"FBX binary 7400","bytes":fbx.len(),"nodes":selected.iter().filter(|x|**x).count(),"vertices":ctx.vertices,"triangleCorners":ctx.corners,"morphTargets":ctx.targets,"frameRate":hz,"clips":clip_names,"materials":ctx.material_ids.len(),"textures":ctx.texture_count,"embeddedImages":ctx.video_ids.len(),"skinJoints":joint_nodes.len(),"motionMeasurement":motion_measurement,"limitations":ctx.notes}),fbx})
+    let (limitations,limitation_kinds)=ctx.notes.into_report();
+    Ok(FbxWriteResult{report:json!({"format":"FBX binary 7400","bytes":fbx.len(),"nodes":selected.iter().filter(|x|**x).count(),"vertices":ctx.vertices,"triangleCorners":ctx.corners,"morphTargets":ctx.targets,"frameRate":hz,"clips":clip_names,"materials":ctx.material_ids.len(),"textures":ctx.texture_count,"embeddedImages":ctx.video_ids.len(),"skinJoints":joint_nodes.len(),"motionMeasurement":motion_measurement,"limitations":limitations,"limitationKinds":limitation_kinds}),fbx})
 }
 fn encode(roots:&[N],limit:usize)->Result<Vec<u8>>{
     // Standard 7.4 footer: null record, file ID, alignment, reserved zero,
@@ -225,6 +260,24 @@ fn encode(roots:&[N],limit:usize)->Result<Vec<u8>>{
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn limitation_kinds_count_source_occurrences_not_display_names_or_repeated_calls(){
+        let mut notes=Notes::default();
+        for context in ["meshes[0].primitives[0]","meshes[1].primitives[0]","meshes[1].primitives[0]"]{
+            notes.record("meshAttribute","Mesh attribute is not reproduced",context,Some("TANGENT"),"same:display:name attribute TANGENT is not reproduced");
+        }
+        notes.record("meshAttribute","Mesh attribute is not reproduced","meshes[0].primitives[0]",Some("_DETAIL"),"same:display:name attribute _DETAIL is not reproduced");
+        let (details,kinds)=notes.into_report();
+        assert_eq!(details.len(),3);
+        assert_eq!(kinds.len(),1);
+        assert_eq!(kinds[0]["kind"],"meshAttribute");
+        assert_eq!(kinds[0]["count"],3);
+        assert_eq!(kinds[0]["features"]["TANGENT"],2);
+        assert_eq!(kinds[0]["features"]["_DETAIL"],1);
+        assert!(details.iter().any(|s|s.contains("meshes[0].primitives[0]")&&s.contains("same:display:name")));
+        assert!(details.iter().any(|s|s.contains("meshes[1].primitives[0]")&&s.contains("same:display:name")));
+    }
+
     use super::*;
     fn pack(doc:&Value,bin:&[u8])->Vec<u8>{
         let mut json=serde_json::to_vec(doc).unwrap();while json.len()%4!=0{json.push(b' ')}

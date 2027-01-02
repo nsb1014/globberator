@@ -97,11 +97,14 @@ fn compact_written(report: &Value, out: &Path, saved: &Path) -> Value {
     let summary: serde_json::Map<_,_> = ["format", "bytes", "nodes", "vertices",
         "triangleCorners", "morphTargets", "materials", "textures", "embeddedImages", "skinJoints"]
         .into_iter().filter_map(|k|report.get(k).map(|v|(k.to_owned(),v.clone()))).collect();
-    let mut kinds = BTreeMap::<&str,usize>::new();
-    for row in report["limitations"].as_array().into_iter().flatten() {
-        *kinds.entry(row.as_str().unwrap_or("other")).or_default() += 1;
-    }
-    let examples: Vec<_> = kinds.iter().take(16).map(|(reason,count)|json!({"reason":reason,"count":count})).collect();
+    // Exporter supplies fixed semantic kinds and counts from source occurrence
+    // identities. Never group named detail strings or truncate by their names:
+    // long animation lists must not hide unrelated material/skin limitations.
+    // The fixed set of exporter kinds is small; full feature counts and named
+    // contexts remain in the completed sidecar.
+    let kinds: Vec<_> = report["limitationKinds"].as_array().into_iter().flatten().map(|row|
+        json!({"kind":row["kind"],"reason":row["reason"],"count":row["count"]})).collect();
+    let limitation_count=report["limitations"].as_array().map_or(0,Vec::len);
     let measurement = &report["motionMeasurement"];
     let motion = if let Some(rows)=measurement.as_array() {
         let max=rows.iter().filter_map(|r|r["max_sampled_vertex_error_m"].as_f64()).reduce(f64::max);
@@ -116,8 +119,8 @@ fn compact_written(report: &Value, out: &Path, saved: &Path) -> Value {
     json!({"fbx":out.display().to_string(), "report":saved.display().to_string(),
         "summary":summary, "frameRate":report["frameRate"],
         "clips":report["clips"], "motionMeasurement":motion,
-        "limitations":examples, "limitationCount":kinds.values().sum::<usize>(),
-        "omittedLimitationKinds":kinds.len().saturating_sub(examples.len())})
+        "limitations":kinds, "limitationCount":limitation_count,
+        "omittedLimitationKinds":0})
 }
 
 fn write_fbx(input: &Path, out: &Path) -> Result<Value> {
@@ -148,4 +151,52 @@ fn write_fbx(input: &Path, out: &Path) -> Result<Value> {
     report_output.finish()?;
     fbx_output.finish().with_context(||format!("could not publish converted FBX; the completed conversion report remains at {}",saved.display()))?;
     Ok(printed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gb_gltf::{Animation,Channel,Document,Joint,Material,MeshData,Track};
+
+    #[test]
+    fn many_named_clips_do_not_hide_material_or_skin_limitations_in_conversion_reply()->Result<()>{
+        let clip_names:Vec<_>=(0..76).map(|i|format!("clip:{i:02}: rotation")).collect();
+        let root=gb_core::file_access::ScratchDir::new(&std::env::temp_dir())?;
+        let input=root.path().join("many.glb");let out=root.path().join("many.fbx");
+        let doc=Document {
+            scene_name:"grouped-limitations".into(),
+            joints:vec![Joint{name:"joint".into(),parent:None,rest:[0.;3]}],
+            meshes:vec![MeshData{
+                name:"triangle".into(),positions:vec![0.,0.,0.,1.,0.,0.,0.,1.,0.],normals:vec![0.,0.,1.,0.,0.,1.,0.,0.,1.],
+                joints:vec![0;12],weights:vec![0.999,0.,0.,0.,0.999,0.,0.,0.,0.999,0.,0.,0.],indices:vec![0,1,2],..Default::default()
+            }],
+            material:Material::Clay{name:"material:with:colons".into(),roughness:0.45},
+            animations:clip_names.iter().map(|name|Animation{name:name.clone(),
+                tracks:vec![Track{joint:0,times:vec![0.,1./24.],channel:Channel::Rotation(vec![[0.,0.,0.,1.],[0.,0.,0.70710677,0.70710677]])}],
+                extras:None,weights:None}).collect(),
+            scene_extras:None,
+        };
+        let source=doc.to_glb()?;std::fs::write(&input,&source)?;
+        let reply=convert(&input,&out,None)?;
+        assert_eq!(std::fs::read(&input)?,source,"conversion modified source");
+        assert!(out.is_file());
+        let saved:Value=serde_json::from_slice(&std::fs::read(out.with_extension("report.json"))?)?;
+        let reply_kinds=reply["limitations"].as_array().context("missing printed limitation groups")?;
+        let count=|kind:&str|reply_kinds.iter().find(|row|row["kind"]==kind).and_then(|row|row["count"].as_u64());
+        assert_eq!(count("animationRotationSampling"),Some(76));
+        assert_eq!(count("materialPbrApproximation"),Some(1));
+        assert_eq!(count("skinWeightsNormalized"),Some(1));
+        assert_eq!(reply["omittedLimitationKinds"],0);
+        assert!(reply_kinds.len()<16,"reply should show semantic kinds, not per-clip names");
+        let details=saved["limitations"].as_array().context("missing full saved limitation details")?;
+        assert!(details.iter().all(Value::is_string),"saved string-array report contract changed");
+        for name in &clip_names {
+            assert!(details.iter().filter_map(Value::as_str).any(|s|s.contains(&format!("{name}: quaternion rotations sampled"))),"lost named detail {name}");
+        }
+        assert!(details.iter().filter_map(Value::as_str).any(|s|s.contains("material:with:colons")));
+        assert_eq!(reply["limitationCount"].as_u64(),Some(details.len() as u64));
+        assert_eq!(reply_kinds.iter().map(|k|k["count"].as_u64().unwrap()).sum::<u64>(),details.len() as u64);
+        assert_eq!(saved["clips"].as_array().unwrap().len(),76);
+        Ok(())
+    }
 }

@@ -11,6 +11,7 @@ pub(super) fn emit(ctx:&mut Scene<'_>,index_opt:Option<usize>,has_uv:bool)->Resu
     }
     if let Some(&i)=ctx.material_ids.get(&key){return Ok(i);}
     let name=mat["name"].as_str().map(str::to_owned).unwrap_or_else(||if index_opt.is_some(){format!("Material_{key}")}else{"DefaultMaterial".into()});
+    let mat_context=index_opt.map(|i|format!("materials[{i}]")).unwrap_or_else(||"defaultMaterial".into());
     ensure!(!name.contains('\0'),"material name contains a zero byte");let base=vecn(&pbr["baseColorFactor"],[1.;4])?;ensure!(base.iter().all(|x|(0.0..=1.0).contains(x)),"material baseColorFactor out of range");
     let metallic=factor(pbr,"metallicFactor",1.)?;let rough=factor(pbr,"roughnessFactor",1.)?;
     let emissive=color(&mat["emissiveFactor"],[0.;3])?;
@@ -28,19 +29,24 @@ pub(super) fn emit(ctx:&mut Scene<'_>,index_opt:Option<usize>,has_uv:bool)->Resu
     ctx.objects.push(N::with("Material",vec![P::L(id),objname(&name,"Material"),s("")],vec![
         N::new("Version",vec![P::I(102)]),N::new("ShadingModel",vec![s("phong")]),N::new("MultiLayer",vec![P::I(0)]),N::with("Properties70",vec![],properties)]));
     ctx.material_ids.insert(key,id);
-    ctx.note("Metallic/roughness and double-sided material state use FBX Phong/custom-property approximation; consumer appearance may differ".into());
-    if metallic>0.||rough!=1.{ctx.note(format!("{name}: exact glTF PBR metallic/roughness response is not guaranteed"));}
-    if mat.get("extensions").is_some(){ctx.note(format!("{name}: material extension properties are not reproduced"));}
-    if !pbr["metallicRoughnessTexture"].is_null(){ctx.note(format!("{name}: packed metallic-roughness texture not represented (FBX has no standard glTF ORM binding)"));}
-    if !mat["occlusionTexture"].is_null(){ctx.note(format!("{name}: occlusion texture not represented"));}
+    let mut approximation=format!("{name}: metallic/roughness and double-sided material state use FBX Phong/custom-property approximation; consumer appearance may differ");
+    if metallic>0.||rough!=1.{approximation.push_str("; exact glTF PBR metallic/roughness response is not guaranteed");}
+    ctx.note("materialPbrApproximation","PBR material response is approximated",mat_context.as_str(),approximation);
+    if let Some(extensions)=mat.get("extensions"){
+        if let Some(extensions)=extensions.as_object(){
+            for extension in extensions.keys(){ctx.note_feature("materialExtension","Material extension properties are not reproduced",mat_context.as_str(),extension,format!("{name}: material extension {extension} properties are not reproduced"));}
+        }else{ctx.note("materialExtension","Material extension properties are not reproduced",mat_context.as_str(),format!("{name}: material extension properties are not reproduced"));}
+    }
+    if !pbr["metallicRoughnessTexture"].is_null(){ctx.note("metallicRoughnessTexture","Packed metallic-roughness texture not represented",mat_context.as_str(),format!("{name}: packed metallic-roughness texture not represented (FBX has no standard glTF ORM binding)"));}
+    if !mat["occlusionTexture"].is_null(){ctx.note("occlusionTexture","Occlusion texture not represented",mat_context.as_str(),format!("{name}: occlusion texture not represented"));}
     let base_texture=if !pbr["baseColorTexture"].is_null(){Some(texture(ctx,&pbr["baseColorTexture"],id,"DiffuseColor")?)}else{None};
     if let Some(t)=base_texture{
-        if base[0..3]!=[1.,1.,1.]{ctx.note(format!("{name}: base-color texture tint depends on FBX consumer"));}
-        if alpha_mode!="OPAQUE"{ctx.connections.push(op(t,id,"TransparentColor"));ctx.note(format!("{name}: base texture alpha connected; FBX consumer alpha interpretation may differ"));}
+        if base[0..3]!=[1.,1.,1.]{ctx.note("baseColorTextureTint","Base-color texture tint depends on consumer",mat_context.as_str(),format!("{name}: base-color texture tint depends on FBX consumer"));}
+        if alpha_mode!="OPAQUE"{ctx.connections.push(op(t,id,"TransparentColor"));ctx.note("baseTextureAlpha","Base texture alpha interpretation may differ",mat_context.as_str(),format!("{name}: base texture alpha connected; FBX consumer alpha interpretation may differ"));}
     }
-    if alpha_mode=="MASK"{ctx.note(format!("{name}: alpha cutoff is not represented; transparency is approximated as blend"));}
-    if !mat["normalTexture"].is_null(){texture(ctx,&mat["normalTexture"],id,"NormalMap")?;if mat["normalTexture"]["scale"].as_f64().unwrap_or(1.)!=1.{ctx.note(format!("{name}: normal texture scale is not represented"));}}
-    if !mat["emissiveTexture"].is_null(){texture(ctx,&mat["emissiveTexture"],id,"EmissiveColor")?;if emissive!=[1.;3]{ctx.note(format!("{name}: emissive texture tint depends on FBX consumer"));}}
+    if alpha_mode=="MASK"{ctx.note("alphaCutoff","Alpha cutoff is approximated as blend",mat_context.as_str(),format!("{name}: alpha cutoff is not represented; transparency is approximated as blend"));}
+    if !mat["normalTexture"].is_null(){texture(ctx,&mat["normalTexture"],id,"NormalMap")?;if mat["normalTexture"]["scale"].as_f64().unwrap_or(1.)!=1.{ctx.note("normalTextureScale","Normal texture scale is not represented",mat_context.as_str(),format!("{name}: normal texture scale is not represented"));}}
+    if !mat["emissiveTexture"].is_null(){texture(ctx,&mat["emissiveTexture"],id,"EmissiveColor")?;if emissive!=[1.;3]{ctx.note("emissiveTextureTint","Emissive texture tint depends on consumer",mat_context.as_str(),format!("{name}: emissive texture tint depends on FBX consumer"));}}
     Ok(id)
 }
 fn texture(ctx:&mut Scene<'_>,info:&Value,mat:i64,slot:&str)->Result<i64>{
@@ -67,7 +73,7 @@ fn texture(ctx:&mut Scene<'_>,info:&Value,mat:i64,slot:&str)->Result<i64>{
     let sam=tex.get("sampler").map(|v|index(v,"sampler").and_then(|i|indexed(doc,"samplers",i))).transpose()?;
     let wrap=|key:&str|->Result<i32>{match sam.and_then(|s|s[key].as_u64()).unwrap_or(10497){10497=>Ok(0),33071=>Ok(1),33648=>bail!("mirrored repeat sampler is not representable"),_=>bail!("invalid sampler wrap")}};
     let wu=wrap("wrapS")?;let wv=wrap("wrapT")?;
-    if sam.is_some_and(|a|a.get("magFilter").is_some()||a.get("minFilter").is_some()){ctx.note("Explicit glTF texture filtering is not guaranteed by FBX consumers".into());}
+    if sam.is_some_and(|a|a.get("magFilter").is_some()||a.get("minFilter").is_some()){ctx.note("textureFiltering","Explicit texture filtering is not guaranteed",format!("textures[{tex_i}]"),"Explicit glTF texture filtering is not guaranteed by FBX consumers");}
     ctx.texture_count=ctx.texture_count.checked_add(1).context("texture count overflow")?;
     ensure!(ctx.texture_count<=ctx.limits.max_textures,"texture objects exceed limit");
     let ti=ctx.next();let props=vec![p("UVSet","KString","","",vec![s("UVMap")]),p("WrapModeU","enum","","",vec![P::I(wu)]),p("WrapModeV","enum","","",vec![P::I(wv)])];

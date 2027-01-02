@@ -58,7 +58,7 @@ pub(super) fn emit(ctx:&mut Scene<'_>,node_i:usize,node:&Value)->Result<()>{
         }
         for k in attr.keys(){
             if !["POSITION","NORMAL","TEXCOORD_0","COLOR_0","JOINTS_0","WEIGHTS_0","JOINTS_1","WEIGHTS_1"].contains(&k.as_str()){
-                if k.starts_with("JOINTS_")||k.starts_with("WEIGHTS_"){bail!("unsupported additional skin weight set {k}")}ctx.note(format!("meshes[{mesh_i}] attribute {k} is not reproduced"));
+                if k.starts_with("JOINTS_")||k.starts_with("WEIGHTS_"){bail!("unsupported additional skin weight set {k}")}ctx.note_feature("meshAttribute","Mesh attribute is not reproduced",format!("meshes[{mesh_i}].primitives[{pi}]"),k,format!("meshes[{mesh_i}] attribute {k} is not reproduced"));
             }
         }
         let mat=material::emit(ctx,prim.get("material").map(|v|index(v,"material")).transpose()?,has_uv)?;
@@ -78,7 +78,7 @@ pub(super) fn emit(ctx:&mut Scene<'_>,node_i:usize,node:&Value)->Result<()>{
                 }}
                 let sum=weights.values().sum::<f64>();ensure!((sum-1.).abs()<0.01,"skin weights must sum to one; vertex {}",base+v);
                 ensure!(weights.len()<=4,"more than four nonzero influences: existing FBX reader cannot preserve these");
-                if (sum-1.).abs()>1e-6{ctx.note(format!("mesh {mesh_i}: skin weights normalized on export"));}for (j,w) in weights{clusters[j].0.push(i32::try_from(base+v)?);clusters[j].1.push(w/sum);}
+                if (sum-1.).abs()>1e-6{ctx.note("skinWeightsNormalized","Skin weights normalized on export",format!("nodes[{node_i}].mesh"),format!("mesh {mesh_i}: skin weights normalized on export"));}for (j,w) in weights{clusters[j].0.push(i32::try_from(base+v)?);clusters[j].1.push(w/sum);}
             }
         }
         let targets=list(prim,"targets")?;ensure!(targets.len()==target_count,"primitive morph target counts differ");
@@ -112,7 +112,7 @@ pub(super) fn emit(ctx:&mut Scene<'_>,node_i:usize,node:&Value)->Result<()>{
             // J * IBM to mesh-local control points.
             let link=mul(g,inverse(ibms[k])?);
             ensure!(link.iter().all(|x|x.is_finite()),"nonfinite cluster bind");
-            if link.iter().zip(ctx.global[joints[k]]).any(|(a,b)|(a-b).abs()>1e-6){ctx.note(format!("mesh {mesh_i}: inverse bind matrix differs from current joint rest; bind link is derived from the authored mesh frame and source IBM"));}
+            if link.iter().zip(ctx.global[joints[k]]).any(|(a,b)|(a-b).abs()>1e-6){ctx.note("skinBindLinkDerived","Bind link derived from the source IBM and mesh frame",format!("nodes[{node_i}].skin.joints[{k}]"),format!("mesh {mesh_i}: inverse bind matrix differs from current joint rest; bind link is derived from the authored mesh frame and source IBM (joint node {})",joints[k]));}
             let ci=ctx.next();
             ctx.objects.push(N::with("Deformer",vec![P::L(ci),objname(&format!("Cluster_{k}"),"SubDeformer"),s("Cluster")],vec![
                 N::new("Version",vec![P::I(100)]),N::new("UserData",vec![s(""),s("")]),N::new("Indexes",vec![P::IA(indices)]),N::new("Weights",vec![P::DA(weights)]),

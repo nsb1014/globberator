@@ -1,6 +1,6 @@
 //! Sample glTF animation into native FBX 7.4 takes and local XYZ curves.
 //! The source's exact clock endpoints are retained, including sub-frame ends.
-use super::{N, P, oo, op, quat_to_euler, rest_trs};
+use super::{N, P, Notes, oo, op, quat_to_euler, rest_trs};
 use crate::Limits;
 use anyhow::{Context, Result, ensure, bail};
 use serde_json::Value;
@@ -240,7 +240,7 @@ fn load_tracks(glb: &gb_gltf::Glb, anim: &Value, model_ids: &[i64], morph_ids: &
 
 pub(super) fn emit(glb: &gb_gltf::Glb, model_ids: &[i64], morph_ids: &[Vec<i64>],
     limits: &Limits, hz: f64, objects: &mut Vec<N>, connections: &mut Vec<N>,
-    next_id: &mut i64, notes: &mut Vec<String>) -> Result<()> {
+    next_id: &mut i64, notes: &mut Notes) -> Result<()> {
     ensure!(hz.is_finite() && hz > 0. && hz <= limits.max_sample_rate_hz, "invalid FBX export sampling rate");
     let Some(animations) = glb.json.get("animations") else { return Ok(()) };
     let nodes = array(&glb.json["nodes"], "nodes")?;
@@ -272,7 +272,7 @@ pub(super) fn emit(glb: &gb_gltf::Glb, model_ids: &[i64], morph_ids: &[Vec<i64>]
         let clock: Vec<i64> = (0..count).map(|k| tick(if k+1==count {end} else {start + crate::native_frame_time(start,end,hz,k,count)})).collect::<Result<_>>()?;
         ensure!(clock.windows(2).all(|w| w[0]<w[1]), "FBX animation sample clock is not distinct");
         ensure!(clock.last().copied()==Some(end_tick),"incomplete FBX animation endpoint clock");
-        if start != 0. { notes.push(format!("{name}: source take begins at {start} seconds; readers may normalize to zero")); }
+        if start != 0. { notes.record("animationStartOffset","Nonzero take start may be normalized by readers",format!("animations[{ai}]"),None,format!("{name}: source take begins at {start} seconds; readers may normalize to zero")); }
         ensure!(rows <= limits.max_animation_samples, "FBX animation sample limit exceeded");
 
         let stack = id(next_id)?;
@@ -348,8 +348,8 @@ pub(super) fn emit(glb: &gb_gltf::Glb, model_ids: &[i64], morph_ids: &[Vec<i64>]
             rotated |= kind==Kind::R && !step;
             any = true;
         }
-        if cubic {notes.push(format!("{name}: CUBICSPLINE sampled to FBX linear curves"));}
-        if rotated {notes.push(format!("{name}: quaternion rotations sampled to unwrapped XYZ Euler curves; between-key interpolation can differ"));}
+        if cubic {notes.record("animationCubicSampling","CUBICSPLINE sampled to FBX linear curves",format!("animations[{ai}]"),None,format!("{name}: CUBICSPLINE sampled to FBX linear curves"));}
+        if rotated {notes.record("animationRotationSampling","Quaternion rotation sampling may differ between keys",format!("animations[{ai}]"),None,format!("{name}: quaternion rotations sampled to unwrapped XYZ Euler curves; between-key interpolation can differ"));}
         if !any {
             let node = model_ids.iter().position(|&x|x!=0).context("cannot retain constant take without an exported model")?;
             let translation = rest_trs(&nodes[node])?.0;

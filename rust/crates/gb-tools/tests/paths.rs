@@ -109,6 +109,13 @@ fn wrong_names_are_told() {
     assert_eq!((d.code,d.path.as_str()),("try.pathSelection","--paths"));
     assert_eq!(d.received.as_ref().unwrap()["paths"],json!(["pole"]));
     assert_eq!(d.allowed["required"],json!(["--clip"]));
+    assert_eq!(d.allowed["paths"]["minItems"],1);
+    let e=dispatch(&["try","x.json","--paths",",","--clip","nod"].map(String::from)).unwrap_err();
+    let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+    assert_eq!((d.code,d.path.as_str()),("try.pathSelection","--paths"));
+    assert_eq!(d.received.as_ref().unwrap()["paths"],json!([]));
+    assert_eq!(d.received.as_ref().unwrap()["clip"],"nod");
+    assert_eq!(d.allowed["paths"]["minItems"],1);
 }
 
 #[test]

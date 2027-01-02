@@ -1105,7 +1105,12 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if let Some(v) = a.list("views") { need(!v.is_empty(), "--views needs at least one view")?; t.views = v; }
             else if t.show.is_some() && a.get("frames").is_none() { t.views.clear(); }
             if let Some(f) = a.frame_count()? { t.frames = f; if t.show.is_some(){t.show_frames=Some(f);} }
-            if let Some(p) = a.list("paths") { need(!p.is_empty() && t.clip.is_some(), "--paths needs --clip and at least one limb, part or bone")?; t.paths = p; if a.get("frames").is_none() { t.frames = 6; } }
+            if let Some(p) = a.list("paths") {
+                anyhow::ensure!(!p.is_empty() && t.clip.is_some(), gb_core::diagnostic::Diagnostic::error(
+                    "try.pathSelection","try","--paths","paths require a clip and at least one limb, part or bone",
+                    Some(json!({"paths":p,"clip":t.clip})),json!({"required":["--clip"],"paths":{"type":"array","minItems":1}})));
+                t.paths = p; if a.get("frames").is_none() { t.frames = 6; }
+            }
             t.hold_still = a.get("hold-still").map(String::from);
             need(t.hold_still.is_none() || !t.paths.is_empty(), "--hold-still needs --paths")?;
             t.clock = a.flag("clock");

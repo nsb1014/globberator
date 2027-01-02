@@ -303,14 +303,15 @@ fn result_help(command: &str) -> Option<String> {
     if facts.is_empty() { return None; }
     let mut out = format!("{command} report fields and units:\n");
     for (name, meaning) in facts { out += &format!("{name}: {meaning}\n"); }
+    if command == "try" { out += "\nPreview behavior: Coarse voxel: twice base; shared comparison camera. One-shots include the end, loops omit the duplicate. Paths follow bones (up to six; dots at 1/30 s). Empty independent coarse clay may retry at base resolution, except explicit --fine/--voxel. --watch reuses geometry for motion-only edits. --show stretch/overlap/floor with --clip --frames draws a series; exclusive with --time. World cameras fixed; joint:BONE follows its actual pose. Detailed overlap may take seconds for eight frames. Image/sheet limit: 50,331,648 pixels.\n"; }
     Some(out)
 }
 
 /// Additional command contracts that describe what the tool actually measures or writes.
 fn technical_help(command: &str) -> &'static str {
     match command {
-        "try" => "Coarse preview uses twice the base voxel size. Comparison views use a shared camera; one-shot clips include the endpoint, loops omit a duplicate end frame. Paths follow bones, not skin (up to six names; dots every 1/30 s). An ordinary coarse try may retry at normal resolution if independent clay is empty; explicit --fine or --voxel does not retry. --watch reuses geometry on motion-only saves. Image/contact sheet limit: 50,331,648 pixels.",
-        "render" => "--show measures the selected recipe preview or actual GLB detail level, not all levels. With --clip and no --time it selects a worst sampled moment, not a continuous guarantee. --show is not combined with --frames, --bone or --wire. Picture limit: 50,331,648 pixels per image (contact sheet also bounded).",
+        "try" => "Coarse colored preview; --show stretch/overlap/floor with explicit --clip --frames draws a moving overlay. --time and --frames are exclusive.",
+        "render" => "--show measures the selected recipe preview or actual GLB detail level, not all levels. With --clip and no --time or --frames it selects a worst sampled moment. Stretch, overlap and floor support evenly spaced --frames with --clip, one fixed color scale; ordinary views use a fixed world camera, joint:BONE follows the actual joint's translation and rotation; --time and --frames are mutually exclusive. Detailed overlap can take several seconds for eight frames. --show is not combined with --bone or --wire. Picture limit: 50,331,648 pixels per image (contact sheet also bounded).",
         "video" => "Picture limit: 50,331,648 pixels per image/frame.",
         "validate" => "Inspects an existing file without writing. Structural validation includes format, decoded accessors, finite values, indices and weights. Native drawing/playback support is separately reported. --clips lists explicitly required clip names; no clip requirement is inferred. An invalid file or an unreadable required clip returns a failure status with the report.",
         "lod review" => "Difference images mark absent silhouette red, excess blue and shared gray. Up to eight levels and eight times, distinct side/front/top views, 128–1200 pixels per axis. No automatic cross-file alignment; named joint transforms provide authored pose alignment.",
@@ -799,6 +800,7 @@ mod tests {
     fn show_and_validate_arguments_are_precise_in_cli_and_mcp() {
         for run in ["try r --show stretch", "try r edit.json --show overlap --between A,B", "try r --show overlap --between A,A",
             "render --glb g --out d --lod 2 --show pieces", "render r --out d --show floor --clip pose --time 0.25",
+            "try r --show stretch --clip walk --frames 8", "render --glb g --out d --show overlap --between A,B --clip pose --frames 8",
             "validate --glb g", "validate --glb g --clips idle,walk"] {
             accept(&argv(run)).unwrap_or_else(|e| panic!("{run}: {e}"));
             let call = as_call(run).unwrap();
@@ -816,6 +818,8 @@ mod tests {
             ("try r --show overlap --between A,,B", "--between"),
             ("try r --show pieces --between A,B", "--between"),
             ("try r --show floor --frames 2", "--frames"),
+            ("try r --show stretch --clip pose --frames 3 --time 0.2","--time"),
+            ("render r --out d --show pieces --clip pose --frames 2","--frames"),
             ("try r --show floor --clip c --paths root", "--paths"),
             ("try r --show floor --against b", "--against"),
             ("render r --out d --show floor --bone root", "--bone"),

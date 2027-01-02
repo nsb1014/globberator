@@ -29,9 +29,22 @@ impl Scene {
 
 /// Asset at time t of a clip (None = rest), optionally as a weight heat map of one bone.
 pub fn from_asset(asset: &Asset, clip: Option<&Clip>, t: f64, heat_bone: Option<&str>) -> Result<Scene> {
-    let (_, mut wp) = pose_at(asset, clip, t);
+    from_asset_capture(asset,clip,t,heat_bone,None)
+}
+
+/// A posed asset and transforms from the same sampled joint evaluation,
+/// for cameras attached to a joint. Ordinary rendering does not capture them.
+pub fn from_asset_with_joint_transforms(asset:&Asset,clip:Option<&Clip>,t:f64,heat_bone:Option<&str>)->Result<(Scene,Vec<JointTransform>)>{
+    let mut frames=vec![];
+    let scene=from_asset_capture(asset,clip,t,heat_bone,Some(&mut frames))?;
+    Ok((scene,frames))
+}
+
+fn from_asset_capture(asset:&Asset,clip:Option<&Clip>,t:f64,heat_bone:Option<&str>,capture:Option<&mut Vec<JointTransform>>)->Result<Scene>{
+    let (wm, mut wp) = pose_at(asset, clip, t);
     let (mut positions, mut normals) = posed_skin(asset, clip, t);
-    if let Some((q, shift)) = clip.and_then(|c| gb_motion::loose::authored_root_at(c, t)) {
+    let root=clip.and_then(|c| gb_motion::loose::authored_root_at(c,t));
+    if let Some((q, shift)) = root {
         let each = |v: &mut Vec<f32>, point: bool| for p in v.chunks_exact_mut(3) {
             let mut v = quat_rotate(q, [p[0] as f64,p[1] as f64,p[2] as f64]);
             if point { v = add(v,shift); }
@@ -40,6 +53,13 @@ pub fn from_asset(asset: &Asset, clip: Option<&Clip>, t: f64, heat_bone: Option<
         each(&mut positions,true);
         each(&mut normals,false);
         for p in &mut wp { *p = add(quat_rotate(q,*p),shift); }
+    }
+    if let Some(out)=capture {
+        out.extend(asset.bones.iter().zip(wm.iter().zip(&wp)).map(|(b,(m,p))|{
+            let mut basis=[[m[0],m[1],m[2]],[m[3],m[4],m[5]],[m[6],m[7],m[8]]];
+            if let Some((q,_))=root{for v in &mut basis{*v=quat_rotate(q,*v);}}
+            JointTransform{name:b.name.clone(),position:*p,basis}
+        }));
     }
     let heat = match heat_bone {
         Some(b) => {
@@ -483,6 +503,9 @@ impl GlbAsset {
 
     /// The bones at time `t` with the shapes they have at `shaped`.
     fn scene_shaped(&self, lod: usize, anim: Option<&str>, t: f64, shaped: f64, textures: bool, geometry_only:bool, native_paint:bool) -> Result<Scene> {
+        self.scene_shaped_capture(lod,anim,t,shaped,textures,geometry_only,native_paint,None)
+    }
+    fn scene_shaped_capture(&self,lod:usize,anim:Option<&str>,t:f64,shaped:f64,textures:bool,geometry_only:bool,native_paint:bool,capture:Option<&mut Vec<JointTransform>>)->Result<Scene>{
         let (locals, mut set) = self.pose(anim, t)?;
         if shaped != t { set = self.pose(anim, shaped)?.1; }
         let worlds = self.worlds(&locals);
@@ -490,6 +513,10 @@ impl GlbAsset {
         let (node, _) = *mesh_nodes.get(lod).ok_or_else(|| anyhow!("GLB has {} mesh nodes; no LOD {lod}", mesh_nodes.len()))?;
         let morph = set.remove(&node).unwrap_or_else(|| self.standing(node));
         let meshes = self.node_meshes(node, &worlds, &morph, textures, geometry_only, false, native_paint, &mut SceneBudget::new())?;
+        if let Some(out)=capture {
+            out.extend(self.names.iter().zip(&worlds).map(|(name,m)|JointTransform{name:name.clone(),
+                position:[m[12],m[13],m[14]],basis:[[m[0],m[1],m[2]],[m[4],m[5],m[6]],[m[8],m[9],m[10]]]}));
+        }
         let jp = self.names.iter().zip(&worlds).map(|(n, m)| (n.clone(), [m[12], m[13], m[14]])).collect();
         Ok(Scene { meshes, joints: jp })
     }
@@ -498,7 +525,19 @@ impl GlbAsset {
     /// paint. Other files are a scene, not a list of alternate detail levels.
     /// Geometry audits keep the old explicit mesh-node API.
     pub fn render_scene(&self, lod: usize, anim: Option<&str>, t: f64, textures: bool) -> Result<Scene> {
-        if self.native_render() { return self.scene_shaped(lod, anim, t, t, textures, false, true); }
+        self.render_scene_capture(lod,anim,t,textures,None)
+    }
+
+    /// Transforms for the selected rendered scene, captured from its actual
+    /// sampled world matrices rather than decoding/evaluating a second pose.
+    pub fn render_scene_with_joint_transforms(&self,lod:usize,anim:Option<&str>,t:f64,textures:bool)->Result<(Scene,Vec<JointTransform>)>{
+        let mut frames=vec![];
+        let scene=self.render_scene_capture(lod,anim,t,textures,Some(&mut frames))?;
+        Ok((scene,frames))
+    }
+
+    fn render_scene_capture(&self,lod:usize,anim:Option<&str>,t:f64,textures:bool,capture:Option<&mut Vec<JointTransform>>)->Result<Scene>{
+        if self.native_render() { return self.scene_shaped_capture(lod, anim, t, t, textures, false, true,capture); }
         anyhow::ensure!(lod == 0, "external GLB review draws the selected scene, not separate LODs; use --lod 0");
         let (nodes, selected) = self.foreign_render_nodes()?;
         let (locals, mut set) = self.pose(anim, t)?;
@@ -508,6 +547,10 @@ impl GlbAsset {
         for node in nodes {
             let morph = set.remove(&node).unwrap_or_else(|| self.standing(node));
             meshes.extend(self.node_meshes(node, &worlds, &morph, textures, false, true, false,&mut budget)?);
+        }
+        if let Some(out)=capture {
+            out.extend(self.names.iter().zip(&worlds).zip(&selected).filter_map(|((name,m),on)|(*on).then(||JointTransform{name:name.clone(),
+                position:[m[12],m[13],m[14]],basis:[[m[0],m[1],m[2]],[m[4],m[5],m[6]],[m[8],m[9],m[10]]]})));
         }
         let joints = self.names.iter().zip(&worlds).zip(selected).filter_map(|((n,m),on)| on.then(|| (n.clone(), [m[12],m[13],m[14]]))).collect();
         Ok(Scene { meshes, joints })

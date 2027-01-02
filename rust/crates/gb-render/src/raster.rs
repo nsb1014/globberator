@@ -457,8 +457,11 @@ enum Backdrop<'a> { Still, Video(Option<&'a [Bg]>) }
 struct View { aspect: f64, f: f64, fwd: V3, right: V3, up: V3 }
 impl View {
     fn new(cam: &Camera, opts: &Options, ortho: Option<f64>) -> Self {
+        Self::oriented(cam,opts,ortho,None)
+    }
+    fn oriented(cam:&Camera,opts:&Options,ortho:Option<f64>,vertical:Option<V3>)->Self{
         let fwd = norm(sub(cam.target, cam.eye));
-        let vertical = if ortho.is_some() && fwd[1].abs() > 1.0 - 1e-12 { [0., 0., -1.] } else { [0., 1., 0.] };
+        let vertical = vertical.unwrap_or_else(|| if ortho.is_some() && fwd[1].abs() > 1.0 - 1e-12 { [0., 0., -1.] } else { [0., 1., 0.] });
         let right = norm(cross(fwd, vertical));
         Self { aspect: opts.width as f64 / opts.height as f64, fwd, right, up: cross(right, fwd),
             f: ortho.map_or_else(|| 1.0 / (cam.fov_deg.to_radians() / 2.0).tan(), |height| 2.0 / height) }
@@ -496,6 +499,21 @@ thread_local! { static FAIL_DRAW_BAND: std::cell::Cell<bool> = const { std::cell
 /// still uses its original shading/culling, statically dispatched below.
 pub fn render_face_colors(meshes: &[RenderMesh], cam: &Camera, opts: &Options,
     face_colors: &[Vec<[u8; 3]>]) -> anyhow::Result<Image> {
+    render_face_colors_oriented(meshes,cam,opts,face_colors,None)
+}
+
+/// Diagnostic-only camera roll: the camera's vertical direction can follow
+/// the same actual rotating joint as its eye/target. Ordinary camera and
+/// material paths retain their original vertical direction.
+pub fn render_face_colors_with_up(meshes:&[RenderMesh],cam:&Camera,opts:&Options,
+    face_colors:&[Vec<[u8;3]>],up:V3)->anyhow::Result<Image>{
+    anyhow::ensure!(up.iter().all(|v|v.is_finite())&&len(up)>1e-12&&
+        len(cross(norm(sub(cam.target,cam.eye)),norm(up)))>1e-9,
+        "joint-relative camera vertical direction is undefined");
+    render_face_colors_oriented(meshes,cam,opts,face_colors,Some(up))
+}
+fn render_face_colors_oriented(meshes:&[RenderMesh],cam:&Camera,opts:&Options,
+    face_colors:&[Vec<[u8;3]>],vertical:Option<V3>)->anyhow::Result<Image>{
     crate::picture_size::raster(opts.width,opts.height,opts.supersample.max(1))?;
     anyhow::ensure!(meshes.len() == face_colors.len() && meshes.len() < u16::MAX as usize,
         "diagnostic face colors do not match rendered meshes");
@@ -509,18 +527,18 @@ pub fn render_face_colors(meshes: &[RenderMesh], cam: &Camera, opts: &Options,
         .map(|&c| c.map(srgb_to_lin)).collect()).collect();
     Ok(render_projection_impl::<true>(meshes, cam,
         &Options { shadows:false, wire:false, ground:false, ..opts.clone() },
-        None, SHEET_DRAW_TARGET, Backdrop::Still, &linear))
+        None, SHEET_DRAW_TARGET, Backdrop::Still, &linear,vertical))
 }
 
 fn render_projection(meshes: &[RenderMesh], cam: &Camera, opts: &Options, ortho: Option<f64>, target: usize, backdrop: Backdrop) -> Image {
-    render_projection_impl::<false>(meshes,cam,opts,ortho,target,backdrop,&[])
+    render_projection_impl::<false>(meshes,cam,opts,ortho,target,backdrop,&[],None)
 }
 
 fn render_projection_impl<const DIAGNOSTIC:bool>(meshes: &[RenderMesh], cam: &Camera, opts: &Options,
-    ortho: Option<f64>, target: usize, backdrop: Backdrop, face_colors: &[Vec<[f32;3]>]) -> Image {
+    ortho: Option<f64>, target: usize, backdrop: Backdrop, face_colors: &[Vec<[f32;3]>],vertical:Option<V3>) -> Image {
     let ss = opts.supersample.max(1);
     let (w, h) = (opts.width * ss, opts.height * ss);
-    let View { aspect, f, fwd, right, up } = View::new(cam, opts, ortho);
+    let View { aspect, f, fwd, right, up } = View::oriented(cam, opts, ortho,vertical);
     // Screen coords + clip w per vertex.
     let screen: Vec<Vec<[f64; 3]>> = meshes.iter().map(|m| m.positions.chunks_exact(3).map(|p| {
         let d = sub([p[0] as f64, p[1] as f64, p[2] as f64], cam.eye);
@@ -889,6 +907,22 @@ mod sampler_review_tests {
 #[cfg(test)]
 mod face_color_tests {
     use super::*;
+    #[test]
+    fn diagnostic_camera_roll_preserves_rigidly_rotated_geometry_and_default(){
+        let mesh=RenderMesh{positions:vec![-0.7,-0.3,0.,0.5,-0.6,0.,0.1,0.8,0.],
+            indices:vec![0,1,2],..Default::default()};
+        let cam=Camera{eye:[0.,0.,4.],target:[0.,0.,0.],fov_deg:30.,near:0.04,far:40.};
+        let opts=Options{width:128,height:96,..Default::default()};
+        let colors=vec![vec![[230,40,20]]];
+        let original=render_face_colors(std::slice::from_ref(&mesh),&cam,&opts,&colors).unwrap();
+        let default=render_face_colors_with_up(std::slice::from_ref(&mesh),&cam,&opts,&colors,[0.,1.,0.]).unwrap();
+        assert_eq!(original.px,default.px);
+        let mut rotated=mesh;
+        for p in rotated.positions.chunks_exact_mut(3){let (x,y)=(p[0],p[1]);p[0]=-y;p[1]=x;}
+        let rolled=render_face_colors_with_up(&[rotated],&cam,&opts,&colors,[-1.,0.,0.]).unwrap();
+        assert_eq!(original.px,rolled.px);
+    }
+
     #[test]
     fn literal_face_color_not_shaded_and_reverse_face_visible() {
         let mesh=RenderMesh { positions:vec![-1.,-1.,0.,1.,-1.,0.,0.,1.,0.],

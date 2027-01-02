@@ -66,10 +66,10 @@ pub const ACTIONS: &[Action] = &[
 
     // Looking.
     Action { name: "try", writes: Files, does: "Draw a recipe or edit", kind: Look, reads: "a recipe, and an edit if you have one", gives: "a numbered recipe and a sheet of pictures", time: "seconds; selected clip measurements may take longer",
-        limits: "Coarse clay unless --fine; overlays opt-in",
+        limits: "Coarse geometry unless --fine; coarse material colors unless --clay; overlays opt-in",
         args: &[&[RECIPE, pos("ops", "OPS.json", "optional edit JSON (see globberator help apply); omit to draw the recipe"), flag("compare", "also draw the version before the edit, above it"), opt("against", "RECIPE", "another recipe to draw above it"), opt("views", "VIEW,VIEW,...", "views to draw (default side,three_quarter); part:UID and joint:BONE look closely at one thing"),
             opt("clip", "NAME", "draw this clip in place of the rest pose"), opt("paths", "NAME,...", "with clip: the whole clip in one picture, with the path of each limb, part or bone over ghosts. NAME:top, :side or :front follows a marker held off the point, which shows a turn"),
-            opt("hold-still", "BONE", "with paths: draw it all as seen from this bone"), flag("clock", "with clip, and compare or against: match frames by seconds, not by share of the clip"), num("frames", "N", "frames of the clip (4, or 6 with --paths)"), flag("fine", "full clay in place of coarse"), VOXEL,
+            opt("hold-still", "BONE", "with paths: draw it all as seen from this bone"), flag("clock", "with clip, and compare or against: match frames by seconds, not by share of the clip"), num("frames", "N", "frames of the clip (4, or 6 with --paths)"), flag("fine", "full geometry resolution in place of coarse"), flag("clay", "ordinary recipe preview without coarse material colors"), VOXEL,
             opt("size", "WxH", "size of each picture (600x400)"), opt("out", "DIR", "folder for tries"), flag("watch", "redraw on every save, one JSON line for each").cli("it never returns")], SHOW],
         ways: &[way("try RECIPE ops.json --views side,front", "See an edit in seconds", "fast quick preview iterate change slow preview speed up rapid look at my edit before and after"),
             way("try RECIPE --clip walk --paths leg,head", "See a whole clip in one picture", "motion arc trajectory path spacing timing of a clip onion skin ghosts movement at a glance where a hand or foot goes over time trace track travel verify animation"),
@@ -83,7 +83,7 @@ pub const ACTIONS: &[Action] = &[
             way("try RECIPE --show pieces", "Color disconnected mesh components", "preview show disconnected components separate color")], ..NONE },
     Action { name: "render", writes: Files, does: "Draw a recipe or a GLB from several sides; optionally color a selected measured property", kind: Look, reads: "a recipe or a GLB", gives: "pictures and a contact sheet", time: "seconds; selected clip measurements may take longer",
         args: &[&[pos("recipe", "RECIPE", "recipe path"), opt("glb", "FILE", "a GLB in place of the recipe"), opt("scene-recipe","RECIPE","explicit scene reference for GLB clip review"), index("lod", "N", "detail level of the GLB"), OUT, opt("views", "VIEW,VIEW,...", "side, front, three_quarter, top, bottom, rear, head, paw, paw_side, low_side, part:UID or joint:BONE"), opt("clip", "NAME", "draw frames of this clip"), num("frames", "N", "frames of the clip"),
-            opt("bone", "NAME", "color the skin by how much this bone moves it"), flag("wire", "draw the triangles too"), VOXEL, opt("size", "WxH", "size of each picture (1200x800)")], SHOW],
+            opt("bone", "NAME", "color the skin by how much this bone moves it"), flag("wire", "draw the triangles too"), flag("clay", "ordinary recipe preview without coarse material colors"), VOXEL, opt("size", "WxH", "size of each picture (1200x800)")], SHOW],
         either: &["recipe", "glb"],
         ways: &[way("render RECIPE --out DIR", "Draw still pictures from several sides", "image picture screenshot turnaround views still check model appearance visual"),
             way("render --glb FILE.glb --out DIR", "Draw an exported model from several sides", "inspect visual appearance exported asset model sides check broken export"),

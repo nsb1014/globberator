@@ -1041,7 +1041,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             need((1..=2).contains(&a.pos.len()), "try needs RECIPE.json [OPS.json]")?;
             let path = Path::new(&a.pos[0]);
             let (width, height) = a.size((600, 400))?;
-            let mut t = crate::try_edit::TryArgs { clip: a.get("clip").map(String::from), width, height, voxel: a.num("voxel")?, show: show_args("try", &a)?, ..Default::default() };
+            let mut t = crate::try_edit::TryArgs { clip: a.get("clip").map(String::from), width, height, voxel: a.num("voxel")?, show: show_args("try", &a)?, clay: a.flag("clay"), ..Default::default() };
             if let Some(v) = a.list("views") { need(!v.is_empty(), "--views needs at least one view")?; t.views = v; }
             else if t.show.is_some() { t.views.clear(); }
             if let Some(f) = a.frame_count()? { t.frames = f; }
@@ -1089,6 +1089,7 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let (w, h) = a.size((1200, 800))?;
             let mut ra = RenderArgs { width: w, height: h, clip: a.get("clip").map(String::from), heat_bone: a.get("bone").map(String::from), wire: a.flag("wire"), ..Default::default() };
             let show = show_args("render", &a)?;
+            need(!a.flag("clay") || (show.is_none() && a.get("glb").is_none() && ra.heat_bone.is_none()), "--clay is for ordinary recipe views, not --glb, --show or --bone")?;
             if let Some(v) = a.list("views") {
                 if show.is_some() { need(!v.is_empty(), "--views needs at least one view")?; }
                 ra.views = v;
@@ -1096,6 +1097,8 @@ fn run_command(argv: &[String]) -> Result<Value> {
             if let Some(f) = a.frame_count()? { ra.frames = f; }
             if show.is_none() { ra.validate_pictures()?; }
             let src = source(&a, a.get("clip").is_some())?;
+            let (src, colored) = src.with_preview_colors(a.flag("clay") || show.is_some() || ra.heat_bone.is_some());
+            ra.preview_colors = colored;
             need(a.get("scene-recipe").is_none()||src.has_scene(a.get("clip")),"--scene-recipe requires --clip naming a scene in that recipe")?;
             let prefix = a.get("lod").map(|l| format!("lod{l}_")).unwrap_or_default();
             match &show {

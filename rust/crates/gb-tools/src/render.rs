@@ -8,6 +8,8 @@ use gb_rig::Asset;
 use serde_json::{json, Value};
 use std::path::Path;
 
+pub(crate) const PREVIEW_COLOR_CAPTION: &str = "Coarse material colors; fine tiled patterns and relief are not shown.";
+
 /// What to render: a recipe build (asset + clips) or a GLB file.
 pub enum Source { Asset { asset: Asset, clips: Vec<Clip>, scenes: crate::environment::Scenes, mpu: f64 }, Glb { glb: GlbAsset, lod: usize, textures: bool, scenes: crate::environment::Scenes } }
 
@@ -29,6 +31,17 @@ impl Source {
         let mpu=if scenes.is_empty(){1.}else{gb_game::resolve_scale(&asset,recipe,None)?.meters_per_unit};
         anyhow::ensure!(mpu.is_finite()&&mpu>0.,"scene review needs positive metresPerUnit");
         Ok(Self::Asset{asset,clips,scenes,mpu})
+    }
+    /// Opt into inexpensive recipe color evaluation; GLB materials and
+    /// other callers of Source retain exactly their original rendering.
+    pub(crate) fn with_preview_colors(mut self, clay: bool) -> (Self, bool) {
+        let colored = if let Self::Asset { asset, .. } = &mut self {
+            if !clay && !asset.layout.material.is_empty() {
+                asset.colors = gb_game::material::preview_colors(asset);
+                true
+            } else { false }
+        } else { false };
+        (self, colored)
     }
     pub fn with_scene_recipe(mut self,recipe:&Recipe)->Result<Self>{
         let Self::Glb{glb,scenes,..}=&mut self else {anyhow::bail!("--scene-recipe needs --glb")};
@@ -91,6 +104,7 @@ impl Source {
             Source::Glb { glb, .. } => glb.animation_loops(clip).unwrap_or(true),
         }
     }
+    #[cfg(test)]
     fn root_travels(&self, clip: &str, times: &[f64]) -> Result<bool> {
         match self {
             Self::Asset { asset, clips, .. } => {
@@ -134,9 +148,9 @@ impl Source {
 }
 
 #[derive(Clone, Debug)]
-pub struct RenderArgs { pub views: Vec<String>, pub width: usize, pub height: usize, pub clip: Option<String>, pub frames: usize, pub heat_bone: Option<String>, pub wire: bool }
+pub struct RenderArgs { pub views: Vec<String>, pub width: usize, pub height: usize, pub clip: Option<String>, pub frames: usize, pub heat_bone: Option<String>, pub wire: bool, pub preview_colors: bool }
 impl Default for RenderArgs {
-    fn default() -> Self { RenderArgs { views: ["side", "front", "three_quarter", "top", "head"].map(String::from).to_vec(), width: 1200, height: 800, clip: None, frames: 8, heat_bone: None, wire: false } }
+    fn default() -> Self { RenderArgs { views: ["side", "front", "three_quarter", "top", "head"].map(String::from).to_vec(), width: 1200, height: 800, clip: None, frames: 8, heat_bone: None, wire: false, preview_colors: false } }
 }
 
 /// The camera names are shared by try, stills and video; resolve named
@@ -159,7 +173,7 @@ impl RenderArgs {
         anyhow::ensure!(self.frames>0,"--frames requested 0 frames; supply at least one");
         let count = if self.clip.is_some() {self.frames} else {self.views.len()};
         let columns = count.min(if self.clip.is_some(){4}else{3});
-        sheet(self.width/2,self.height/2,count,columns,self.clip.is_some())?;
+        sheet(self.width/2,self.height/2,count,columns,self.clip.is_some() || self.preview_colors)?;
         self.views.len().checked_mul(if self.clip.is_some(){self.frames.checked_add(1).ok_or_else(||anyhow!("--frames {} exceeds addressable output count; use fewer frames",self.frames))?}else{1})
             .ok_or_else(||anyhow!("--frames {} × --views {} exceeds addressable output count; use fewer views/frames",self.frames,self.views.len()))?;
         Ok(())
@@ -287,29 +301,39 @@ fn close_clip_camera(src: &Source, view: &str, clip: &str, times: &[f64], a: &Re
     Ok(Some(cam))
 }
 
-/// Only a translating root changes ordinary render strip framing. Keep the
-/// old camera exactly for in-place motion, and measure the same poses the strip
-/// will draw (never an extra loop seam or an unsampled intermediate pose).
-fn traveling_bounds(src: &Source, clip: &str, times: &[f64]) -> Result<Option<(gb_core::V3, gb_core::V3)>> {
-    if !src.root_travels(clip, times)? { return Ok(None); }
+/// Fit the envelope of the exact sampled poses. In-place motion can
+/// extend well beyond rest, and a traveling one-shot need not visit rest.
+fn sampled_bounds(src: &Source, clip: &str, times: &[f64]) -> Result<(gb_core::V3, gb_core::V3)> {
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     for &t in times {
         let (l,h) = src.frame_bounds(Some(clip), t)?;
         for k in 0..3 { lo[k] = lo[k].min(l[k]); hi[k] = hi[k].max(h[k]); }
     }
-    let pad = gb_core::scale(gb_core::sub(hi,lo), 0.06);
-    Ok(Some((gb_core::sub(lo,pad), gb_core::add(hi,pad))))
+    Ok((lo,hi))
+}
+
+fn whole_body_view(view: &str) -> bool {
+    matches!(view, "side" | "front" | "three_quarter" | "top" | "bottom" | "rear")
+}
+
+/// Pose envelopes already fit with a margin in camera_for. Do not pad
+/// the whole-body bounds a second time. Keep the named detail cameras.
+fn preview_rest_frame(src: &Source, view: &str, w: usize, h: usize) -> Result<gb_render::Camera> {
+    if !whole_body_view(view) { return frame_for(src, view, w, h); }
+    let rest = src.scene(None,0.0,None)?;
+    let (lo,hi) = rest.bounds();
+    Ok(camera_for(view,lo,hi,None,None,w as f64/h as f64))
 }
 
 /// One camera for two versions of a creature: close-ups follow the new one
 /// (or the old one, when an edit removes the part), and whole-body views fit both.
 pub fn shared_frame(new: &Source, old: Option<&Source>, view: &str, w: usize, h: usize) -> Result<gb_render::Camera> {
-    let Some(old) = old else { return frame_for(new, view, w, h) };
+    let Some(old) = old else { return preview_rest_frame(new, view, w, h) };
     if view.starts_with("part:") || view.starts_with("joint:") { return frame_for(new, view, w, h).or_else(|e| frame_for(old, view, w, h).map_err(|_| e)); }
     let (a, b) = (new.scene(None, 0.0, None)?, old.scene(None, 0.0, None)?);
     let ((la, ha), (lb, hb)) = (a.bounds(), b.bounds());
     let (lo, hi): (gb_core::V3, gb_core::V3) = (std::array::from_fn(|i| la[i].min(lb[i])), std::array::from_fn(|i| ha[i].max(hb[i])));
-    let pad = gb_core::scale(gb_core::sub(hi, lo), 0.06);
+    let pad = if whole_body_view(view) { [0.0;3] } else { gb_core::scale(gb_core::sub(hi, lo), 0.06) };
     Ok(camera_for(view, gb_core::sub(lo, pad), gb_core::add(hi, pad), a.joint("head"), a.joint("fore_paw_L"), w as f64 / h as f64))
 }
 
@@ -388,7 +412,7 @@ pub fn render_at(src: &Source, cam: &gb_render::Camera, clip: Option<&str>, t: f
 
 pub fn render_one(src: &Source, view: &str, clip: Option<&str>, t: f64, a: &RenderArgs) -> Result<Image> {
     gb_render::picture_size::raster(a.width,a.height,2)?;
-    let cam = frame_at(src,view,clip,&[t],a.width,a.height)?;
+    let cam = if clip.is_none() { preview_rest_frame(src,view,a.width,a.height)? } else { frame_at(src,view,clip,&[t],a.width,a.height)? };
     render_at(src,&cam,clip,t,a)
 }
 
@@ -399,15 +423,100 @@ pub(crate) fn strip_time(duration: f64, i: usize, n: usize, ends: bool) -> f64 {
     else { duration * i as f64 / (if ends { n - 1 } else { n }) as f64 }
 }
 
+/// Inline clip pictures stay below the response byte and edge budgets.
+const MAX_CLIP_PREVIEW_PIXELS: usize = 4_000_000;
+const MAX_CLIP_PREVIEW_WIDTH: usize = 2400;
+const MAX_CLIP_PREVIEW_EDGE: usize = 8192;
+
+#[derive(Debug,Clone,Copy)]
+struct ClipPreview {
+    width:usize, height:usize, columns:usize, rows_per_view:usize, views:usize,
+    /// A single view's existing strip needs no duplicate composite.
+    original_strip:bool,
+}
+
+impl ClipPreview {
+    fn cell_height(&self)->usize { self.height.max(44) }
+    fn fits(&self,views:usize)->bool {
+        let Some(count)=self.rows_per_view.checked_mul(self.columns).and_then(|n|n.checked_mul(views)) else {return false};
+        let Ok((w,h))=gb_render::picture_size::sheet(self.width,self.cell_height(),count,self.columns,true) else {return false};
+        w<=MAX_CLIP_PREVIEW_WIDTH && h<=MAX_CLIP_PREVIEW_EDGE && w.checked_mul(h).is_some_and(|p|p<=MAX_CLIP_PREVIEW_PIXELS)
+    }
+}
+
+/// Preview frames preserve aspect, use at most 300 pixels on their longest
+/// side for several views, and never enlarge the original half-res strip.
+/// Wrapped rows stay grouped by view. Only complete views are omitted when
+/// the bounded picture cannot contain every requested view at this size.
+fn clip_preview(a:&RenderArgs)->ClipPreview {
+    let w=a.width/2; let h=a.height/2;
+    let one=a.views.len()==1;
+    let columns=a.frames.min(if one{4}else{8});
+    let mut plan=ClipPreview{width:w,height:h,columns,rows_per_view:a.frames.div_ceil(columns),views:0,original_strip:false};
+    if one && h>=44 && plan.fits(1) {plan.views=1;plan.original_strip=true;return plan;}
+    let longest=w.max(h);
+    let max_side=if one {longest} else {longest.min(300)};
+    let base=plan;
+    let with_side=|side:usize|ClipPreview{
+        width:((w as u128*side as u128/longest as u128) as usize).max(1),
+        height:((h as u128*side as u128/longest as u128) as usize).max(1),..base
+    };
+    plan=with_side(max_side);
+    // A custom-size single strip or a very long clip may not fit even one
+    // view; reduce the tile dimensions without dropping any sampled frame.
+    if !plan.fits(1) {
+        let mut lo=1;let mut hi=max_side;
+        while lo<hi {let mid=lo+(hi-lo+1)/2;if with_side(mid).fits(1){lo=mid;}else{hi=mid-1;}}
+        plan=with_side(lo);
+    }
+    let mut views=0;
+    for n in 1..=a.views.len(){if !plan.fits(n){break;}views=n;}
+    plan.views=views;
+    plan
+}
+
+/// Box-filter the already rendered half-size frame; exact integer factors
+/// use the original renderer's downsampler. No new geometry or pose sample.
+fn preview_tile(img:Image,plan:ClipPreview)->Image {
+    let (w,h)=(plan.width,plan.height);
+    let mut tile=if (img.w,img.h)==(w,h) {img}
+        else if img.w%w==0 && img.h%h==0 && img.w/w==img.h/h {img.downsample(img.w/w)}
+        else {
+            let mut out=Image::new(w,h,[0;3]);
+            for y in 0..h {for x in 0..w {
+                let (x0,x1)=(x*img.w/w,(x+1)*img.w/w);
+                let (y0,y1)=(y*img.h/h,(y+1)*img.h/h);
+                let mut sum=[0f32;3];
+                for yy in y0..y1 {for xx in x0..x1 {
+                    let p=img.get(xx,yy);
+                    for k in 0..3 {sum[k]+=gb_render::image::srgb_to_lin(p[k]);}
+                }}
+                out.set(x,y,sum.map(|v|gb_render::image::lin_to_srgb(v/((x1-x0)*(y1-y0)) as f32)));
+            }}
+            out
+        };
+    // Very short custom-aspect frames must not disappear below their label.
+    if plan.cell_height()>h {
+        let mut cell=Image::new(w,plan.cell_height(),[245,244,240]);
+        cell.blit(&tile,0,plan.cell_height()-h);
+        tile=cell;
+    }
+    tile
+}
+
 /// Render views (rest, or `frames` evenly spaced frames of a clip) to `out`; also a contact sheet.
 pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> Result<Value> {
     a.validate_pictures()?;
     gb_core::file_access::create_dir_all(out)?;
     let mut files = vec![];
     let mut tiles = vec![];
+    let mut strips = vec![];
+    let mut preview_tiles = vec![];
+    let preview = a.clip.as_ref().map(|_|clip_preview(a));
+    let composite = preview.is_some_and(|p|p.views>0 && !p.original_strip);
     let mut stems = vec![];
     // Reserve the contact sheet first in case a view has the same name.
-    if a.clip.is_none() { stems.push(format!("{prefix}contact_sheet")); }
+    if a.clip.is_none() || composite { stems.push(format!("{prefix}contact_sheet")); }
     for view in &a.views {
         if let Some(c) = &a.clip {
             stems.extend((0..a.frames).map(|i| format!("{prefix}{view}_{c}_{i:02}")));
@@ -417,19 +526,19 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
         }
     }
     let mut leaves = crate::portable_name::names(&stems, ".png", 255).into_iter();
-    let sheet_leaf = if a.clip.is_none() { leaves.next() } else { None };
+    let sheet_leaf = if a.clip.is_none() || composite { leaves.next() } else { None };
     // Once per ordinary clip, independent of view count. Explicit part/joint
     // close-ups retain their existing focus; scene strips keep their own path.
     let moving = if let Some(c) = a.clip.as_deref().filter(|c| !src.has_scene(Some(c))
         && a.views.iter().any(|v| !v.starts_with("part:") && !v.starts_with("joint:"))) {
         let d = src.duration(c)?;
         let times = (0..a.frames).map(|i|strip_time(d,i,a.frames,!src.loops(c))).collect::<Vec<_>>();
-        traveling_bounds(src,c,&times)?.map(|bounds| (bounds,times))
+        Some((sampled_bounds(src,c,&times)?,times))
     } else { None };
     for view in &a.views {
         match &a.clip {
             None => {
-                let img = render_one(src, view, None, 0.0, a)?;
+                let img = render_at(src, &preview_rest_frame(src,view,a.width,a.height)?, None, 0.0, a)?;
                 let f = out.join(leaves.next().unwrap());
                 img.save(&f)?;
                 files.push(f.display().to_string());
@@ -440,20 +549,17 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
                 let ends = !src.loops(c);
                 let mut strip = vec![];
                 let opts = Options {width:a.width,height:a.height,wire:a.wire,ground:!src.has_scene(Some(c)),..Default::default()};
-                // Scene strips must retain the same camera even when their
-                // raster is too small to share a backdrop. Ordinary strips
-                // keep the existing camera/sampling path.
+                // Every clip strip retains one camera even when its raster
+                // is too large to share a backdrop.
                 let scene_cam = if src.has_scene(Some(c)) {
                     let times=(0..a.frames).map(|i|strip_time(d,i,a.frames,ends)).collect::<Vec<_>>();
                     Some(frame_at(src,view,Some(c),&times,a.width,a.height)?)
                 } else if let Some(((lo,hi),times)) = moving.as_ref().filter(|_| !view.starts_with("part:") && !view.starts_with("joint:")) {
                     Some(close_clip_camera(src,view,c,times,a)?.unwrap_or_else(|| clip_camera(view,*lo,*hi,a.width as f64/a.height as f64,a.height)))
                 } else { None };
+                let camera = scene_cam.map_or_else(|| frame_for(src,view,a.width,a.height), Ok)?;
                 let fixed = if a.frames > 1 {
-                    gb_render::raster::FixedCameraRaster::for_strip(&opts, || match scene_cam {
-                        Some(cam) => Ok(cam),
-                        None => frame_for(src,view,a.width,a.height),
-                    })?
+                    gb_render::raster::FixedCameraRaster::for_strip(&opts, || Ok(camera))?
                 } else { None };
                 for i in 0..a.frames {
                     let t = strip_time(d, i, a.frames, ends);
@@ -462,29 +568,58 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
                         src.crop_scenery(&mut scene,Some(c),fixed.camera());
                         if a.wire { for m in &mut scene.meshes { m.heat = None; } }
                         fixed.frame(&scene.meshes,1)
-                    } else if let Some(cam)=&scene_cam { render_at(src,cam,Some(c),t,a)? }
-                    else { render_one(src, view, Some(c), t, a)? };
+                    } else { render_at(src,&camera,Some(c),t,a)? };
                     let f = out.join(leaves.next().unwrap());
                     img.save(&f)?;
                     files.push(f.display().to_string());
                     strip.push((format!("{c} {:.2}s", t), img.downsample(2)));
                 }
                 drop(fixed); // release the per-view backdrop before assembling the sheet
-                let sheet = contact_sheet(&strip, strip.len().min(4), Some(&format!("{view} / {c}")))?;
+                let title = if a.preview_colors { format!("{view} / {c} / coarse color (no fine tiles or relief)") } else { format!("{view} / {c}") };
+                let sheet = contact_sheet(&strip, strip.len().min(4), Some(&title))?;
                 let f = out.join(leaves.next().unwrap());
                 sheet.save(&f)?;
+                drop(sheet);
+                let view_index = strips.len();
+                strips.push(f.display().to_string());
                 files.push(f.display().to_string());
+                if let Some(p)=preview.filter(|p|!p.original_strip && view_index<p.views) {
+                    preview_tiles.extend(strip.into_iter().enumerate().map(|(i,(_,img))|
+                        (format!("{view} {:.2}s", strip_time(d,i,a.frames,ends)),preview_tile(img,p))));
+                    // Start each view on a new row, even when its final row is
+                    // short. Empty cells carry no time label or artificial pose.
+                    let padding=p.rows_per_view*p.columns-a.frames;
+                    if view_index+1<p.views {
+                        preview_tiles.extend((0..padding).map(|_|(String::new(),Image::new(p.width,p.cell_height(),[245,244,240]))));
+                    }
+                }
             }
         }
     }
     let mut sheet_file = Value::Null;
     if !tiles.is_empty() {
-        let sheet = contact_sheet(&tiles, 3.min(tiles.len()), None)?;
+        let sheet = contact_sheet(&tiles, 3.min(tiles.len()), a.preview_colors.then_some("Coarse color (no fine tiles or relief)"))?;
         let f = out.join(sheet_leaf.as_ref().unwrap());
         sheet.save(&f)?;
         sheet_file = json!(f.display().to_string());
     }
+    if !preview_tiles.is_empty() {
+        let title = if a.preview_colors { "Coarse color (no fine tiles or relief)" } else { a.clip.as_deref().unwrap() };
+        let sheet = contact_sheet(&preview_tiles, preview.unwrap().columns, Some(title))?;
+        let f = out.join(sheet_leaf.as_ref().unwrap());
+        sheet.save(&f)?;
+        sheet_file = json!(f.display().to_string());
+    } else if preview.is_some_and(|p|p.original_strip) {
+        sheet_file = json!(strips[0]);
+    }
     let mut result = json!({"files": files, "contactSheet": sheet_file});
+    if let Some(p)=preview {
+        result["previewOmittedStrips"] = json!(&strips[p.views..]);
+        result["previewCoverage"]=json!({"views":&a.views[..p.views],"framesPerView":a.frames,
+            "columns":p.columns,"rowsPerView":p.rows_per_view,"frameSize":[p.width,p.height]});
+        result["strips"] = json!(strips);
+    }
+    if a.preview_colors { result["previewColor"] = json!(PREVIEW_COLOR_CAPTION); }
     src.render_limitations(&mut result,&a.clip.as_deref().into_iter().collect::<Vec<_>>());
     Ok(result)
 }
@@ -692,13 +827,19 @@ mod tests {
         let temp=gb_core::file_access::ScratchDir::new(&gb_core::file_access::temp_dir()).unwrap();
         let views=gb_render::VIEWS.iter().map(|s|s.to_string()).collect::<Vec<_>>();
         for (name,src) in [("recipe",&source),("native",&native),("outside",&foreign)] {
-            assert!(traveling_bounds(src,"still",&[0.,0.5,1.]).unwrap().is_none(),"{name}");
+            assert!(!src.root_travels("still",&[0.,0.5,1.]).unwrap(),"{name}");
+            let (lo,hi)=sampled_bounds(src,"still",&[0.,0.5,1.]).unwrap();
+            let tighter=clip_camera("three_quarter",lo,hi,1.5,800);
+            let pad=scale(sub(hi,lo),0.06);
+            let padded=clip_camera("three_quarter",sub(lo,pad),add(hi,pad),1.5,800);
+            assert!(len(sub(tighter.eye,tighter.target)) < len(sub(padded.eye,padded.target)), "{name}");
             for clip in ["lift","walk","bob"] {
                 let views = if clip=="bob" { vec!["head".into(),"paw".into(),"paw_side".into()] } else { views.clone() };
                 let a=RenderArgs {width:240,height:160,frames:6,views:views.clone(),clip:Some(clip.into()),..Default::default()};
                 let d=src.duration(clip).unwrap();
                 let times=(0..a.frames).map(|i|strip_time(d,i,a.frames,!src.loops(clip))).collect::<Vec<_>>();
-                let (lo,hi)=traveling_bounds(src,clip,&times).unwrap().expect("translated root");
+                assert!(src.root_travels(clip,&times).unwrap(),"{name} {clip}");
+                let (lo,hi)=sampled_bounds(src,clip,&times).unwrap();
                 let report=render_views(src,temp.path(),&a,&format!("{name}_")).unwrap();
                 let files=report["files"].as_array().unwrap();
                 assert_eq!(files.len(),views.len()*(a.frames+1));
@@ -767,13 +908,15 @@ mod tests {
                 let report = render_views(source,&out,&a,"").unwrap();
                 let files = report["files"].as_array().unwrap();
                 assert_eq!(files.len(), n+1);
+                let (lo,hi)=sampled_bounds(source,clip,&times).unwrap();
+                let cam=clip_camera("side",lo,hi,1.5,a.height);
                 for (f,t) in files.iter().zip(times) {
-                    let expected = render_one(source,"side",Some(clip),t,&a).unwrap();
+                    let expected = render_at(source,&cam,Some(clip),t,&a).unwrap();
                     assert_eq!(gb_core::file_access::read(f.as_str().unwrap()).unwrap(),expected.png(),"{clip} at {t}");
                 }
                 if clip=="end" && n==1 {
                     assert_ne!(gb_core::file_access::read(files[0].as_str().unwrap()).unwrap(),
-                        render_one(source,"side",Some(clip),0.,&a).unwrap().png());
+                        render_at(source,&cam,Some(clip),0.,&a).unwrap().png());
                 }
             }
         }
@@ -789,8 +932,10 @@ mod tests {
         assert!(glb.loops("cycle"));
         let a = RenderArgs {width:240,height:160,frames:1,views:vec!["side".into()],clip:Some("end".into()),..Default::default()};
         let report = render_views(&glb,&out,&a,"").unwrap();
+        let (lo,hi)=sampled_bounds(&glb,"end",&[0.]).unwrap();
+        let cam=clip_camera("side",lo,hi,1.5,a.height);
         assert_eq!(gb_core::file_access::read(report["files"][0].as_str().unwrap()).unwrap(),
-            render_one(&glb,"side",Some("end"),0.,&a).unwrap().png());
+            render_at(&glb,&cam,Some("end"),0.,&a).unwrap().png());
         if let Source::Glb { glb: scene, .. } = &mut glb {
             let mut doc = scene.glb.json.clone();
             for a in doc["animations"].as_array_mut().unwrap() {
@@ -800,6 +945,39 @@ mod tests {
         }
         assert!(glb.loops("end"));
         gb_core::file_access::remove_dir_all(out).unwrap();
+    }
+
+    #[test]
+    fn clip_preview_wraps_full_views_and_bounds_custom_sizes() {
+        let mut a=RenderArgs {clip:Some("walk".into()),..Default::default()};
+        let p=clip_preview(&a);
+        assert_eq!((p.width,p.height,p.columns,p.rows_per_view,p.views),(300,200,8,1,5));
+        assert!(p.fits(5)&&!p.original_strip);
+        a.frames=24;
+        let p=clip_preview(&a);
+        assert_eq!((p.width,p.height,p.columns,p.rows_per_view,p.views),(300,200,8,3,2));
+        assert!(p.fits(2)&&!p.fits(3));
+        a.frames=9;
+        let p=clip_preview(&a);
+        assert_eq!((p.columns,p.rows_per_view,p.views),(8,2,4));
+        a.frames=8;
+        a.views.truncate(1);
+        let p=clip_preview(&a);
+        assert!(p.original_strip);
+        assert_eq!((p.width,p.height,p.columns,p.rows_per_view),(600,400,4,2));
+        a.frames=24;
+        let p=clip_preview(&a);
+        assert!(!p.original_strip&&p.views==1&&p.fits(1));
+        assert_eq!(p.rows_per_view,6);
+        a.frames=1;a.width=8000;a.height=6000;
+        let p=clip_preview(&a);
+        assert!(!p.original_strip&&p.views==1&&p.fits(1));
+        assert!(p.width<=2400);
+        a.frames=6;a.width=2800;a.height=80;a.views=vec!["side".into(),"front".into()];
+        let p=clip_preview(&a);
+        assert_eq!((p.views,p.width,p.height),(2,300,8));
+        assert_eq!(p.cell_height(),44);
+        assert!(p.fits(2));
     }
 
     #[test]
@@ -815,9 +993,9 @@ mod tests {
     }
 
     #[test]
-    fn clip_strip_above_threshold_matches_individual_stills() {
-        // A traveling clip's strip intentionally has a shared moving-bounds
-        // camera, unlike its individual stills. Test the in-place path here.
+    fn clip_strip_above_threshold_matches_individual_stills_at_shared_camera() {
+        // The in-place strip uses one posed-envelope camera, even when the
+        // raster cannot share a backdrop.
         let mut raw=crate::bodies::walker("strip");
         raw["motion"]["clips"]["swing"]=json!({"from":"rest","length":1.1,"loop":true,"ground":false,
             "tracks":{"bone:fore_upper_L.rotation":[[0,0,0,0],[0.55,18,0,0],[1.1,0,0,0]]}});
@@ -830,14 +1008,29 @@ mod tests {
         let files=report["files"].as_array().unwrap();
         assert_eq!(files.len(),4);
         let mut tiles=vec![];
+        let times=(0..a.frames).map(|i| src.duration("swing").unwrap()*i as f64/3.).collect::<Vec<_>>();
+        let (lo,hi)=sampled_bounds(&src,"swing",&times).unwrap();
+        let cam=clip_camera("side",lo,hi,a.width as f64/a.height as f64,a.height);
+        use gb_core::math::*;
+        let fwd=norm(sub(cam.target,cam.eye)); let right=norm(cross(fwd,[0.,1.,0.])); let up=cross(right,fwd);
+        let ty=(cam.fov_deg.to_radians()/2.).tan(); let aspect=a.width as f64/a.height as f64;
+        for &t in &times {
+            let (l,h)=src.frame_bounds(Some("swing"),t).unwrap();
+            for k in 0..8 { let p=sub(std::array::from_fn(|j| if k&(1<<j)==0 {l[j]} else {h[j]}),cam.eye);let z=dot(p,fwd);
+                assert!(z>cam.near && z<cam.far && dot(p,right).abs()<z*ty*aspect && dot(p,up).abs()<z*ty,"in-place pose at {t} outside camera"); }
+        }
         for (i,f) in files[..3].iter().enumerate() {
-            let t=src.duration("swing").unwrap()*i as f64/3.;
-            let img=render_one(&src,"side",Some("swing"),t,&a).unwrap();
+            let t=times[i];
+            let img=render_at(&src,&cam,Some("swing"),t,&a).unwrap();
             assert_eq!(gb_core::file_access::read(f.as_str().unwrap()).unwrap(),img.png());
             tiles.push((format!("swing {t:.2}s"),img.downsample(2)));
         }
         let want=contact_sheet(&tiles,3,Some("side / swing")).unwrap();
         assert_eq!(gb_core::file_access::read(files[3].as_str().unwrap()).unwrap(),want.png());
+        assert_eq!(report["strips"][0], files[3]);
+        assert_eq!(report["previewOmittedStrips"],json!([]));
+        assert_eq!(report["contactSheet"],report["strips"][0]);
+        assert_eq!(report["previewCoverage"]["views"],json!(["side"]));
         gb_core::file_access::remove_dir_all(out).unwrap();
     }
 

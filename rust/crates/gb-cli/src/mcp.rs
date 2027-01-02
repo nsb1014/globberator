@@ -43,12 +43,16 @@ fn guard(name: &str, run: impl FnOnce() -> Value) -> Value {
     }
 }
 
-fn picture_paths(v: &Value) -> Vec<&str> {
+fn picture_paths<'a>(name: &str, v: &'a Value) -> Vec<&'a str> {
     let sheet = v["contactSheet"].as_str().or(v["files"]["sheet"].as_str().filter(|_| v["sheet"].is_null()));
     let compared = ["comparisonSheet", "standard"].map(|k| v["files"][k].as_str());
     let rig_sheets = ["sheet", "claySheet", "weightSheet", "articulationSheet"].map(|key| v[key].as_str());
+    // Animated render has a bounded inline picture plan. Its full strips
+    // remain files, including those explicitly omitted when no view fits.
+    // Do not silently replace a bounded plan with oversized strip payloads.
+    let strip_limit = if name == "render" && (sheet.is_some() || v.get("previewCoverage").is_some()) { 0 } else { 4 };
     [sheet].into_iter().chain(compared).chain(rig_sheets).flatten()
-        .chain(v["strips"].as_array().into_iter().flatten().take(4).filter_map(Value::as_str))
+        .chain(v["strips"].as_array().into_iter().flatten().take(strip_limit).filter_map(Value::as_str))
         .chain(v["ops"].as_array().into_iter().flatten().take(4).filter_map(|op| op["sheet"].as_str()))
         .chain(v["section"]["image"].as_str())
         .chain(v["samples"].as_array().into_iter().flatten().filter_map(|row| row["renders"].as_str()).take(6))
@@ -68,7 +72,7 @@ fn call_inner(name: &str, args: &Value, id: &Value, budget: usize) -> Value {
             json!({"content": [{"type": "text", "text": gb_tools::jsfmt::pretty(&v)}], "isError": true}),
         Ok(v) => {
             let text = gb_tools::jsfmt::pretty(&v);
-            inline_pictures(text, &picture_paths(&v), id, budget)
+            inline_pictures(text, &picture_paths(name, &v), id, budget)
         }
         Err(e) => tool_error(&e),
     }
@@ -328,6 +332,17 @@ mod tests {
         b.extend_from_slice(&(!crc).to_be_bytes());
         b.extend_from_slice(&iend);
         b
+    }
+
+    #[test]
+    fn render_composite_does_not_duplicate_individual_strips() {
+        let result=json!({"contactSheet":"sheet.png","strips":["a.png","b.png","c.png","d.png","e.png"],
+            "previewOmittedStrips":["e.png"]});
+        assert_eq!(picture_paths("render",&result),vec!["sheet.png"]);
+        assert_eq!(picture_paths("rom",&result),vec!["sheet.png","a.png","b.png","c.png","d.png"]);
+        let no_sheet=json!({"contactSheet":null,"strips":["large.png"],"previewOmittedStrips":["large.png"],
+            "previewCoverage":{"views":[],"framesPerView":24}});
+        assert!(picture_paths("render",&no_sheet).is_empty());
     }
 
     #[test]

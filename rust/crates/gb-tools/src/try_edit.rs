@@ -1,8 +1,8 @@
-//! `try`: draw an edit, alone or under what it replaced, with no checks,
-//! textures or detail levels. `Bench` keeps built creatures between draws, so a motion
+//! `try`: draw an edit, alone or under what it replaced, with coarse material
+//! colors but no baked textures or detail levels. `Bench` keeps built creatures between draws, so a motion
 //! edit does not rebuild one.
 use crate::paths::Paths;
-use crate::render::{clip_camera, render_at, shared_frame, strip_time, RenderArgs, Source};
+use crate::render::{clip_camera, render_at, shared_frame, strip_time, RenderArgs, Source, PREVIEW_COLOR_CAPTION};
 use anyhow::{Context, Result};
 use gb_core::{json as j, Recipe};
 use gb_rig::asset::EmptyIndependentSurface;
@@ -19,9 +19,9 @@ pub struct TryArgs { pub views: Vec<String>, pub clip: Option<String>, pub frame
     /// Match compared versions by seconds, and not by the fraction of the clip.
     pub clock: bool,
     /// Optional actual-geometry visual overlay, independent of ordinary tries.
-    pub show: Option<crate::show::ShowArgs>, pub width: usize, pub height: usize, pub voxel: Option<f64> }
+    pub show: Option<crate::show::ShowArgs>, pub clay: bool, pub width: usize, pub height: usize, pub voxel: Option<f64> }
 impl Default for TryArgs {
-    fn default() -> Self { TryArgs { views: vec!["side".into(), "three_quarter".into()], clip: None, frames: 4, paths: vec![], hold_still: None, clock: false, show: None, width: 600, height: 400, voxel: None } }
+    fn default() -> Self { TryArgs { views: vec!["side".into(), "three_quarter".into()], clip: None, frames: 4, paths: vec![], hold_still: None, clock: false, show: None, clay: false, width: 600, height: 400, voxel: None } }
 }
 
 impl TryArgs {
@@ -121,6 +121,7 @@ impl Bench {
 
     fn draw_at(&mut self, before: Option<&Value>, after: &Value, a: &TryArgs, fine: bool) -> Result<Drawing> {
         a.validate_views()?;
+        anyhow::ensure!(!a.clay || a.show.is_none(), "--clay is for ordinary recipe views, not --show");
         if let Some(show)=&a.show {
             anyhow::ensure!(before.is_none() && a.paths.is_empty() && a.hold_still.is_none() && !a.clock,
                 "--show draws one diagnostic asset at one sample; use separate explicit times for comparison");
@@ -149,6 +150,8 @@ impl Bench {
         let size = voxel(after, a, fine);
         let clip = a.clip.as_deref();
         let (new, reused) = self.source(after, size, clip)?;
+        // Recolor the clone, never the original cached asset or the diagnostic source.
+        let (new, colored) = new.with_preview_colors(a.clay);
         let mut notes = vec![];
         let old = match before {
             None => None,
@@ -160,6 +163,12 @@ impl Bench {
             },
         };
         // Paths with a scene are in the world, and others in the creature's own frame.
+        let mut before_colored = false;
+        let old = old.map(|(s, c)| {
+            let (s, colored) = s.with_preview_colors(a.clay);
+            before_colored = colored;
+            (s, c)
+        });
         let old = old.filter(|(s, c)| {
             let same = a.paths.is_empty() || c.is_none() || s.has_scene(*c) == new.has_scene(clip);
             if !same { notes.push("before isn't drawn: only one version has a scene, so their paths are in different frames. Leave out --paths to compare them".into()); }
@@ -224,8 +233,7 @@ impl Bench {
             };
             if let Some((s, c)) = &old { take(s, *c)?; }
             take(&new, clip)?;
-            let pad = gb_core::scale(gb_core::sub(hi, lo), 0.06);
-            Some((gb_core::sub(lo, pad), gb_core::add(hi, pad)))
+            Some((lo, hi))
         } else { None };
         let mut rows: Vec<Vec<(String, Image)>> = vec![];
         let mut changed = serde_json::Map::new();
@@ -282,9 +290,12 @@ impl Bench {
             if (n == 1 || whole.is_some()) && !rows.is_empty() { for (row, more) in rows.iter_mut().zip(pair) { row.extend(more); } } else { rows.extend(pair); }
         }
         let cols = rows[0].len();
-        let title = format!("voxel {size}{}, not checked", if size > voxel(after, &TryArgs { voxel: None, ..a.clone() }, true) { " (coarse)" } else { "" });
+        let color_caption = colored || (old.is_some() && before_colored);
+        let title = format!("voxel {size}{}{}", if size > voxel(after, &TryArgs { voxel: None, ..a.clone() }, true) { " (coarse)" } else { "" },
+            if color_caption { " / coarse material color".to_string() } else { String::new() });
         let sheet = contact_sheet(&rows.into_iter().flatten().collect::<Vec<_>>(), cols, Some(&title))?;
-        let mut report = json!({"voxel": size, "reusedCreature": reused, "seconds": {"build": build, "total": t0.elapsed().as_secs_f64()}, "checked": false});
+        let mut report = json!({"voxel": size, "reusedCreature": reused, "seconds": {"build": build, "total": t0.elapsed().as_secs_f64()}});
+        if color_caption { report["previewColor"] = json!(PREVIEW_COLOR_CAPTION); }
         if old.is_some() { report["changedPixels"] = Value::Object(changed); }
         if clip.is_some() { report["clipSeconds"] = lasts; }
         if let (Some(name), Source::Asset { clips, .. }) = (clip, &new) {

@@ -1,4 +1,5 @@
-//! Bakes the recipe's `material` layers. A pattern is many small tiles set on
+//! Evaluates recipe `material` layers for base-color previews and texture baking.
+//! A baked pattern is many small tiles set on
 //! the skin, each turned the way the skin flows there, so it has no seams
 //! where the texture does and nothing to unwrap.
 use anyhow::{bail, Result};
@@ -35,6 +36,9 @@ pub struct Shade { pub color: V3, pub roughness: f64, pub normal: V3, pub openne
 fn at(p: &[f32], i: usize) -> V3 { [p[3 * i] as f64, p[3 * i + 1] as f64, p[3 * i + 2] as f64] }
 fn flat(v: V3, n: V3) -> V3 { sub(v, scale(n, dot(v, n))) }
 fn linear(c: f64) -> f64 { if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) } }
+fn blend_color(color: &mut V3, target: V3, show: f64) {
+    for k in 0..3 { color[k] += (target[k] - color[k]) * show; }
+}
 fn smooth(x: f64) -> f64 { let x = x.clamp(0.0, 1.0); x * x * (3.0 - 2.0 * x) }
 
 /// A repeatable number from 0 to 1.
@@ -205,6 +209,81 @@ fn crease(plates: &mut Vec<(f64, f64)>) -> (f64, f64) {
     (most, on.1)
 }
 
+/// The same rest-space samples used by the texture bake. An asset can have
+/// been scaled for export, but its pre-cage rest coordinates are recipe units.
+struct SkinSamples<'a> { asset: &'a Asset, meters: f64, ground: f64 }
+
+impl SkinSamples<'_> {
+    fn spot(&self, v: usize) -> (V3, &str) {
+        let p = scale(at(&self.asset.positions, v), 1.0 / self.meters);
+        let p = self.asset.rests.get(v).map_or(p, |r| [r[0], r[1] + self.ground, r[2]]);
+        ([p[0], p[1] - self.ground, p[2]], self.asset.region.get(v).map_or("body", |&r| &self.asset.regions[r as usize]))
+    }
+
+    fn weigh(&self, cover: &Cover) -> Vec<f32> {
+        (0..self.asset.positions.len() / 3).into_par_iter().map(|v| {
+            let (p, on) = self.spot(v);
+            cover.weight(p, on) as f32
+        }).collect()
+    }
+
+    /// Fit patches to the same area-weighted covered skin as the bake; the
+    /// unpatched mean is retained for the bake's existing report.
+    fn fitted_weights(&self, cover: &Cover, area: &[f64], all: f64) -> (Vec<f32>, f64) {
+        let mut whole = cover.clone();
+        let patches = whole.patches.take();
+        let mut weight = self.weigh(&whole);
+        let full = mean_weight(&weight, area, all);
+        if let Some(mut p) = patches {
+            p.fit(&(0..self.asset.positions.len() / 3).filter(|&v| weight[v] > 0.0)
+                .map(|v| (self.spot(v).0, area[v] * weight[v] as f64)).collect::<Vec<_>>());
+            whole.patches = Some(p);
+            weight = self.weigh(&whole);
+        }
+        (weight, full)
+    }
+}
+
+/// How much skin each vertex stands for, in the supplied geometry's units.
+fn vertex_areas(asset: &Asset) -> Vec<f64> {
+    let mut area = vec![0.0; asset.positions.len() / 3];
+    for t in asset.indices.chunks_exact(3) {
+        let [a, b, c] = [0, 1, 2].map(|k| at(&asset.positions, t[k] as usize));
+        for &v in t { area[v as usize] += len(cross(sub(b, a), sub(c, a))) / 6.0; }
+    }
+    area
+}
+
+fn mean_weight(w: &[f32], area: &[f64], all: f64) -> f64 {
+    w.iter().zip(area).map(|(w, a)| *w as f64 * a).sum::<f64>() / all
+}
+
+/// Base-color markings on an assembled, unscaled recipe asset. Uses the
+/// bake's layer order, resolved masks, protected areas and fitted patches.
+/// Color is sampled at rest vertices, then interpolated by the renderer;
+/// coarse geometry can soften small markings. Texture pattern relief,
+/// variation, roughness and baked AO are not evaluated here.
+pub fn preview_colors(asset: &Asset) -> Vec<f32> {
+    let covers = &asset.layout.material;
+    if !covers.iter().any(|c| c.color.is_some()) { return asset.colors.clone(); }
+    let skin = SkinSamples { asset, meters: 1.0, ground: asset.ground };
+    let area = covers.iter().any(|c| c.color.is_some() && c.patches.is_some()).then(|| vertex_areas(asset));
+    let all = area.as_ref().map_or(1.0, |a| a.iter().sum::<f64>().max(1e-12));
+    let mut colors: Vec<V3> = asset.colors.chunks_exact(3).map(|c| [c[0] as f64, c[1] as f64, c[2] as f64]).collect();
+    for cover in covers {
+        let Some(target) = cover.color.map(|c| c.map(linear)) else { continue; };
+        let weight = match (&cover.patches, &area) {
+            (Some(_), Some(area)) => skin.fitted_weights(cover, area, all).0,
+            _ => skin.weigh(cover),
+        };
+        colors.par_iter_mut().zip(weight.par_iter()).for_each(|(color, &w)| {
+            let show = (w as f64).clamp(0.0, 1.0);
+            if show > 0.0 { blend_color(color, target, show); }
+        });
+    }
+    colors.into_iter().flatten().map(|c| c.min(1.0) as f32).collect()
+}
+
 impl<'a> Coat<'a> {
     /// `meters` per recipe unit, and the recipe-space height of the lowest point.
     pub fn new(asset: &'a Asset, surface: &'a [u32], bones: usize, meters: f64, ground: f64) -> Result<Option<Self>> {
@@ -213,33 +292,14 @@ impl<'a> Coat<'a> {
         let start = std::time::Instant::now();
         let flow = if covers.iter().any(|c| c.pattern.tiled() && c.flow.is_none()) { vertex_flow(asset, bones) } else { vec![[0.0; 3]; asset.positions.len() / 3] };
         let n = asset.positions.len() / 3;
-        // How much skin each vertex stands for.
-        let mut area = vec![0.0; n];
-        for t in asset.indices.chunks_exact(3) {
-            let [a, b, c] = [0, 1, 2].map(|k| at(&asset.positions, t[k] as usize));
-            for &v in t { area[v as usize] += len(cross(sub(b, a), sub(c, a))) / 6.0; }
-        }
+        let skin = SkinSamples { asset, meters, ground };
+        let area = vertex_areas(asset);
         let all = area.iter().sum::<f64>().max(1e-12);
         let mut rows: Vec<Value> = vec![];
         let mut layers = vec![];
         for (i, cover) in covers.iter().enumerate() {
-            let spot = |v: usize| {
-                let p = scale(at(&asset.positions, v), 1.0 / meters);
-                // A cover is placed before any cage moves the skin.
-                let p = asset.rests.get(v).map_or(p, |r| [r[0], r[1] + ground, r[2]]);
-                ([p[0], p[1] - ground, p[2]], asset.region.get(v).map_or("body", |&r| &asset.regions[r as usize]))
-            };
-            let weigh = |c: &Cover| -> Vec<f32> { (0..n).into_par_iter().map(|v| { let (p, on) = spot(v); c.weight(p, on) as f32 }).collect() };
-            let mean = |w: &[f32]| w.iter().zip(&area).map(|(w, a)| *w as f64 * a).sum::<f64>() / all;
-            let mut whole = cover.clone();
-            let patches = whole.patches.take();
-            let mut weight = weigh(&whole);
-            let full = mean(&weight);
-            if let Some(mut p) = patches {
-                p.fit(&(0..n).filter(|&v| weight[v] > 0.0).map(|v| (spot(v).0, area[v] * weight[v] as f64)).collect::<Vec<_>>());
-                whole.patches = Some(p);
-                weight = weigh(&whole);
-            }
+            let (weight, full) = skin.fitted_weights(cover, &area, all);
+            let mean = |w: &[f32]| mean_weight(w, &area, all);
             let round = |x: f64| (x * 1000.0).round() / 1000.0;
             let mut row = json!({"name": cover.name, "covers": round(weight.iter().filter(|w| **w > 0.0).count() as f64 / n.max(1) as f64), "shows": round(mean(&weight))});
             if cover.patches.is_some() { row["patchShare"] = json!(round(mean(&weight) / full.max(1e-12))); }
@@ -298,7 +358,7 @@ impl<'a> Coat<'a> {
         for l in &self.layers {
             let show = (0..3).map(|k| w[k] * l.weight[f[k] as usize] as f64).sum::<f64>().clamp(0.0, 1.0);
             if show <= 0.0 { continue; }
-            if let Some(c) = l.cover.color { for k in 0..3 { out.color[k] += (linear(c[k]) - out.color[k]) * show; } }
+            if let Some(c) = l.cover.color { blend_color(&mut out.color, c.map(linear), show); }
             if let Some(r) = l.cover.roughness { out.roughness += (r - out.roughness) * show; }
             if let Some(a) = l.cover.ao_strength {
                 // Receive less of the original AO, without changing the rays
@@ -333,6 +393,108 @@ impl<'a> Coat<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn preview_asset(material: Value) -> Asset {
+        let recipe = gb_core::Recipe(json!({
+            "format":"globberator.recipe", "name":"material_preview",
+            "spine":[{"id":"a","z":-0.5,"w":0.2,"h":0.2},
+                     {"id":"b","z":0,"w":0.2,"h":0.2},
+                     {"id":"c","z":0.5,"w":0.2,"h":0.2}],
+            "body":{"part":"spine_body"}, "clay":{"voxel":0.04}, "material":material
+        }));
+        gb_rig::assemble(&recipe, &Default::default()).unwrap()
+    }
+
+    #[test]
+    fn preview_preserves_base_colors_and_accumulates_layers_in_linear_order() {
+        let mut asset = preview_asset(json!({}));
+        assert_eq!(preview_colors(&asset), asset.colors);
+        // Use the real assembled skin but authored layers from a tiny recipe.
+        asset.layout.material = preview_asset(json!({"finish":{"roughness":0.2}})).layout.material;
+        assert_eq!(preview_colors(&asset), asset.colors);
+        asset.layout.material = preview_asset(json!({
+            "base":{"color":[0.2,0.4,0.6]},
+            "over":{"color":[0.8,0.1,0.3],"strength":0.5,"pattern":"plain"}
+        })).layout.material;
+        let original = asset.colors.clone();
+        let colors = preview_colors(&asset);
+        let expected = [0.2,0.4,0.6].map(linear);
+        let over = [0.8,0.1,0.3].map(linear);
+        let expected = [0,1,2].map(|k| (expected[k] + (over[k] - expected[k]) * 0.5) as f32);
+        assert!(!colors.is_empty());
+        assert!(colors.chunks_exact(3).all(|c| c == expected.as_slice()));
+        assert_eq!(asset.colors, original);
+        asset.layout.material.reverse();
+        let reversed = preview_colors(&asset);
+        assert!(reversed.chunks_exact(3).all(|c| c == [0.2,0.4,0.6].map(|x| linear(x) as f32).as_slice()));
+    }
+
+    #[test]
+    fn preview_matches_baked_base_at_vertices_with_masks_patches_and_protection() {
+        let mut asset = preview_asset(json!({
+            "base":{"color":[0.18,0.36,0.74]},
+            "guard":{"on":"body","color":[0.9,0.2,0.1],"strength":0.8,
+                "mask":{"sphere":[0,0,0]},"radius":1.0,"falloff":0.04,
+                "protect":[{"mask":{"sphere":[0,0,0]},"radius":0.35,"band":0.04}]},
+            "mark":{"on":"body","color":[0.15,0.85,0.2],"strength":0.7,
+                "patches":{"size":0.15,"share":0.4,"edge":0.1,"seed":11}}
+        }));
+        assert!(!asset.region.is_empty());
+        // A vertex in a different region receives the unrestricted base only.
+        let other = asset.regions.len() as u32;
+        asset.regions.push("other_test_region".into());
+        asset.region[0] = other;
+        let preview = preview_colors(&asset);
+        assert_eq!(&preview[..3], &[0.18,0.36,0.74].map(|x| linear(x) as f32));
+
+        let surface = crate::bake::surfaces(&asset);
+        let coat = Coat::new(&asset, &surface, asset.bones.len(), 1.0, asset.ground).unwrap().unwrap();
+        assert_eq!(coat.layers[1].weight[0], 0.0);
+        assert_eq!(coat.layers[2].weight[0], 0.0);
+        // Protection removes some, but not all, of the guard layer.
+        assert!(coat.layers[1].weight[1..].iter().any(|&w| w < 0.1));
+        assert!(coat.layers[1].weight[1..].iter().any(|&w| w > 0.6));
+        // Fitted noise produces both markings and unmarked skin.
+        assert!(coat.layers[2].weight[1..].iter().any(|&w| w < 0.1));
+        assert!(coat.layers[2].weight[1..].iter().any(|&w| w > 0.6));
+        for i in 0..asset.vertex_count() {
+            let actual = coat.shade(at(&asset.positions, i), at(&asset.normals, i), [i as u32;3],
+                [1.0,0.0,0.0], at(&asset.colors, i), 0.85, 1.0, 0.01);
+            assert_eq!(&preview[3*i..3*i+3], &actual.color.map(|x| x as f32));
+        }
+    }
+
+    #[test]
+    fn preview_tiled_layers_keep_base_colors_without_constructing_tiles() {
+        let mut asset = preview_asset(json!({"color":{"color":[0.3,0.6,0.9]}}));
+        let expected = preview_colors(&asset);
+        for pattern in ["scales", "fur", "wrinkles"] {
+            // Deliberately tiny pattern: its export tile count would be
+            // rejected; previewing its base color does not create any tiles.
+            asset.layout.material = preview_asset(json!({
+                "color":{"color":[0.3,0.6,0.9],"pattern":pattern,"size":0.0001}
+            })).layout.material;
+            assert_eq!(preview_colors(&asset), expected);
+        }
+    }
+
+    #[test]
+    fn preview_uses_pre_cage_rest_coordinates() {
+        let mut asset = preview_asset(json!({
+            "spot":{"color":[0.95,0.1,0.3],"mask":{"sphere":[0,0,0]},"radius":0.35,"falloff":0.04}
+        }));
+        let expected = preview_colors(&asset);
+        assert_ne!(expected, asset.colors);
+        assert!(expected.chunks_exact(3).zip(asset.colors.chunks_exact(3)).any(|(a,b)| a == b));
+        // Simulate a cage shifting the skin: the retained rest positions still
+        // locate the same markings, rather than letting them slide.
+        asset.rests = (0..asset.vertex_count()).map(|v| {
+            let p = at(&asset.positions, v);
+            [p[0], p[1] - asset.ground, p[2]]
+        }).collect();
+        for p in asset.positions.chunks_exact_mut(3) { p[0] += 2.0; }
+        assert_eq!(preview_colors(&asset), expected);
+    }
 
     #[test]
     fn chances_are_even_and_repeat() {

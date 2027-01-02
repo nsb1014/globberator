@@ -29,7 +29,7 @@ const OLD_FORMAT: &str = "globberator3js.recipe";
 
 use crate::field_fact::{FieldFact as RootFact, FieldGroup as RootGroup};
 /// Top-level fields, in the parser's existing accepted-key order.
-pub const ROOT_FIELDS: [RootFact; 26] = [
+pub const ROOT_FIELDS: [RootFact; 27] = [
     RootFact::with_example("format", "Required literal globberator.recipe. Older format names are refused, not guessed.", r#""globberator.recipe""#),
     RootFact::with_example("version", "Optional unsigned recipe version; the only accepted value is 1.", "1"),
     RootFact::with_example("name", "Creature name string; absent or nonstring uses creature.", r#""creature""#),
@@ -55,9 +55,10 @@ pub const ROOT_FIELDS: [RootFact; 26] = [
     RootFact::new("cages", "Named deformation cages, applied after other rest geometry; each samples pre-cage rest and their displacements add. Move skin, joint positions, contacts and morphs, not joint axes. Incompatible with rig.glides."),
     RootFact::new("pads", "Named deformable support pads."),
     RootFact::new("soft", "Named soft deformation regions and materials."),
+    RootFact::new("cover", "Named surface-cover placements; repeated direct-mesh prototypes attached to the finished host skin."),
     RootFact::new("physics", "Density and part mass properties for the physics export."),
 ];
-pub const TOP_LEVEL_KEYS: [&str; 26] = crate::field_fact::keys(&ROOT_FIELDS);
+pub const TOP_LEVEL_KEYS: [&str; 27] = crate::field_fact::keys(&ROOT_FIELDS);
 
 pub fn root_field_groups() -> Vec<RootGroup> {
     vec![RootGroup::new("", &ROOT_FIELDS)]

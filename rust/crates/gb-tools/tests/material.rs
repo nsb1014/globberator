@@ -154,8 +154,8 @@ fn a_texel_that_misses_the_clay_is_painted_too() {
     for p in l.positions.chunks_exact_mut(3) { p[0] += 100.0; }
     let surface = gb_game::bake::surfaces(&asset);
     let mut coat = gb_game::material::Coat::new(&asset, &surface, asset.bones.len(), 1.0, asset.ground).unwrap();
-    let maps = gb_game::bake_maps(&gb_game::bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], 256, 4, 0.85, coat.as_mut()).unwrap();
-    let invalid = gb_game::bake_maps(&gb_game::bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, surface: &surface }, &lods[0], 256, 1025, 0.85, coat.as_mut()).err().expect("unsafe direct bake allocation was accepted").to_string();
+    let maps = gb_game::bake_maps(&gb_game::bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, host: asset.indices.len(), host_vertices: asset.vertex_count(), surface: &surface }, &lods[0], 256, 4, 0.85, coat.as_mut()).unwrap();
+    let invalid = gb_game::bake_maps(&gb_game::bake::DenseRef { positions: &asset.positions, normals: &asset.normals, colors: &asset.colors, indices: &asset.indices, host: asset.indices.len(), host_vertices: asset.vertex_count(), surface: &surface }, &lods[0], 256, 1025, 0.85, coat.as_mut()).err().expect("unsafe direct bake allocation was accepted").to_string();
     assert!(invalid.contains("--ao-rays") && invalid.contains("1025") && invalid.contains("1024"), "{invalid}");
     assert!(maps.stats["missRate"] == 1.0 && maps.stats["unmappedTexels"].as_u64().unwrap() > 1000, "{}", maps.stats);
     assert!(maps.color.chunks_exact(4).all(|c| c[0] < 5 && c[1] > 250 && c[2] < 5));
@@ -418,4 +418,64 @@ fn ao_strength_is_findable_from_shadow_language() {
         let found=gb_tools::actions::find(query,5,None,None).unwrap();
         assert!(found["found"].as_array().unwrap().iter().any(|v|v["recipeField"]=="material.aoStrength"),"{query}: {found}");
     }
+}
+
+#[test]
+fn cover_does_not_bake_shadows_into_host_or_from_omitted_pieces() {
+    use gb_game::{bake::{DenseRef, surfaces, vertex_ao}, bvh::Bvh};
+    let plain=Recipe::from_value(recipe(Value::Null)).unwrap();
+    let host=gb_rig::assemble(&plain,&Default::default()).unwrap();
+    let mut covered_recipe=plain.0.clone();
+    // Deliberately long plates: a cover's extent must not increase the
+    // body's AO horizon or projection cage.
+    covered_recipe["cover"]=json!({"test":{"on":"body","spacing":0.02,"count":12,"seed":7,
+        "params":{"shapes":[{"type":"plate","length":1.8,"width":0.12,"segments":[2,2]}]}}});
+    let covered=gb_rig::assemble(&Recipe::from_value(covered_recipe).unwrap(),&Default::default()).unwrap();
+    assert!(covered.cover.len()>1);
+    assert_eq!(covered.cover[0].vertices.start,host.vertex_count());
+    assert_eq!(covered.cover[0].indices.start,host.indices.len());
+    let ring=Default::default();
+    let dense=gb_game::lod::Dense {positions:&host.positions,normals:&host.normals,indices:&host.indices,
+        skin_index:&host.skin_index,skin_weight:&host.skin_weight,locked:None,shapes:vec![],rings:&ring};
+    let (mut lods,_)=gb_game::build_lods(&dense,&[3000],256).unwrap();
+    let low=&mut lods[0];
+    low.tangents=gb_game::mikk_tangents(&low.positions,&low.normals,&low.uvs,&low.indices).0;
+    let hs=surfaces(&host);
+    let cs=surfaces(&covered);
+    let (hv,hi)=(host.vertex_count(),host.indices.len());
+    let base=DenseRef{positions:&host.positions,normals:&host.normals,colors:&host.colors,indices:&host.indices,
+        host:hi,host_vertices:hv,surface:&hs};
+    let all=DenseRef{positions:&covered.positions,normals:&covered.normals,colors:&covered.colors,indices:&covered.indices,
+        host:hi,host_vertices:hv,surface:&cs};
+    let first=&covered.cover[0];
+    let shown=&covered.indices[..first.indices.end];
+    let partial=DenseRef{indices:shown,..all};
+    let baseline=gb_game::bake_maps(&base,low,256,8,0.85,None).unwrap();
+    // Identical body UVs and source positions isolate shading from the
+    // separately tested change in atlas packing when more charts are added.
+    for from in [&all,&partial] {
+        let maps=gb_game::bake_maps(from,low,256,8,0.85,None).unwrap();
+        assert_eq!(maps.orm,baseline.orm,"cover shadowed host");
+        assert_eq!(maps.color,baseline.color,"cover changed host color");
+        assert_eq!(maps.normal,baseline.normal,"cover changed host normal");
+    }
+    let none=DenseRef{indices:&covered.indices[..hi],..all};
+    let maps=gb_game::bake_maps(&none,low,256,8,0.85,None).unwrap();
+    assert_eq!(maps.orm,baseline.orm);
+    assert_eq!(maps.normal,baseline.normal);
+    assert_eq!(maps.color,baseline.color);
+    // Removing omitted pieces' vertices as well as their faces produces the
+    // same AO on the retained piece. This catches a horizon based on all
+    // (including omitted) positions, not merely ray hits on omitted faces.
+    let end=first.vertices.end;
+    let trimmed=DenseRef {positions:&covered.positions[..3*end],normals:&covered.normals[..3*end],
+        colors:&covered.colors[..3*end],indices:shown,host:hi,host_vertices:hv,surface:&cs[..end]};
+    let mut farther=covered.positions.clone();
+    for p in farther[3*end..].chunks_exact_mut(3) {p[0]+=100.0;}
+    let omitted_far=DenseRef{positions:&farther,..partial};
+    let ao1=vertex_ao(&omitted_far,&Bvh::new(omitted_far.positions,omitted_far.indices),8).unwrap();
+    let ao2=vertex_ao(&trimmed,&Bvh::new(trimmed.positions,trimmed.indices),8).unwrap();
+    assert_eq!(&ao1[..end],ao2.as_slice());
+    assert!(DenseRef{host:0,..all}.validate().is_err());
+    assert!(DenseRef{host_vertices:0,..all}.validate().is_err());
 }

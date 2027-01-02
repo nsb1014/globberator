@@ -4,6 +4,7 @@
 //! skinned vertex or interpolates its attributes.
 use anyhow::{bail, ensure, Result};
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 
 pub(crate) struct Unwrap {
     pub xref: Vec<u32>,
@@ -543,6 +544,7 @@ fn turn(p: V2, e: V2, k: usize) -> V2 {
         _ => [p[1], e[0] - p[0]],
     }
 }
+#[derive(PartialEq, Eq)]
 struct Profile {
     cols: Vec<(u16, u16)>,
     h: usize,
@@ -588,7 +590,7 @@ fn profile(c: &Chart, k: usize, scale: f64, pad: f64, side: usize) -> Option<Pro
     }
     Some(Profile { cols: col, h })
 }
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Place {
     x: usize,
     y: usize,
@@ -601,11 +603,41 @@ fn pack(
     pad: f64,
     side: usize,
 ) -> Option<Vec<Place>> {
+    pack_with_reuse(charts, order, scale, pad, side, true)
+}
+
+// Only repeated profiles retain search rows. The first encounter stores a
+// fingerprint and chart/rotation reference, never a side-sized allocation.
+// A second chart must reproduce the exact profile before allocating rows;
+// hashes alone are not evidence of identity. Cache exhaustion falls back to
+// the original search without affecting placements.
+const MAX_SEEN_PROFILES: usize = 8192;
+const MAX_REACHED_BYTES: usize = 2 * 1024 * 1024;
+
+struct Reached {
+    profile: Profile,
+    rows: Vec<u16>,
+}
+struct Seen {
+    first: (usize, usize),
+    reached: Option<Reached>,
+}
+
+fn pack_with_reuse(
+    charts: &[Chart],
+    order: &[usize],
+    scale: f64,
+    pad: f64,
+    side: usize,
+    reuse: bool,
+) -> Option<Vec<Place>> {
     // For each column and row, store the end of the last occupied span at
     // or below that row. One lookup tests a whole interval, including holes
     // beneath previously placed charts. A collision gives the next y to try.
     let mut below = vec![0u16; side * side];
     let mut result = vec![Place::default(); charts.len()];
+    let mut seen: HashMap<u64, Seen> = HashMap::new();
+    let mut reached_bytes = 0usize;
     for &i in order {
         let chart = &charts[i];
         let mut score = (usize::MAX, usize::MAX, usize::MAX, usize::MAX);
@@ -622,9 +654,42 @@ fn pack(
                 .map(|(x, &(b, t))| (x, b as usize, t as usize))
                 .collect();
             sequence.sort_unstable_by_key(|&(x, b, t)| (std::cmp::Reverse(t - b), x));
+            let mut from = None;
+            if reuse {
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                p.h.hash(&mut hasher);
+                p.cols.hash(&mut hasher);
+                let key = hasher.finish();
+                if !seen.contains_key(&key) && seen.len() < MAX_SEEN_PROFILES && seen.try_reserve(1).is_ok() {
+                    seen.insert(key, Seen { first: (i,k), reached: None });
+                }
+                if let Some(entry) = seen.get_mut(&key) {
+                    if entry.reached.is_none() && entry.first.0 != i {
+                        let n = side - w + 1;
+                        let bytes = w * std::mem::size_of::<(u16,u16)>() + n * std::mem::size_of::<u16>();
+                        if bytes <= MAX_REACHED_BYTES.saturating_sub(reached_bytes) {
+                            // Confirm the exact first profile even on a hash collision.
+                            if let Some(first) = profile(&charts[entry.first.0], entry.first.1, scale, pad, side) {
+                                if first == p {
+                                    let mut rows = Vec::new();
+                                    if rows.try_reserve_exact(n).is_ok() {
+                                        rows.resize(n, 0u16);
+                                        reached_bytes += bytes;
+                                        entry.reached = Some(Reached { profile:first, rows });
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    from = entry.reached.as_mut().filter(|r|r.profile == p).map(|r|&mut r.rows);
+                }
+            }
             for x in 0..=side - w {
                 let ylimit = side.min(score.0);
-                let mut y = 0;
+                // Occupancy only increases. Rows ruled out before the
+                // saved position remain impossible, independent of the
+                // current best score; retry the saved row itself.
+                let mut y = from.as_ref().map_or(0, |rows| rows[x] as usize);
                 'find: while y + p.h <= ylimit {
                     let mut gap = 0;
                     for &(cx, b, t) in &sequence {
@@ -642,6 +707,7 @@ fn pack(
                     }
                     break;
                 }
+                if let Some(rows) = from.as_mut() { rows[x] = y as u16; }
             }
             profiles.push(p);
         }
@@ -899,6 +965,34 @@ mod tests {
         assert!(tight.contains("Set --texture-padding to 32 or less") && tight.contains("explicit fixed padding"), "{tight}");
         assert_eq!(run(1024, 8).unwrap().charts, 256);
         assert_eq!(run(4096, 64).unwrap().charts, 256);
+    }
+
+    #[test]
+    fn repeated_chart_search_matches_legacy_placements() {
+        let make = |shape:usize| {
+            let uv = match shape {
+                0 => vec![[0.,0.],[7.,1.],[3.,5.]],
+                1 => vec![[0.,0.],[5.,0.],[5.,3.],[0.,3.]],
+                2 => vec![[0.,0.],[5.,1.],[4.,5.],[1.,4.]],
+                _ => vec![[0.,0.],[3.,1.],[3.,6.]],
+            };
+            let extent = [0,1].map(|k|uv.iter().map(|v|v[k]).fold(0.0f64,f64::max));
+            let edges = (0..uv.len()).map(|i|[i,(i+1)%uv.len()]).collect();
+            Chart { faces:vec![],ids:vec![],tris:vec![],area:1.,uv,edges,extent }
+        };
+        for mixed in [false,true] {
+            let charts:Vec<_>=(0..96).map(|i|make(if mixed { i%4 } else { 0 })).collect();
+            let mut order:Vec<_>=(0..charts.len()).collect();
+            for reversed in [false,true] {
+                if reversed { order.reverse(); }
+                for (scale,pad,side) in [(1.,0.5,128), (0.7,1.5,128), (1.,1.,16)] {
+                    let legacy=pack_with_reuse(&charts,&order,scale,pad,side,false);
+                    let reused=pack(&charts,&order,scale,pad,side);
+                    assert_eq!(legacy,reused,"mixed={mixed}, reversed={reversed}, scale={scale}, side={side}");
+                    if side==128 { assert!(reused.is_some()); } else { assert!(reused.is_none()); }
+                }
+            }
+        }
     }
     #[test]
     fn overlapping_same_winding_faces_and_flipped_uvs_are_not_valid() {

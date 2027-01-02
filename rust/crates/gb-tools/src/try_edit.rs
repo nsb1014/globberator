@@ -57,6 +57,7 @@ pub struct Drawing { pub sheet: Image, pub report: Value }
 /// or the previous version in a comparison.
 fn preview_stretch_volumes(src: &Source, report: &mut Value) {
     let Source::Asset { asset, clips, .. } = src else { return; };
+    if let Some(cover) = asset.report.get("cover") { report["cover"] = cover.clone(); }
     if clips.is_empty() || !asset.layout.shapes.iter().any(|s|s.stretch.is_some()) { return; }
     let volumes = crate::pipeline::stretch_volumes(asset, clips);
     if volumes.as_array().is_some_and(|rows| !rows.is_empty()) {

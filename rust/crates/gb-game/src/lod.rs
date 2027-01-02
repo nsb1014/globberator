@@ -178,6 +178,81 @@ pub fn validate_padding(resolution: usize, padding: u32) -> Result<()> {
 }
 
 pub fn build_lods_with_padding(dense: &Dense, targets: &[usize], resolution: u32, padding: Option<u32>) -> Result<(Vec<Lod>, Atlas)> {
+    build_cover_lods(dense, targets, resolution, padding, &[])
+}
+
+const BODY_SHARE: usize = 75;
+
+// Sort by region then spatial order; take recursive midpoints first so all
+// prefixes sample the distribution, not the earliest generated region.
+fn piece_order(cover: &[gb_rig::CoverPiece]) -> Vec<usize> {
+    let mut lo = [f64::INFINITY;3];
+    let mut hi = [f64::NEG_INFINITY;3];
+    for p in cover { for k in 0..3 { lo[k] = lo[k].min(p.root[k]); hi[k] = hi[k].max(p.root[k]); } }
+    let morton = |p: &gb_rig::CoverPiece| {
+        let q = [0,1,2].map(|k| (((p.root[k]-lo[k])/(hi[k]-lo[k]).max(1e-30))*1023.0).clamp(0.0,1023.0) as u32);
+        (0..10).fold(0u32, |a, bit| (0..3).fold(a, |a,k| a | (((q[k]>>bit)&1)<<(3*bit+k))))
+    };
+    let mut sorted: Vec<usize> = (0..cover.len()).collect();
+    sorted.sort_by_key(|&i| (cover[i].region, morton(&cover[i]), i));
+    let mut out = Vec::with_capacity(sorted.len());
+    let mut todo = std::collections::VecDeque::from([(0,sorted.len())]);
+    while let Some((a,b)) = todo.pop_front() {
+        if a==b { continue; }
+        let m = a+(b-a)/2; out.push(sorted[m]);
+        todo.push_back((a,m)); todo.push_back((m+1,b));
+    }
+    out
+}
+fn select_pieces(cover: &[gb_rig::CoverPiece], order: &[usize], allowance: usize) -> (Vec<usize>,usize) {
+    let mut used=0;
+    let mut out=vec![];
+    for &i in order {
+        let n=cover[i].indices.len()/3;
+        if n>allowance-used {continue;}
+        used+=n; out.push(i);
+    }
+    (out,used)
+}
+// Omit a piece only when its entire bounding sphere is disjoint from actual
+// host triangles. No requirement that the original anchor vertices survive.
+fn attached(cover: &[gb_rig::CoverPiece], selected: &mut Vec<usize>, dense: &Dense, host_pos: &[f32], host_idx: &[u32]) {
+    if selected.is_empty() {return;}
+    let tree=crate::bvh::Bvh::new(host_pos,host_idx);
+    let pos=|v:usize| [0,1,2].map(|k| dense.positions[3*v+k] as f64);
+    selected.retain(|&i| {
+        let piece=&cover[i];
+        let root=[0,1,2].map(|k| (0..3).map(|j| pos(piece.host[j])[k]*piece.barycentric[j]).sum::<f64>());
+        let reach=piece.vertices.clone().map(|v|gb_core::len(gb_core::sub(pos(v),root))).fold(0.0,f64::max);
+        // Account for the f32 representation at this scale.
+        let radius=reach+1e-6*(gb_core::len(root)+reach).max(1e-9);
+        tree.closest(root,radius,|_,_|true).is_some()
+    });
+}
+pub fn cover_stats(cover: &[gb_rig::CoverPiece], indices: &[u32], source: Option<&[u32]>) -> Value {
+    let host = cover.first().map_or(usize::MAX, |p| p.vertices.start);
+    let mut counts=vec![0;cover.len()];
+    let mut body=0;
+    for t in indices.chunks_exact(3) {
+        let v=source.map_or(t[0],|s|s[t[0] as usize]) as usize;
+        if v<host {body+=1;} else {
+            let i=cover.partition_point(|p| p.vertices.end<=v);
+            if i<counts.len() {counts[i]+=1;}
+        }
+    }
+    json!({"bodyTriangles":body,"pieceTriangles":counts.iter().sum::<usize>(),
+        "retainedPieces":counts.iter().filter(|&&n|n>0).count(),"omittedPieces":counts.iter().filter(|&&n|n==0).count()})
+}
+
+pub fn build_cover_lods(dense: &Dense, targets: &[usize], resolution: u32, padding: Option<u32>, cover: &[gb_rig::CoverPiece]) -> Result<(Vec<Lod>, Atlas)> {
+    build_cover_lods_with_budget(dense, targets, resolution, padding, cover, true)
+}
+
+/// With an explicit target, body and complete pieces compete for a single
+/// triangle budget. Otherwise targets describe the body alone and a spatial
+/// prefix of the authored cover is added on top.
+pub fn build_cover_lods_with_budget(dense: &Dense, targets: &[usize], resolution: u32, padding: Option<u32>,
+    cover: &[gb_rig::CoverPiece], hard_limit: bool) -> Result<(Vec<Lod>, Atlas)> {
     validate_texture_size(resolution as usize)?;
     if let Some(p) = padding { validate_padding(resolution as usize, p)?; }
     let explicit = padding.is_some();
@@ -188,15 +263,64 @@ pub fn build_lods_with_padding(dense: &Dense, targets: &[usize], resolution: u32
     if base_target == 0 || lower_targets.contains(&0) {
         bail!("LOD triangle targets must be positive");
     }
+    let covered = !cover.is_empty();
+    // Assembly already bounds all generated triangles; preserve that bound
+    // even when the default cover allowance sits on top of the body target.
+    if covered && dense.indices.len()/3 > gb_core::row::MAX_AUTHORED_MESH_TRIANGLES {
+        bail!("covered mesh exceeds the {} triangle resource limit",gb_core::row::MAX_AUTHORED_MESH_TRIANGLES);
+    }
+    if covered && cover.len() > gb_core::row::MAX_EXPANDED_INSTANCES {
+        bail!("cover exceeds the {} instance resource limit",gb_core::row::MAX_EXPANDED_INSTANCES);
+    }
+    let host_end = cover.first().map_or(dense.indices.len(), |p| p.indices.start);
+    let host_vertices = cover.first().map_or(usize::MAX, |p| p.vertices.start);
+    let host_indices = &dense.indices[..host_end];
+    let mut order = piece_order(cover);
+    let body_budget = |total: usize, host: usize, available: &[usize]| {
+        if !covered || !hard_limit { return total; }
+        let initial = host.min(total.saturating_mul(BODY_SHARE)/100).max(1).min(total);
+        let (_, pieces) = select_pieces(cover, available, total-initial);
+        total-pieces
+    };
+    let fraction_count = |target:usize| {
+        // Round to nearest whole piece; widen first so the multiplication
+        // cannot overflow, even for direct callers' usize targets.
+        let n=(cover.len() as u128)*(target.min(base_target) as u128);
+        ((n+(base_target as u128)/2)/(base_target as u128)) as usize
+    };
     let ringed = !dense.rings.on.is_empty();
-    let area: f64 = if !ringed { 0.0 } else { dense.indices.chunks_exact(3).map(|t| {
+    let area: f64 = if !ringed { 0.0 } else { host_indices.chunks_exact(3).map(|t| {
         let [a, b, c] = [t[0], t[1], t[2]].map(|i| { let i = 3 * i as usize; [0, 1, 2].map(|k| dense.positions[i + k] as f64) });
         0.5 * gb_core::len(gb_core::cross(gb_core::sub(b, a), gb_core::sub(c, a)))
     }).sum() };
     let kept = |triangles: usize| if ringed { kept(dense.rings, area, triangles) } else { vec![] };
-    let rings = kept(base_target);
-    let lod0 = simplify_locked(dense.indices, dense.positions, dense.normals, base_target,
+    let base_body = body_budget(base_target, host_end/3, &order);
+    let mut rings = kept(base_body);
+    let mut lod0 = simplify_locked(host_indices, dense.positions, dense.normals, base_body,
         None, Some((dense.skin_index, dense.skin_weight)), dense.locked, &dense.shapes, ringed.then(|| Kept::new(dense.rings, &rings, None)).as_ref());
+    if covered && hard_limit {
+        if lod0.len()/3>base_target { bail!("body cannot fit the requested LOD triangle budget {base_target}"); }
+        let (mut selected, _) = select_pieces(cover, &order, base_target-lod0.len()/3);
+        let before=selected.len();
+        attached(cover,&mut selected,dense,dense.positions,&lod0);
+        if before>selected.len() {
+            let expanded=base_target-selected.iter().map(|&i|cover[i].indices.len()/3).sum::<usize>();
+            if expanded>base_body {
+                let more_rings=kept(expanded);
+                let retry=simplify_locked(host_indices,dense.positions,dense.normals,expanded,
+                    None,Some((dense.skin_index,dense.skin_weight)),dense.locked,&dense.shapes,
+                    ringed.then(||Kept::new(dense.rings,&more_rings,None)).as_ref());
+                if retry.len()/3<=expanded {lod0=retry;rings=more_rings;}
+                attached(cover,&mut selected,dense,dense.positions,&lod0);
+            }
+        }
+        order=selected;
+    }
+    // Default LOD0 always includes the complete authored coat. Explicit
+    // budgets retain only the selected whole pieces.
+    if covered {
+        for &i in &order { lod0.extend_from_slice(&dense.indices[cover[i].indices.clone()]); }
+    }
     let (base_idx, base_remap) = compact(&lod0);
     let base_pos = gather(dense.positions, &base_remap, 3);
     let base_nrm = gather(dense.normals, &base_remap, 3);
@@ -234,13 +358,51 @@ pub fn build_lods_with_padding(dense: &Dense, targets: &[usize], resolution: u32
     let shapes: Vec<&[[f32; 3]]> = shapes.iter().map(|s| s.as_slice()).collect();
     let mut lods = vec![full.clone()];
     let source_agreement = if lower_targets.is_empty() { vec![] } else { fan_agreement(&full.positions, &full.indices, &full.group, &full.normals, base_remap.len()) };
+    let is_host = |v: u32| (full.source[v as usize] as usize)<host_vertices;
+    let host_full: std::borrow::Cow<'_,[u32]> = if covered { std::borrow::Cow::Owned(full.indices.chunks_exact(3).filter(|t|is_host(t[0])).flatten().copied().collect()) } else { std::borrow::Cow::Borrowed(&full.indices) };
+    let mut piece_full=vec![vec![];cover.len()];
+    for tri in full.indices.chunks_exact(3).filter(|t|!is_host(t[0])) {
+        let v=full.source[tri[0] as usize] as usize;
+        let i=cover.partition_point(|p|p.vertices.end<=v);
+        piece_full[i].extend_from_slice(tri);
+    }
     for &t in lower_targets {
+        let body=body_budget(t, host_full.len()/3, &order);
         let locked: Option<Vec<bool>> = dense.locked.map(|l| full.source.iter().map(|&v| l[v as usize]).collect());
         // It is made from the largest level, so it can only have rings that level still has.
-        let rings: Vec<bool> = kept(t).iter().zip(&full.rings).map(|(a, b)| *a && *b).collect();
+        let mut rings: Vec<bool> = kept(body).iter().zip(&full.rings).map(|(a, b)| *a && *b).collect();
         let on = ringed.then(|| Kept::new(dense.rings, &rings, Some(&full.source)));
-        let idx = simplify_locked(&full.indices, &full.positions, &full.normals, t,
+        let mut idx = simplify_locked(&host_full, &full.positions, &full.normals, body,
             Some((&full.uvs, &full.group)), Some((&full.skin_index, &full.skin_weight)), locked.as_deref(), &shapes, on.as_ref());
+        if covered && hard_limit {
+            if idx.len()/3>t {bail!("body cannot fit the requested LOD triangle budget {t}");}
+            let (mut selected, _) = select_pieces(cover,&order,t-idx.len()/3);
+            let before=selected.len();
+            attached(cover,&mut selected,dense,&full.positions,&idx);
+            if before>selected.len() {
+                let expanded=t-selected.iter().map(|&i|cover[i].indices.len()/3).sum::<usize>();
+                if expanded>body {
+                    let more_rings: Vec<bool> = kept(expanded).iter().zip(&full.rings).map(|(a,b)|*a&&*b).collect();
+                    let on=ringed.then(||Kept::new(dense.rings,&more_rings,Some(&full.source)));
+                    let retry=simplify_locked(&host_full,&full.positions,&full.normals,expanded,
+                        Some((&full.uvs,&full.group)),Some((&full.skin_index,&full.skin_weight)),locked.as_deref(),&shapes,on.as_ref());
+                    if retry.len()/3<=expanded {idx=retry;rings=more_rings;}
+                    attached(cover,&mut selected,dense,&full.positions,&idx);
+                }
+            }
+            order=selected;
+        } else if covered {
+            // Lower default levels retain the body share of the original
+            // piece count, never reintroducing a piece omitted earlier.
+            let count=fraction_count(t);
+            order.truncate(count);
+            // Only certainly disconnected pieces get omitted, with omission
+            // counted in the cover report; original anchor survival is irrelevant.
+            attached(cover,&mut order,dense,&full.positions,&idx);
+        }
+        if covered {
+            for &i in &order {idx.extend_from_slice(&piece_full[i]);}
+        }
         let (ci, remap) = compact(&idx);
         let positions = gather(&full.positions, &remap, 3);
         let group = gather(&full.group, &remap, 1);
@@ -257,6 +419,81 @@ pub fn build_lods_with_padding(dense: &Dense, targets: &[usize], resolution: u32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn whole_cover_budget_and_spatial_prefix() {
+        let pieces: Vec<_>=(0..8).map(|i| gb_rig::CoverPiece {
+            vertices: 3*i+3..3*i+6, indices:3*i+3..3*i+6, host:[0,1,2],
+            barycentric:[1.,0.,0.], root:[i as f64,0.,0.], region:0
+        }).collect();
+        let order=piece_order(&pieces);
+        let (a,n)=select_pieces(&pieces,&order,4);
+        let (b,m)=select_pieces(&pieces,&a,2);
+        assert_eq!((n,m),(4,2));
+        assert!(b.iter().all(|i|a.contains(i)));
+        assert!(b.iter().any(|&i|i<4) && b.iter().any(|&i|i>=4));
+        let indices:Vec<u32>=(0..27).collect();
+        assert_eq!(cover_stats(&pieces,&indices,None),
+            json!({"bodyTriangles":1,"pieceTriangles":8,"retainedPieces":8,"omittedPieces":0}));
+    }
+
+    #[test]
+    fn cover_levels_keep_complete_triangles_and_original_weights() {
+        let p=vec![0.,0.,0., 1.,0.,0., 0.,1.,0., 0.,0.,1.,
+                   0.15,0.15,0., 0.20,0.15,0., 0.15,0.15,-0.05,
+                   0.50,0.20,0., 0.55,0.20,0., 0.50,0.20,-0.05];
+        let ix=vec![0,2,1, 0,1,3, 0,3,2, 1,2,3, 4,6,5, 7,9,8];
+        let cover=vec![
+            gb_rig::CoverPiece {vertices:4..7,indices:12..15,host:[0,1,2],barycentric:[0.7,0.15,0.15],root:[0.15,0.15,0.],region:0},
+            gb_rig::CoverPiece {vertices:7..10,indices:15..18,host:[0,1,2],barycentric:[0.3,0.5,0.2],root:[0.5,0.2,0.],region:0}
+        ];
+        let n=welded_normals(&p,&ix,&(0..10).collect::<Vec<u32>>(),&[0.,0.,1.].repeat(10));
+        let w=[0.6,0.4,0.,0.].repeat(10);
+        let j=[0,1,0,0].repeat(10);
+        let rings=Rings::default();
+        let dense=Dense{positions:&p,normals:&n,indices:&ix,skin_index:&j,skin_weight:&w,locked:None,shapes:vec![],rings:&rings};
+        let (levels,_)=build_cover_lods(&dense,&[6,5,4],128,None,&cover).unwrap();
+        let mut prior=vec![true;2];
+        for (l,budget) in levels.iter().zip([6,5,4]) {
+            assert!(l.indices.len()/3<=budget);
+            let stats=cover_stats(&cover,&l.indices,Some(&l.source));
+            let mut now=vec![0;2];
+            for t in l.indices.chunks_exact(3) {
+                let src=[t[0],t[1],t[2]].map(|v| l.source[v as usize] as usize);
+                for (i,c) in cover.iter().enumerate() {
+                    if src.iter().any(|v|c.vertices.contains(v)) {
+                        assert!(src.iter().all(|v|c.vertices.contains(v)));
+                        assert!(prior[i]); now[i]+=1;
+                    }
+                }
+            }
+            assert_eq!(stats["retainedPieces"].as_u64().unwrap() as usize,now.iter().filter(|&&v|v!=0).count());
+            assert!(now.iter().all(|&v|v<=1));
+            prior=now.iter().map(|&v|v!=0).collect();
+            for (i,&s) in l.source.iter().enumerate() {
+                assert_eq!(l.skin_weight[4*i..4*i+4], w[4*s as usize..4*s as usize+4]);
+                assert_eq!(l.skin_index[4*i..4*i+4], j[4*s as usize..4*s as usize+4]);
+            }
+        }
+    }
+
+    #[test]
+    fn host_gap_not_anchor_vertex_survival() {
+        let cover=vec![gb_rig::CoverPiece {vertices:6..9,indices:6..9,host:[0,1,2],
+            barycentric:[1.,0.,0.],root:[0.,0.,0.],region:0}];
+        let p=vec![0.,0.,0., 1.,0.,0., 0.,1.,0.,
+                   -1.,-1.,0., 1.,-1.,0., 0.,1.,0.,
+                    0.,0.,0., 0.,0.,0.1, 0.1,0.,0.];
+        let rings=Rings::default();
+        let dense=Dense {positions:&p,normals:&[],indices:&[],skin_index:&[],skin_weight:&[],
+            locked:None,shapes:vec![],rings:&rings};
+        let mut selected=vec![0];
+        attached(&cover,&mut selected,&dense,&p,&[3,4,5]);
+        assert_eq!(selected,vec![0]);
+        let moved:Vec<f32>=p.chunks_exact(3).flat_map(|x|[x[0],x[1],x[2]+1.]).collect();
+        attached(&cover,&mut selected,&dense,&moved,&[3,4,5]);
+        assert!(selected.is_empty());
+    }
 
     #[test]
     fn smooth_source_normal_survives_chart_splits() {

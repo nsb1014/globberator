@@ -23,7 +23,7 @@ const BUILD: &[Arg] = &[
     flag("no-anim", "leave out the clips"),
     opt("clips", "a,b", "only these clips"),
     flag("dense", "all of the clay, with no smaller detail levels"),
-    opt("lods", "N,N,...", "triangles in each detail level (default 20000,8000,3000)"),
+    opt("lods", "N,N,...", "explicit hard total triangle limits; default 20000,8000,3000 body targets plus cover pieces at 100%,40%,15%"),
     num("texture", "PX", "texture size in pixels per side, 1–8192 (1024)"),
     index("texture-padding", "PX", "optional chart margin, 1–128 pixels; smaller gives sharper detail up close but may bleed at a distance"),
     VOXEL,
@@ -334,7 +334,7 @@ pub const ACTIONS: &[Action] = &[
     Action { name: "preset update", writes: Files, does: "Bring copies up to date and keep the model's own changes", kind: Edit, reads: "a recipe", gives: "a preview, or a new recipe with --out", time: "instant",
         args: &[&[RECIPE, opt("uid", "UID", "only this copy"), opt("out", "NEXT", "recipe to write"), PROJECT]], ways: &[way("preset update RECIPE --out next.json", "Merge changes from the shared preset", "sync merge upgrade copies latest Take an improvement from the shared preset")], ..NONE },
     Action { name: "preset sample", writes: Files, does: "Build separate samples at the declared range endpoints and midpoint", kind: Measure, reads: "a recipe and a component", gives: "a preset with measured sample points and raw results", time: "minutes",
-        args: &[&[RECIPE, pos("preset", "COMPONENT", "component preset").need(), opt("out", "FILE", "preset to write").need(), opt("uid", "ROOT", "what to call it"), opt("lods", "N,N,N", "triangles in each detail level"), opt("renders", "DIR", "folder for a sheet of each sample"), opt("views", "V,V", "views in those sheets (side,top)")]],
+        args: &[&[RECIPE, pos("preset", "COMPONENT", "component preset").need(), opt("out", "FILE", "preset to write").need(), opt("uid", "ROOT", "what to call it"), opt("lods", "N,N,N", "with cover, explicit hard total triangle limits; absent: body defaults plus cover piece shares"), opt("renders", "DIR", "folder for a sheet of each sample"), opt("views", "V,V", "views in those sheets (side,top)")]],
         ways: &[way("preset sample RECIPE COMPONENT --out tested.json", "Measure selected points of declared component input ranges", "range of values parameters test component variations")], ..NONE },
 
     // Building and handing over.
@@ -392,6 +392,7 @@ pub const FIELDS: &[(&str, &str, &str)] = &[
     ("cages", "Change the proportions of a head, legs or any region at once", "too big too small widen narrow lengthen shorten longer shorter thicker thinner length width of the neck whole region head snout legs lattice free form deform proportion reshape scale area cages"),
     ("sculpt", "Ridges, grooves, mouth lines, wrinkles, sockets and scars", "mouth line groove ridge wrinkle crease eye socket nostril scar dent fold lip lid surface detail sculpting gouge cracked stone rock bark rough carved cuts hollow cheeks sunken gaunt sculpting"),
     ("material", "Color, scales and short fur in the finished textures", "color colour paint pattern stripes spots texture roughness wet shiny fur scales skin look markings bark stone rock material"),
+    ("cover", "Surface-attached geometry pieces", "cover with pieces feather feathers scale scales fur quill quills surface attached geometry roots coat plumage"),
     ("material.aoStrength", "Baked ambient occlusion strength", "dark patch dark patches shadow shadows occlusion ambient ao aostrength baked creases lighten eye material soften a dark ao patch"),
     ("parts.surface", "separate objects", "separate object weapon saddle armor eye own mesh prop loose piece rig controls separate objects"),
     ("parts.params.prims.slide", "slide a part along a line", "slide piston telescoping part moves along a line extend retract rig controls slide a part along a line"),

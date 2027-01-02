@@ -184,7 +184,7 @@ fn write_fbx_impl(bytes:&[u8],limits:&Limits,hz:Option<f64>)->Result<FbxWriteRes
     for b in list(doc,"buffers")?{ensure!(b.get("uri").is_none(),"external/data-URI GLB buffers unsupported");}
     for e in list(doc,"extensionsRequired")?{bail!("required glTF extension unsupported: {e}");}
     let mut ctx=Scene{glb:&glb,limits,model_ids:vec![],global:vec![],objects:vec![],connections:vec![],next_id:1000,notes:Notes::default(),morph_ids:vec![],vertices:0,corners:0,morph_rows:0,morph_corner_rows:0,estimated_bytes:0,targets:0,image_bytes:0,image_budget:crate::textures::Budget::new(limits),texture_count:0,material_ids:BTreeMap::new(), video_ids:BTreeMap::new()};
-    ctx.note("consumerCompatibility","Consumer compatibility has not been independently verified","export","Maya, Unity and Unreal Engine compatibility has not been independently verified");
+    ctx.note("consumerCompatibility","Maya, Unity and Unreal Engine compatibility unverified","export","Maya, Unity and Unreal Engine compatibility has not been independently verified");
     for e in list(doc,"extensionsUsed")? {
         let name=e.as_str().context("extensionsUsed entry must be a string")?;
         ctx.note_feature("gltfExtension","Only core glTF fallback is exported","extensionsUsed",name,format!("glTF extension {name} not reproduced; only its core fallback is exported"));

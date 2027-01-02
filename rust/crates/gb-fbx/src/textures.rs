@@ -126,15 +126,6 @@ impl Reference {
         if !candidates.is_empty() {
             row["candidates"] = json!(candidates.iter().map(|c| &c.name).collect::<Vec<_>>());
         }
-        row["fix"] = json!(match reason {
-            "notRequested" => "Supply --textures DIR containing the named image.",
-            "notFound" => "Place the named image under --textures DIR and retry.",
-            "ambiguous" => "Supply a narrower --textures DIR containing one matching basename.",
-            "conflictingBasenames" => "Make the FBX texture filenames agree before resolving it.",
-            "invalidBasename" => "Set an ordinary texture filename in the FBX.",
-            "notExported" => "This texture is not in an exported material slot.",
-            _ => "Use PNG, JPEG, or a supported TGA image.",
-        });
     }
 }
 
@@ -624,6 +615,22 @@ mod tests {
         assert_eq!(d.received,Some(json!(32)));
         assert_eq!(d.allowed["maximum"],20);
         assert_eq!(budget.decoded(1,4).unwrap(),4);
+    }
+
+    #[test]
+    fn missing_texture_report_contains_only_observed_fields() {
+        let reference=Reference::new("a.png","b.png");
+        let mut row=json!({});
+        reference.missing_fields(&mut row,"conflictingBasenames",&[]);
+        assert_eq!(row,json!({"basename":"b.png","reason":"conflictingBasenames","referenceBasenames":["b.png","a.png"]}));
+        let reference=Reference::new("paint.png","paint.png");
+        let candidates=[
+            Candidate {relative:PathBuf::from("first/paint.png"),name:"first/paint.png".into()},
+            Candidate {relative:PathBuf::from("second/paint.png"),name:"second/paint.png".into()},
+        ];
+        let mut row=json!({});
+        reference.missing_fields(&mut row,"ambiguous",&candidates);
+        assert_eq!(row,json!({"basename":"paint.png","reason":"ambiguous","candidates":["first/paint.png","second/paint.png"]}));
     }
 
     #[test]

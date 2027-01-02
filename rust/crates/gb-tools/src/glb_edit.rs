@@ -68,7 +68,7 @@ pub fn parse_spec(raw: &Value) -> Result<Vec<MaterialPatch>> {
     else if let Some(a)=raw.get("edits").and_then(Value::as_array){(a,"/edits")}
     else{return Err(Diagnostic::error("glb.editSpec","edits","--spec","Material edit spec must be an array or an object containing edits array",
         Some(json!({"type":if raw.is_object(){"object"}else if raw.is_string(){"string"}else if raw.is_number(){"number"}else{"other"}})),json!({"anyOf":[{"type":"array"},{"required":["edits"],"properties":{"edits":{"type":"array"}}}]})).into());};
-    if list.is_empty(){return Err(Diagnostic::error("glb.emptyEdits","edits",prefix,"Material edit list must not be empty",Some(json!(0)),json!({"minItems":1})).into());}
+    if list.is_empty(){return Err(Diagnostic::error("glb.emptyEdits","edits",prefix,"Material edit list must not be empty",Some(json!(list)),json!({"minItems":1})).into());}
     let mut patches = Vec::with_capacity(list.len());
     for (i, item) in list.iter().enumerate() {
         let obj = item

@@ -437,6 +437,28 @@ fn recipe_srgb_and_glb_edit_produce_identical_linear_color() {
 }
 
 #[test]
+fn empty_edit_specs_are_refused_without_output() {
+    let dir=temp_dir("empty-edits");
+    let src=dir.join("source.glb");
+    let base=make_rigged_multimat_glb();
+    std::fs::write(&src,&base).unwrap();
+    for (label,raw,path) in [("array",json!([]),""),("wrapped",json!({"edits":[]}),"/edits")] {
+        let spec=dir.join(format!("{label}.json"));
+        let out=dir.join(format!("{label}.glb"));
+        std::fs::write(&spec,raw.to_string()).unwrap();
+        let argv=["glb","edit",src.to_str().unwrap(),"--spec",spec.to_str().unwrap(),"--out",out.to_str().unwrap()].map(String::from);
+        let err=gb_tools::cmd::dispatch(&argv).unwrap_err();
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
+        assert_eq!((d.code,d.path.as_str()),("glb.emptyEdits",path));
+        assert_eq!(d.received,Some(json!([])));
+        assert_eq!(d.allowed["minItems"],1);
+        assert!(!out.exists());
+        assert_eq!(std::fs::read(&src).unwrap(),base);
+    }
+    let _=std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn rejects_overwrites_unknown_material_required_ext_and_invalid_inputs() {
     let dir = temp_dir("reject");
     let base = make_rigged_multimat_glb();

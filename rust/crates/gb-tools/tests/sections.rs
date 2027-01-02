@@ -175,6 +175,6 @@ fn a_wrong_section_names_its_path() {
         let mut r = haunch();
         r["limbs"][0]["sections"][1][field] = v.clone();
         std::fs::write(&file, r.to_string()).unwrap();
-        let e=cli(&["describe",file.to_str().unwrap()]).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.path,at);assert!(matches!(d.code,"recipe.invalidField"|"recipe.unknownField"));assert!(d.received.is_some());assert!(d.allowed.is_object());
+        let e=cli(&["describe",file.to_str().unwrap()]).unwrap_err();let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.path,at);assert_eq!(d.code,"rig.invalidSection");assert!(d.received.is_some());assert!(d.allowed.is_object());
     }
 }

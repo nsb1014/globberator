@@ -81,7 +81,7 @@ fn a_mistake_in_a_drift_is_named() {
         (json!({"bone:nope.rotation": {"by": [3, 0, 0], "every": 1}}), "nope"),
     ] {
         let e=build(json!({"length":6,"loop":true,"drift":drift})).err().expect("it built");let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
-        let code=match says{"[x, y, z]"=>"motion.driftBy","every is about how long"|"too long"=>"motion.driftEvery","unknown field \"speed\""=>"motion.driftField","chain is for bone tracks"=>"motion.driftChain",_=>"motion.unknownBone"};assert_eq!(d.code,code);assert!(d.path.starts_with("/motion/clips/"));assert!(d.allowed.is_object());if says=="every is about how long"{assert!(d.received.is_none());}else{assert!(d.received.is_some());}
+        let code=match says{"[x, y, z]"=>"motion.driftBy","every is about how long"|"too long"=>"motion.driftEvery","unknown field \"speed\""=>"motion.driftField","chain is for bone tracks"=>"motion.driftChain",_=>"rig.orphanTrack"};assert_eq!(d.code,code);assert!(d.path.starts_with("/motion/clips/"));assert!(d.allowed.is_object());if says=="every is about how long"{assert!(d.received.is_none());}else{assert!(d.received.is_some());}
     }
 }
 

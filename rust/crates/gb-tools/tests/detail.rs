@@ -274,7 +274,7 @@ fn a_wrong_place_says_where_and_what_to_write() {
         (json!({"x": {"on": "nose", "voxel": 0.005}}), "/clay/detail/x/on", "no region"),
         (json!({"x": {"on": ["face", "nose"], "voxel": 0.005}}), "/clay/detail/x/on/1", "no region"),
         (json!({"x": {"on": "face", "pair": true, "voxel": 0.005}}), "/clay/detail/x/pair", "does nothing"),
-        (json!({"x": {"mask": {"plane": {"at": [0, 0, 0], "normal": [0, 0, 1]}}, "voxel": 0.005}}), "/clay/detail/x/mask", ""),
+        (json!({"x": {"mask": {"plane": {"at": [0, 0, 0], "normal": [0, 0, 1]}}, "voxel": 0.005}}), "/clay/detail/x/mask/plane", ""),
         (json!({"x": {"on": "face", "size": 0.005}}), "/clay/detail/x/size", "size"),
     ] {
         let e=assemble(&Recipe::from_value(with(faced(),json!({"detail":d.clone()}))).unwrap(),&AssembleOptions::default()).err().unwrap_or_else(||panic!("{at} accepted"));let diag=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(diag.path,at);assert!(matches!(diag.code,"recipe.invalidField"|"recipe.unknownField"|"sculpt.invalidMask"));assert!(diag.allowed.is_object());if says=="needs a voxel" {assert!(diag.received.is_none());} if says=="more than 8 times"{assert!(diag.received.as_ref().unwrap().as_f64().unwrap()<diag.allowed["minimum"].as_f64().unwrap());}

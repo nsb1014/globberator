@@ -47,14 +47,20 @@ fn invalid_padding_is_refused_early() {
     for v in ["0","-1","1.2","1.0000000000000001","NaN","inf","129","10000000000000000000"] {
         let err = cli(&["build",r,"--out",out.to_str().unwrap(),"--texture-padding",v]).unwrap_err();
         let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
-        assert_eq!((d.code,d.path.as_str()),("build.texturePaddingRange","--texture-padding"));
-        let expected=match v {
-            "0"=>json!(0),"-1"=>json!(-1),"1.2"=>json!(1.2),"1.0000000000000001"=>json!(1.0000000000000001),
-            "129"=>json!(129),"10000000000000000000"=>json!(10_000_000_000_000_000_000u64),_=>json!(v)
-        };
-        assert_eq!(d.received,Some(expected));
-        assert_eq!(d.allowed["minimum"],1);
-        assert_eq!(d.allowed["maximum"],128);
+        assert_eq!(d.path,"--texture-padding");
+        assert_eq!(d.allowed["type"],"integer");
+        // CLI validates integer syntax before the narrower texture range.
+        if let Ok(n)=v.parse::<usize>() {
+            assert_eq!(d.code,"build.texturePaddingRange");
+            assert_eq!(d.received,Some(json!(n)));
+            assert_eq!(d.allowed["minimum"],1);
+            assert_eq!(d.allowed["maximum"],128);
+        } else {
+            assert_eq!(d.code,"argument.invalidValue");
+            assert_eq!(d.received,Some(json!(v)));
+            assert_eq!(d.allowed["minimum"],0);
+            assert_eq!(d.allowed["maximum"],json!(usize::MAX));
+        }
         assert!(!out.exists());
     }
     for extra in [vec!["--dense"],vec!["--texture","8"]] {

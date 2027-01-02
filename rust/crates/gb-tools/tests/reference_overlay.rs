@@ -74,7 +74,7 @@ fn frozen_flipped_rest_overlay_uses_real_measurement_dimensions(){
     let e=cli(&report_path,&wrong,"side",None,&dir.join("bad.png")).unwrap_err();
     let diag=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
     assert_eq!((diag.code,diag.path.as_str()),("image.pngDimensions","/image/dimensions"));
-    assert_eq!(diag.received,Some(json!([220,360])));assert_eq!(diag.allowed["const"],json!([360,268]));
+    assert_eq!(diag.received,Some(json!([220,360])));assert_eq!(diag.allowed["const"],json!([360,220]));
     assert!(!dir.join("bad.png").exists());
     assert!(cli(&report_path,&png,"side",Some("0"),&dir.join("bad.png")).is_err());
     assert!(cli(&report_path,&png,"missing",None,&dir.join("bad.png")).is_err());

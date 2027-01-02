@@ -211,7 +211,8 @@ pub fn measure(spec: &Value) -> Result<Value> {
     );
     ensure!(
         mode != "alpha" || has_alpha,
-        "no alpha channel, choose dark or light mode"
+        gb_core::diagnostic::Diagnostic::error("reference.alphaMode","reference measure","/mask/mode",
+            "alpha mode requires an alpha channel",Some(json!(mode)),json!({"enum":["dark","light"]}))
     );
     let threshold = spec.mask.as_ref().and_then(|m| m.threshold).unwrap_or(128);
     let mut columns = vec![(h, 0); w];

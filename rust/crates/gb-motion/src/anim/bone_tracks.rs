@@ -131,7 +131,7 @@ impl BoneTrack {
                 .iter()
                 .position(|s| s == n)
                 .ok_or_else(||wrong("motion.unknownBone",source.into(),"unknown bone",json!(n),json!({"enum":names})))?;
-            ensure!(i != 0, "the scene root is reserved for root motion");
+            ensure!(i != 0, wrong("motion.reservedRoot",source.into(),"scene root is reserved for root motion",json!(n),json!({"enum":names.iter().skip(1).collect::<Vec<_>>()})));
             Ok(i)
         };
         let mut bones = vec![index(bone)?];
@@ -334,8 +334,7 @@ impl BoneTrack {
                     crate::intent::requested_rotation(row,euler(x,y,z).to_quat(),clip,k[0])?;
                 }
                 if curve.is_none()&&self.keys.windows(2).any(|v|(1..4).any(|k|(v[0][k]-v[1][k]).abs()>1e-6)){
-                    anyhow::bail!("motion.jointIntent {}: clip {clip} requests an eased Euler sweep on {} whose allowed rotation is zero, even when endpoint orientations match",
-                        crate::intent::rotation_path(row),row.name);
+                    anyhow::bail!(crate::intent::refusal(row,crate::intent::rotation_path(row),"eased Euler sweep exceeds zero rotation authority",json!({"clip":clip,"channel":"rotation","eulerKeys":self.keys}),json!({"rotation":row.intent.effective_rotation(),"rotationUnits":"radians","constantEuler":true})));
                 }
             }
         }

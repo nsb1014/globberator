@@ -506,7 +506,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     let body_primitives = primitives.len();
     for (limb_index, limb) in recipe.limbs().iter().enumerate() {
         let gen = json::s(limb, "generator").unwrap_or("chain");
-        if gen != "chain" { return Err(parts::missing("limb", gen, parts::LIMB_IDS)); }
+        if gen != "chain" { return Err(Diagnostic::error("rig.unknownLimbGenerator",json::s(limb,"uid").unwrap_or(""),format!("/limbs/{limb_index}/generator"),"unknown limb generator",Some(serde_json::json!(gen)),serde_json::json!({"enum":parts::LIMB_IDS})).into()); }
         if !limb["family"].is_null() {
             return Err(Diagnostic::error("recipe.removedField", json::s(limb, "uid").unwrap_or(""), format!("/limbs/{limb_index}/family"),
                 "joint families came from the part library, which this version no longer has",
@@ -516,7 +516,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
         if let Some(tip)=limb.get("tip").filter(|v|!v.is_null()) {
             let forward=json::v3k(tip,"forward").unwrap_or([0.,0.,1.]);
             let up=json::v3k(tip,"up").unwrap_or([0.,1.,0.]);
-            if len(cross(forward,up)) < 1e-9 { bail!("rig.invalidFrame: {}.tip",limb["uid"]); }
+            if len(cross(forward,up)) < 1e-9 { bail!(Diagnostic::error("rig.invalidFrame",json::s(limb,"uid").unwrap_or(""),format!("/limbs/{limb_index}/tip"),"forward and up vectors must not be parallel",Some(serde_json::json!({"forward":forward,"up":up})),serde_json::json!({"description":"nonparallel forward and up vectors"}))); }
         }
         let uid = json::s(limb, "uid").unwrap();
         for (side, suffix) in sides(limb) {
@@ -580,7 +580,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     None => TipContacts::TerminalMesh,
                     Some(v) if v == "anatomical" => TipContacts::Anatomical,
                     Some(v) if v == "tipMesh" => TipContacts::TipMesh,
-                    Some(_) => bail!("limb {uid}: tip.contactMode must be anatomical or tipMesh (or omitted for the default)"),
+                    Some(v) => bail!(Diagnostic::error("rig.tipContactMode",uid,format!("/limbs/{limb_index}/tip/contactMode"),"unknown contact mode",Some(v.clone()),serde_json::json!({"enum":["anatomical","tipMesh"]}))),
                 };
                 if id != "prims" { return Err(parts::missing("tip", id, &["prims"])); }
                 if contacts_mode != TipContacts::TerminalMesh && !json::s(limb, "role").unwrap_or("").to_ascii_lowercase().contains("leg") {
@@ -596,7 +596,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 if contacts_mode == TipContacts::TipMesh { params["_own"] = Value::Bool(true); }
                 let t = parts::prims::prims(&format!("{uid}_tip"), side, suffix, *lo.joints.last().unwrap(), &lo.terminal, &params, cell)?;
                 if contacts_mode == TipContacts::Anatomical && !["heel", "sole", "toe"].iter().all(|k| t.contacts.iter().any(|(c, _)| c == k)) {
-                    bail!("limb {uid}: tip.contactMode anatomical needs heel, sole and toe in tip.params.contacts");
+                    bail!(Diagnostic::error("rig.tipContactsMissing",uid,format!("/limbs/{limb_index}/tip/params/contacts"),"anatomical mode requires heel, sole and toe contacts",tip["params"].get("contacts").cloned(),serde_json::json!({"type":"object","required":["heel","sole","toe"]})));
                 }
                 entry.tip_contacts = contacts_mode;
                 entry.tip_bone = t.bones.first().map(|b| b.name.clone());
@@ -1095,7 +1095,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
 /// The separate objects a recipe asks for, by side.
 fn objects(recipe: &Recipe, bones: &[BoneSpec]) -> Result<Vec<Object>> {
     let mut out = vec![];
-    for (list, item) in [("limbs", recipe.limbs()), ("parts", recipe.parts())].into_iter().flat_map(|(k, v)| v.iter().map(move |x| (k, x))) {
+    for (list, index, item) in [("limbs", recipe.limbs()), ("parts", recipe.parts())].into_iter().flat_map(|(k, v)| v.iter().enumerate().map(move |(i,x)| (k,i,x))) {
         if item["surface"] != "separate" { continue; }
         let uid = json::s(item, "uid").unwrap_or("");
         let before = out.len();
@@ -1105,7 +1105,7 @@ fn objects(recipe: &Recipe, bones: &[BoneSpec]) -> Result<Vec<Object>> {
             if let Some(b) = first { out.push(Object { name: format!("{uid}{side}"), bone: b.name.clone() }); }
         }
         if out.len() == before {
-            bail!("{list} {uid}: a separate object needs a bone of its own, so that it can be left behind. Build it from prims, or give it a chain");
+            bail!(Diagnostic::error("rig.separateObjectBone",uid,format!("/{list}/{index}/surface"),"separate object requires its own bone",Some(item["surface"].clone()),serde_json::json!({"description":"separate surface has its own resolved bone"})));
         }
     }
     Ok(out)

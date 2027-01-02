@@ -351,7 +351,7 @@ fn it_says_when_a_shape_is_not_the_answer() {
     std::fs::write(&file, elbow().to_string()).unwrap();
     let file = file.to_str().unwrap();
     for (args,code,path) in [
-        (vec![file,"--clip","press"],"mend.selection","--bone/--between"),
+        (vec![file,"--clip","press"],"argument.missing","arguments"),
         (vec![file,"--clip","press","--bone","fin_1_L","--between","fin_L,body"],"mend.selection","--bone/--between"),
         (vec![file,"--clip","press","--bone","wing"],"mend.unknownBone","--bone"),
         (vec![file,"--clip","press","--bone","fin_2_L"],"mend.insufficientBend","--bone"),
@@ -363,6 +363,7 @@ fn it_says_when_a_shape_is_not_the_answer() {
         let e=cli(&all).unwrap_err();
         let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
         assert_eq!((d.code,d.path.as_str()),(code,path));
+        if code=="argument.missing" { assert!(d.received.is_none()); assert_eq!(d.allowed["anyOf"],json!([{"required":["--bone"]},{"required":["--between"]}])); continue; }
         let got=d.received.as_ref().unwrap();
         match code {
             "mend.selection"=>{assert_eq!(got["--bone"].is_null(),args.len()==3);assert_eq!(got["--between"].is_null(),args.len()==3);},
@@ -516,7 +517,7 @@ fn it_replaces_only_its_own() {
     let mut yours = one.clone();
     for (_, s) in yours["shapes"].as_object_mut().unwrap() { s.as_object_mut().unwrap().remove("mend"); }
     let e = refused(&yours, &args);
-    assert_eq!((e.code,e.path.as_str()),("mend.shapeOccupied","/shapes/mend_fin_L_body"));assert!(e.received.as_ref().unwrap()["mend"].is_null());assert_eq!(e.allowed["availableIdRequired"],true);
+    assert_eq!((e.code,e.path.as_str()),("mend.shapeOccupied","/shapes/mend_fin_L_body_1"));assert!(e.received.as_ref().unwrap()["mend"].is_null());assert_eq!(e.allowed["availableIdRequired"],true);
     let mut other = one.clone();
     other["motion"]["clips"]["again"] = other["motion"]["clips"]["press"].clone();
     let e = refused(&other, &["--clip", "again", "--between", "fin_L,body"]);

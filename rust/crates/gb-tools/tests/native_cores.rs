@@ -299,7 +299,7 @@ fn spineless_rest_refuses_unknown_or_unsupported_authoring() {
     ] {
         let mut r=r.clone(); r.0["motion"]["clips"]["bad"]=clip;
         let err=gb_motion::core_body::plan(&asset,&r,Some(&["bad".into()]),false).unwrap_err();
-        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();let code=match expected{"unknown bone"=>"rig.unknownBone","scene root is reserved"=>"motion.reservedRoot","direct child"=>"motion.trackChainParent","spineless rest clips use"=>"motion.spinelessTrack","motion.clips.bad.ops[0].op"=>"motion.spinelessOp","matching start/end"=>"motion.rootLoopSeam","from"=>"motion.invalidSource","no shape"=>"motion.unknownShape",_=>"motion.boneSampleLimit"};assert_eq!(d.code,code);assert!(d.allowed.is_object());
+        let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();let code=match expected{"unknown bone"=>"motion.unknownBone","scene root is reserved"=>"motion.reservedRoot","direct child"=>"motion.boneChain","spineless rest clips use"=>"motion.spinelessTrack","motion.clips.bad.ops[0].op"=>"motion.spinelessOp","matching start/end"=>"motion.rootLoop","from"=>"motion.from","no shape"=>"motion.unknownShape",_=>"motion.boneSampleLimit"};assert_eq!(d.code,code);assert!(d.allowed.is_object());
         assert!(gb_motion::build_clips(&asset,&r,Some(&["bad".into()])).is_err());
     }
 }

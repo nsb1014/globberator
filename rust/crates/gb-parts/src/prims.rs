@@ -146,7 +146,7 @@ fn validate(uid: &str, params: &Value) -> Result<(), anyhow::Error> {
         let plate = json::s(sh, "type") == Some("plate");
         for (k, v) in so {
             if !plate && crate::plate::PLATE_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: only a plate has {k}"); }
-            if json::s(sh, "type") != Some("sweep") && crate::sweep::SWEEP_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: only a sweep has {k}"); }
+            if json::s(sh, "type") != Some("sweep") && crate::sweep::SWEEP_KEYS.contains(&k.as_str()) { return Err(shape_diagnostic("prims.sweepOnlyField",uid,si,k,format!("only a sweep has {k}"),Some(v.clone()),serde_json::json!({"requiresType":"sweep"}))); }
             if plate && ["subtract", "intersect", "blend", "keep", "size"].contains(&k.as_str()) {return Err(shape_diagnostic("prims.plateField",uid,si,k,format!("a plate keeps its own surface; field {k} is unsupported"),Some(v.clone()),serde_json::json!({"not":{}})));}
             if !SHAPE_KEYS.contains(&k.as_str()) { anyhow::bail!("part {uid} shape {si}: unknown key \"{k}\" (valid: {})", SHAPE_KEYS.join(", ")); }
             if ["subtract", "intersect"].contains(&k.as_str()) && !v.is_boolean() {return Err(shape_diagnostic("prims.booleanField",uid,si,k,format!("{k} is true or false; received {v}"),Some(v.clone()),serde_json::json!({"type":"boolean"})));}
@@ -262,7 +262,7 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                     let tangent = sub(cs[hi], cs[lo]);
                     let valid = |v: V3| { let l = len(v); l.is_finite() && l > 0.0 };
                     if !valid(local) || !valid(tangent) {
-                        anyhow::bail!("part {uid} shape {si} ring {i}: loft has no tangent direction; authored length {}, placed length {}; both must be finite and positive",len(local),len(tangent));
+                        return Err(gb_core::diagnostic::Diagnostic::error("prims.loftTangent",uid,format!("/params/shapes/{si}/rings/{i}"),"loft tangent lengths must be finite and positive",Some(serde_json::json!({"authoredLength":len(local),"placedLength":len(tangent)})),serde_json::json!({"type":"object","properties":{"authoredLength":{"type":"number","exclusiveMinimum":0},"placedLength":{"type":"number","exclusiveMinimum":0}}})).into());
                     }
                     let n = norm(tangent);
                     let ln = norm(local);
@@ -270,7 +270,7 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                     let projected = sub(a0, scale(n, dot(a0, n)));
                     let has_width = |v: V3| { let l = len(v); l.is_finite() && l > 1e-9 };
                     if !has_width(local_projected) || !has_width(projected) {
-                        anyhow::bail!("part {uid} shape {si} ring {i}: loft tangent is parallel to across, or across has no direction; authored projected length {}, placed projected length {}; both must be finite and greater than 1e-9",len(local_projected),len(projected));
+                        return Err(gb_core::diagnostic::Diagnostic::error("prims.loftAcross",uid,format!("/params/shapes/{si}/rings/{i}"),"loft projected across lengths must be finite and greater than 1e-9",Some(serde_json::json!({"authoredProjectedLength":len(local_projected),"placedProjectedLength":len(projected)})),serde_json::json!({"type":"object","properties":{"authoredProjectedLength":{"type":"number","exclusiveMinimum":1e-9},"placedProjectedLength":{"type":"number","exclusiveMinimum":1e-9}}})).into());
                     }
                     let a = norm(projected);
                     rings.push(Ring { c: cs[i], n, a, ra: rows[i][3].max(1e-4), b: cross(n, a), rb: rows[i][4].max(1e-4) });
@@ -322,7 +322,7 @@ pub fn prims(uid: &str, side: f64, suffix: &str, origin: V3, host_bone: &str, pa
                     continue;
                 }
                 let open = m.open_edges();
-                if open > 0 { anyhow::bail!("part {uid} shape {si}: the mesh is not closed ({open} open edges), so it has no inside to fill with clay. Clay mesh conversion requires a closed surface; keep=true retains the original surface without conversion"); }
+                if open > 0 { return Err(shape_diagnostic("prims.openMesh",uid,si,"mesh",format!("the mesh is not closed ({open} open edges); clay conversion requires a closed surface"),Some(serde_json::json!(open)),serde_json::json!({"const":0}))); }
                 gb_clay::mesh_sdf::mesh_union(&verts, &m.bodies(), cell, json::f(s, "blend", blend))
                     .ok_or_else(|| anyhow::anyhow!("part {uid} shape {si}: the mesh is too large for this voxel size; reduce size or raise clay.voxel"))?
             }

@@ -19,8 +19,11 @@ fn numeric_boundaries_are_checked_before_library_build() {
         let args=json!({"recipe":"model.json","out":"built","ao_rays":1024});
         let e=gb_tools::actions::to_argv(tool,&args).unwrap_err();
         let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
-        assert_eq!((d.code,d.path.as_str()),("argument.unknownOption","--ao-rays"));
+        assert_eq!((d.code,d.path.as_str()),("argument.unknown","/ao_rays"));
         assert_eq!(d.received,Some(json!("ao_rays")));
+        let allowed=d.allowed["enum"].as_array().unwrap();
+        assert!(allowed.contains(&json!("out")));
+        assert!(!allowed.contains(&json!("ao_rays")));
         let mut argv=gb_tools::actions::to_argv(tool,&json!({"recipe":"model.json","out":"built"})).unwrap();
         argv.extend(["--ao-rays".into(),"1024".into()]);
         assert!(gb_tools::actions::accept(&argv).is_ok(),"{argv:?}");

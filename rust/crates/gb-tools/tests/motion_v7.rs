@@ -1033,7 +1033,7 @@ fn typed_contacts_are_checked_against_the_baked_pose() {
     // A plant while the base clip swings the foot is refused, with the reason.
     let e=build("swing",json!([{"id":"late","op":"plant","limb":"fore_L","at":0.7},{"id":"up","op":"release","limb":"fore_L","at":0.9}])).unwrap_err();
     let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
-    assert_eq!((d.code,d.id.as_str(),d.path.as_str()),("motion.plantNotPlanted","late","/motion/clips/g/ops/0"));
+    assert_eq!((d.code,d.id.as_str(),d.path.as_str()),("motion.plantNotPlanted","late","/motion/clips/g/ops/1"));
     let got=d.received.as_ref().unwrap();assert_eq!(got["limb"],"fore_L");assert_eq!(got["stance"],false);assert_eq!(d.allowed["properties"]["stance"]["const"],true);
     assert!((0.7..0.9).contains(&got["time"].as_f64().unwrap()));
     // A body edit that lifts the planted foot is refused and named.

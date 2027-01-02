@@ -125,7 +125,7 @@ fn exchanging_a_grasping_arm_tip_changes_available_actuators() {
     assert!(!table.rows.iter().flat_map(|row| &row.part_hinges).any(|h| h.role=="grip"));
     for side in ["L","R"] { assert!(!asset.bone_index.contains_key(&format!("arm_tip_grip_{side}"))); }
     // The same authored operation is no longer possible on this tip.
-    let err=gb_motion::build_clips(&asset,&r,None).err().unwrap();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"rig.unknownBone");assert!(d.received.as_ref().unwrap().as_str().unwrap().starts_with("arm_tip_grip"));
+    let err=gb_motion::build_clips(&asset,&r,None).err().unwrap();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!(d.code,"motion.unknownBone");assert!(d.received.as_ref().unwrap().as_str().unwrap().starts_with("arm_tip_grip"));
 }
 
 #[test]
@@ -246,7 +246,7 @@ fn curl_respects_declared_hinge_and_refuses_unknown_or_zero() {
 fn removed_library_limbs_say_what_to_use() {
     let mut r = walker().0;
     r["limbs"][0]["family"] = json!("wing_feathered");
-    let err=Recipe::from_value(r).and_then(|r|gb_rig::layout(&r).map(|_|())).unwrap_err();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("recipe.removedField","/limbs/0/family"));assert!(d.received.is_some());
+    let err=Recipe::from_value(r).and_then(|r|gb_rig::layout(&r).map(|_|())).unwrap_err();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert_eq!((d.code,d.path.as_str()),("recipe.unknownField","/limbs/0/family"));assert!(d.received.is_some());
     let mut r = walker().0;
     r["limbs"][0]["generator"] = json!("leg_digitigrade");
     let err=Recipe::from_value(r).and_then(|r|gb_rig::layout(&r).map(|_|())).unwrap_err();let d=err.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();assert!(d.path.ends_with("/generator"));assert_eq!(d.received.as_ref(),Some(&json!("leg_digitigrade")));

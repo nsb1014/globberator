@@ -452,7 +452,7 @@ fn smoothing_rounds(recipe: &Recipe, opts: &AssembleOptions) -> Result<usize> {
     let clay = recipe.get("clay");
     match clay.get("smoothing") {
         Some(value) => validate_smoothing(value.as_f64().with_context(||
-            format!("clay.smoothing requested {value}; limit is {MAX_SMOOTHING} whole rounds (minimum 0)"))?, "clay.smoothing"),
+            format!("clay.smoothing requested {value}; limit is {MAX_SMOOTHING} whole rounds (minimum 0)"))?, "/clay/smoothing"),
         None => Ok(3),
     }
 }

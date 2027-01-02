@@ -132,7 +132,10 @@ pub fn build_options(a: &Args) -> Result<BuildOptions> {
     }
     if let Some(p) = a.get("texture-padding") {
         o.texture_padding = Some(crate::actions::index_value(p).filter(|p| (1..=128).contains(p))
-            .ok_or_else(|| anyhow!("--texture-padding needs 1–128 whole pixels, got {p}"))? as u32);
+            .ok_or_else(|| gb_core::diagnostic::Diagnostic::error("build.texturePaddingRange","build","--texture-padding",
+                "Texture padding outside supported whole pixel range",
+                Some(crate::actions::index_value(p).map_or_else(||json!(p),|n|json!(n))),
+                json!({"type":"integer","minimum":1,"maximum":128})))? as u32);
     }
     crate::pipeline::validate_texture_padding(&o)?;
     if let Some(r) = a.num("ao-rays")? {
@@ -168,7 +171,7 @@ pub fn write_build(recipe: &Recipe, opts: &BuildOptions, out: &Path, name: Optio
     if name.is_some() && base != requested {
         return Err(gb_core::diagnostic::Diagnostic::error("output.invalidName", recipe.name(), "--name",
             "the requested output stem is not a portable file name",
-            Some(json!(requested)), json!({"type":"string","maxLength":243,"format":"portable-file-stem"})).into());
+            Some(json!(requested)), json!({"type":"string","maxBytesWithSuffix":255,"suffix":".report.json","format":"portable-file-stem"})).into());
     }
     let res = crate::build_asset(recipe, opts)?;
     publish_build(res, out, base, textures)

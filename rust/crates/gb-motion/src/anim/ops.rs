@@ -304,7 +304,7 @@ fn named_axis(v: &Value, path: &str) -> Result<Option<V3>> {
 /// Bones of a chain, each with its limb (for per-limb axes) and whether it is the right side.
 fn resolve_chain(rig: &AnimRig, parents: &[Option<usize>], v: &Value, path: &str) -> Result<Vec<(Vec<usize>, Option<usize>)>> {
     let index = |n: &str| -> Result<usize> {
-        let i = rig.names.iter().position(|s| s == n).with_context(|| format!("{path}: unknown bone {n:?}"))?;
+        let i = rig.names.iter().position(|s| s == n).ok_or_else(|| gb_core::diagnostic::Diagnostic::error("motion.unknownBone",n,path,"unknown bone in motion chain",Some(json!(n)),json!({"enum":rig.names})))?;
         ensure!(i != 0, "{path}: the scene root is reserved for root motion");
         Ok(i)
     };
@@ -785,7 +785,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 ensure!(wavelength > 0., "{path}.wavelength: expected a positive number of chain lengths");
                 let growth = j::f(r, "growth", 1.);
                 let phase0 = j::f(r, "phase", 0.);
-                for (bones, li) in resolve_chain(rig, parents, r.get("chain").unwrap_or(&Value::Null), &format!("{path}.chain"))? {
+                for (bones, li) in resolve_chain(rig, parents, r.get("chain").unwrap_or(&Value::Null), &format!("{source}/chain"))? {
                     let right = li.is_some_and(|li| rig.limbs[li].side < 0.);
                     let n = bones.len();
                     label = li.map_or_else(|| j::s(r, "chain").unwrap_or("bones").to_owned(), |li| rig.limbs[li].uid.clone());
@@ -802,7 +802,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 let angle = j::f(r, "angle", 30.);
                 let dist = j::s(r, "distribution").unwrap_or("even");
                 ensure!(matches!(dist, "even" | "root" | "tip"), "{path}.distribution: use even, root or tip");
-                for (bones, li) in resolve_chain(rig, parents, r.get("chain").unwrap_or(&Value::Null), &format!("{path}.chain"))? {
+                for (bones, li) in resolve_chain(rig, parents, r.get("chain").unwrap_or(&Value::Null), &format!("{source}/chain"))? {
                     let n = bones.len() as f64;
                     label = li.map_or("bones".to_owned(), |li| rig.limbs[li].uid.clone());
                     let total: f64 = (1..=bones.len()).map(|k| k as f64).sum();
@@ -833,7 +833,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
             }
             "track" => {
                 let name = j::s(r, "bone").with_context(|| format!("{path}.bone: expected a bone name"))?;
-                let b = resolve_chain(rig, parents, &json!(format!("bone:{name}")), &format!("{path}.bone"))?[0].0[0];
+                let b = resolve_chain(rig, parents, &json!(format!("bone:{name}")), &format!("{source}/bone"))?[0].0[0];
                 let target: V3 = serde_json::from_value(r["target"].clone()).with_context(|| format!("{path}.target: expected [x, y, z]"))?;
                 let aim = match named_axis(&r["aim"], &path)? { Some(a) => a, None => along(rig, parents, b) };
                 let to = sub(target, rig.rest[b]);
@@ -853,7 +853,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 ensure!((0. ..=1.).contains(&amount), "{path}.amount: expected 0..1");
                 let unlimited = j::f(r, "unlimitedDeg", 40.);
                 let limb = j::s(r, "limb").with_context(|| format!("{path}.limb: expected a limb key or uid"))?;
-                for (_, li) in resolve_chain(rig, parents, &json!(limb), &format!("{path}.limb"))? {
+                for (_, li) in resolve_chain(rig, parents, &json!(limb), &format!("{source}/limb"))? {
                     let li = li.unwrap();
                     label = rig.limbs[li].uid.clone();
                     for (b, axis, rest, lim) in bends(rig, li) {
@@ -889,7 +889,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                     Some(n) => rig.names.iter().position(|s| s == n).with_context(|| format!("{path}.bone: unknown bone {n:?}"))?,
                     None => usize::MAX,
                 };
-                for (bones, li) in resolve_chain(rig, parents, r.get("chain").unwrap_or(&Value::Null), &format!("{path}.chain"))? {
+                for (bones, li) in resolve_chain(rig, parents, r.get("chain").unwrap_or(&Value::Null), &format!("{source}/chain"))? {
                     label = li.map_or("bones".to_owned(), |li| rig.limbs[li].uid.clone());
                     for (k, &b) in bones.iter().enumerate() {
                         writes.push(Write { bone: b, value: Value1::Follow { source: si, bone, delay: delay * (k + 1) as f64, gain: gain.powi(k as i32 + 1) } });
@@ -997,7 +997,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 let swings: Vec<String> = serde_json::from_value(r["swings"].clone()).with_context(|| format!("{path}.swings: expected swing op ids"))?;
                 ensure!(!swings.is_empty(), "{path}.swings: name at least one swing op");
                 let amount = j::f(r, "amount", 6.);
-                let chain = resolve_chain(rig, parents, r.get("chain").unwrap_or(&json!("spine")), &format!("{path}.chain"))?;
+                let chain = resolve_chain(rig, parents, r.get("chain").unwrap_or(&json!("spine")), &format!("{source}/chain"))?;
                 label = "spine".into();
                 for s in &swings {
                     let si = ids.iter().position(|x| x == s).ok_or_else(||bad("motion.opUnknownSwing","/swings","unknown swing op",json!(s),json!({"enum":ids.iter().zip(rows).filter(|(_,r)|r["op"]=="swing").map(|(id,_)|id).collect::<Vec<_>>() })))?;
@@ -1022,7 +1022,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 if r.get("end").is_none() { end = windows.iter().map(|w| w.1).fold(0., f64::max); }
             }
             "along" => {
-                for (bones, li) in resolve_chain(rig, parents, r.get("chain").unwrap_or(&Value::Null), &format!("{path}.chain"))? {
+                for (bones, li) in resolve_chain(rig, parents, r.get("chain").unwrap_or(&Value::Null), &format!("{source}/chain"))? {
                     ensure!(bones.len() > 1,bad("motion.alongChainLength","/chain","along requires at least two resolved bones",json!({"chain":r["chain"],"bones":bones.len()}),json!({"properties":{"bones":{"minimum":2}}})));
                     label = li.map_or_else(|| j::s(r, "chain").unwrap_or("bones").to_owned(), |li| rig.limbs[li].uid.clone());
                     let mut steps: Vec<V3> = bones.windows(2).map(|b| sub(rig.rest[b[1]], rig.rest[b[0]])).collect();
@@ -1068,7 +1068,7 @@ pub fn compile(rig: &AnimRig, parents: &[Option<usize>], clip: &str, spec: &Valu
                 }
             }
             "lock" => {
-                for (bones, li) in resolve_chain(rig, parents, r.get("chain").unwrap_or(&Value::Null), &format!("{path}.chain"))? {
+                for (bones, li) in resolve_chain(rig, parents, r.get("chain").unwrap_or(&Value::Null), &format!("{source}/chain"))? {
                     label = li.map_or_else(|| j::s(r, "chain").unwrap_or("bones").to_owned(), |li| rig.limbs[li].uid.clone());
                     locks.extend(bones);
                 }

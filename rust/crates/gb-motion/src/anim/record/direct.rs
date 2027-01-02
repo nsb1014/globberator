@@ -45,7 +45,7 @@ impl Direct {
                     bones.push(BoneTrack::parse(bone, v, &names, &parents, field == "overlay", &ways,&format!("/motion/clips/{}/{field}/{}",pointer(name),pointer(key))).context(path)?);
                 } else if let Some(shape) = key.strip_prefix("shape:") {
                     bones.push(BoneTrack::shape(shape, v, &shape_names, field == "overlay",&format!("/motion/clips/{}/{field}/{}",pointer(name),pointer(key))).context(path)?);
-                } else { bail!("{path}: spineless rest clips use bone:NAME.rotation, bone:NAME.translation or shape:NAME"); }
+                } else { bail!(Diagnostic::error("motion.spinelessTrack",name,format!("/motion/clips/{}/{field}/{}",pointer(name),pointer(key)),"unsupported spineless track",Some(json!(key)),json!({"type":"string","pattern":"^(bone:.+\\.(rotation|translation)|shape:.+)$"}))); }
             }
         }
         let path = root_path(name, spec)?;
@@ -60,7 +60,7 @@ impl Direct {
         ensure!(duration.is_finite() && duration > 0. && (duration as f32).is_finite() && duration as f32 > 0.,
             "{at}.length: expected positive duration that fits glTF numbers");
         let frames = (duration * fps).round().max(2.);
-        ensure!((frames+1.) * names.len() as f64 <= 8_000_000., "{at}: more than 8 million bone samples");
+        ensure!((frames+1.) * names.len() as f64 <= 8_000_000., Diagnostic::error("motion.boneSampleLimit",name,format!("/motion/clips/{}/length",pointer(name)),"bone sample budget exceeded",Some(json!((frames+1.)*names.len() as f64)),json!({"type":"number","maximum":8000000})));
         ensure!(duration as f32 / frames as f32 > 0., "{at}: key times are too short to distinguish in glTF");
         if let Some(path) = &path { root_end(name,path,duration)?; }
         let looped = match spec.get("loop") {
@@ -85,7 +85,7 @@ impl Direct {
         } else { None };
         let sliding = looped && ops.as_ref().is_some_and(|(_, c)| c.ops.iter().any(|o| o.hold.as_ref().is_some_and(|h| h.at.as_ref().is_some_and(|w| w.slides()))));
         let frames = if sliding { frames.max(MIN_CYCLE_KEYS as f64) } else { frames };
-        ensure!((frames+1.) * names.len() as f64 <= 8_000_000., "{at}: more than 8 million bone samples");
+        ensure!((frames+1.) * names.len() as f64 <= 8_000_000., Diagnostic::error("motion.boneSampleLimit",name,format!("/motion/clips/{}/length",pointer(name)),"bone sample budget exceeded",Some(json!((frames+1.)*names.len() as f64)),json!({"type":"number","maximum":8000000})));
         ensure!(duration as f32 / frames as f32 > 0., "{at}: key times are too short to distinguish in glTF");
         Ok(Self { bones, names, shape_names, duration, frames: frames as usize, looped, ground, path, ops })
     }

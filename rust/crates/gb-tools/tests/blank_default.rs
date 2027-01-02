@@ -160,7 +160,7 @@ fn unknown_fields_and_other_formats_are_refused_and_write_nothing() {
         let d = fails_atomically(&path, &out, &["build", path.to_str().unwrap(), "--out", out.to_str().unwrap()]);
         assert_eq!((d["code"].as_str(), d["path"].as_str()), (Some(code), Some(format!("/{key}").as_str())), "{name}");
         // The old format reports the accepted header and changed semantics.
-        assert_eq!(d["received"],value); if name=="old" { assert_eq!(d["allowed"]["const"],"globberator.recipe"); }
+        assert_eq!(d["received"],if name=="odd" {json!(key)} else {value}); if name=="old" { assert_eq!(d["allowed"]["const"],"globberator.recipe"); }
     }
 }
 

@@ -289,16 +289,24 @@ fn grouped_ranges_reject_ambiguous_or_invalid_members() {
     clip(&mut r,json!({}));
     let mut cases=vec![];
     let mut bad=r.clone(); bad["rig"]["constraintGroups"][0]["joints"][1]=json!("unknown");
-    cases.push((bad,"/rig/constraintGroups/0/joints/1","unknown"));
+    cases.push((bad,"/rig/constraintGroups/0/joints/1","rig.unknownBone"));
     let mut bad=r.clone(); bad["rig"]["constraintGroups"][0]["joints"][1]=json!("probe");
-    cases.push((bad,"/rig/constraintGroups/0/joints/1","duplicate joint probe"));
+    cases.push((bad,"/rig/constraintGroups/0/joints/1","rig.duplicateGroupJoint"));
     let mut bad=r.clone(); bad["rig"]["constraints"]=json!({"tip":{"type":"fixed"}});
-    cases.push((bad,"/rig/constraintGroups/0/joints/1","conflicting rotation"));
+    cases.push((bad,"/rig/constraintGroups/0/joints/1","rig.conflictingGroupConstraint"));
     let mut bad=r.clone(); bad["rig"]["constraintGroups"][0]["constraint"].as_object_mut().unwrap().remove("axis");
-    cases.push((bad,"/rig/constraintGroups/0/constraint","missing explicit axis for probe"));
+    cases.push((bad,"/rig/constraintGroups/0/constraint","rig.incompleteGroupConstraint"));
     for (i,(bad,path,what)) in cases.into_iter().enumerate(){
         let err=failure(&bad,&format!("group-invalid-{i}"));
-        assert_eq!(err.path,path);assert!(err.received.is_some(),"{what}");assert!(err.allowed.is_object());
+        assert_eq!((err.code,err.path.as_str()),(what,path));
+        let got=err.received.as_ref().unwrap();
+        match what {
+            "rig.unknownBone"=>{assert_eq!(got,"unknown");assert!(err.allowed["enum"].as_array().unwrap().contains(&json!("probe")));},
+            "rig.duplicateGroupJoint"=>{assert_eq!(got,"probe");assert_eq!(err.allowed["uniqueItems"],true);},
+            "rig.conflictingGroupConstraint"=>{assert_eq!(got,&group["constraint"]);assert_eq!(err.allowed["maxDeclarationsPerChannel"],1);},
+            "rig.incompleteGroupConstraint"=>{assert_eq!(got,&bad["rig"]["constraintGroups"][0]["constraint"]);assert_eq!(err.allowed["required"],json!(["axis"]));},
+            _=>unreachable!(),
+        }
     }
     // Independent channels and explicit zero-width rotation remain valid.
     r["rig"]["constraintGroups"][0]["constraint"]=json!({"type":"hinge","axis":[1,0,0],"min":0,"max":0});

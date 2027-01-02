@@ -59,6 +59,7 @@ fn generated_texture_paths_and_explicit_names_preserve_labels_and_bytes() {
         assert_eq!((d.code,d.path.as_str()),("output.invalidName","--name"));
         assert_eq!(d.received,Some(json!(request)));
         assert_eq!(d.allowed["maxBytesWithSuffix"],255);
+        assert_eq!(d.allowed["suffix"],".report.json");
         assert!(!invalid.exists());
     }
 

@@ -87,10 +87,10 @@ fn wrong_names_are_told() {
     assert_eq!((d.code,d.path.as_str()),("paths.name","--paths"));
     assert_eq!(d.received,Some(json!("tusk")));
     assert!(d.allowed["bones"].as_array().unwrap().contains(&json!("pole_L")));
-    let e=say(&["pole","root","pelvis","r0","chest","r1","r2"]);
+    let e=say(&["pole","pole:side","pole:top","pole:front"]);
     let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
     assert_eq!((d.code,d.path.as_str()),("paths.count","--paths"));
-    assert!(d.received.as_ref().unwrap()["count"].as_u64().unwrap()>6);
+    assert_eq!(d.received.as_ref().unwrap()["count"],8);
     assert_eq!(d.allowed["count"]["maximum"],6);
     // A name that only begins like an earlier one is still a mistake; a repeated one is not.
     let e=say(&["pole","pole_typo"]);

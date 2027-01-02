@@ -340,7 +340,14 @@ fn mistyped_settings_fail_before_writing_and_valid_calls_match() {
         assert_eq!(d["received"],received);
         assert_eq!(d["allowed"]["type"],kind);
     }
-    mcp.refused("render",json!({"glb":glb,"lod":1}));
+    let reply=mcp.call("render",json!({"glb":glb,"lod":1}));
+    assert_eq!(reply["isError"],true);
+    let response=data(&reply);
+    let d=&response["diagnostic"];
+    assert_eq!(d["code"],"argument.missing");
+    assert_eq!(d["path"],"/out");
+    assert!(d.get("received").is_none());
+    assert_eq!(d["allowed"]["required"],json!(["out"]));
     assert!(!p.join("bad").exists());
 
     mcp.ok("build", json!({"recipe":"true","out":"mcp","lods":"1500,600,300","texture":64,"voxel":"2e-2","no_anim":true,"dense":false}));

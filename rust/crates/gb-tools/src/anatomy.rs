@@ -151,7 +151,7 @@ struct Measurements<'a> {
 }
 
 impl Measurements<'_> {
-    fn value(&mut self, m: &Metric) -> Result<f64> {
+    fn value(&mut self, m: &Metric, check: &str, index: usize) -> Result<f64> {
         let a = self.asset;
         let joint = |name: &str| {
             a.bone(name)
@@ -213,12 +213,18 @@ impl Measurements<'_> {
             }
             Metric::Ratio { key } => {
                 let p = self.ratios.get_or_insert_with(|| crate::diag::proportions(a));
-                p["ratios"][key]["ratio"].as_f64().with_context(|| {
+                p["ratios"][key]["ratio"].as_f64().ok_or_else(|| {
                     let why = &p["unavailableRatios"][key];
-                    if !why.is_null() { format!("unavailable proportion {key}: {why}") }
+                    let message = if !why.is_null() { format!("unavailable proportion {key}: {why}") }
                     else if let Some(reason) = p["legacyBaseline"]["unavailable"].as_str() {
-                        format!("unknown proportion {key}: {reason}; use explicit landmarks")
-                    } else { format!("unknown proportion {key}") }
+                        format!("unknown proportion {key}: {reason}")
+                    } else { format!("unknown proportion {key}") };
+                    let available: Vec<_> = p["ratios"].as_object().into_iter().flatten()
+                        .filter(|(_, row)| row["ratio"].as_f64().is_some())
+                        .map(|(name, _)| name.as_str()).collect();
+                    gb_core::diagnostic::Diagnostic::error(
+                        "anatomy.unavailableRatio", check, format!("/anatomy/checks/{index}/key"),
+                        message, Some(json!(key)), json!({"enum":available}))
                 })?
             },
             Metric::LimbCount { role } => a
@@ -353,7 +359,7 @@ pub(crate) fn evaluate(recipe: &Recipe, asset: &Asset) -> Result<(Value, Option<
         );
         ensure!(c.tolerance > 0., "{} needs positive tolerance", c.name);
         let actual = data
-            .value(&c.metric)
+            .value(&c.metric, &c.name, i)
             .with_context(|| format!("anatomy check {}", c.name))?;
         let difference = actual - c.target;
         let error = difference.abs() / c.tolerance;

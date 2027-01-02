@@ -127,6 +127,30 @@ pub fn skin_clay(positions: &[f32], prims: &[Prim], joins: &[Join], bone_index: 
                 Owner::None => {}
             }
         }
+        // A sculpt may place skin beyond every primitive's bounded search.
+        // In that case carry it with the nearest owned solid rather than
+        // emitting four zero weights. The ordinary bounded path is unchanged.
+        if !acc.iter().any(|e| e.1 > 0.0) {
+            let mut candidates: Vec<_> = prims.iter().enumerate()
+                .filter(|(_, q)| q.role != Role::Form && !q.subtract && !matches!(q.owner, Owner::None))
+                .map(|(i, q)| (i, q.sdf(p).abs()))
+                .filter(|(_, d)| d.is_finite()).collect();
+            candidates.sort_by(|a, b| a.1.total_cmp(&b.1));
+            for (i, _) in candidates {
+                let q = &prims[i];
+                match &q.owner {
+                    Owner::Bone(b) => accumulate(&mut acc, b, 1.0),
+                    Owner::Weights(f) => for (name, w) in f(p) { accumulate(&mut acc, &name, w); },
+                    Owner::None => {}
+                }
+                if acc.iter().any(|e| e.1 > 0.0) {
+                    nearest = i as u32;
+                    if tw == 0.0 { ts = q.tone.unwrap_or(CLAY_TONE); tw = 1.0; }
+                    break;
+                }
+                acc.clear();
+            }
+        }
         // Prune only when something connected remains to carry the vertex.
         let prune = transfer.is_some_and(|t| t.prune) && !dropped.is_empty() && kept.iter().any(|e| e.1 > 0.0);
         let mut idx = [0u16; 4];
@@ -158,4 +182,24 @@ pub(crate) fn neighbours(n: usize, indices: &[u32]) -> Vec<Vec<usize>> {
         }
     }
     nbr
+}
+
+#[cfg(test)]
+mod fallback_tests {
+    use super::*;
+
+    #[test]
+    fn distant_sculpted_points_take_weights_from_nearest_owned_surface() {
+        let axes = [[1.,0.,0.],[0.,1.,0.],[0.,0.,1.]];
+        let prims = [
+            Prim::ellipsoid([0.,0.,0.], axes, [0.1;3]).bone("left"),
+            Prim::ellipsoid([3.,0.,0.], axes, [0.1;3]).bone("right"),
+            Prim::ellipsoid([4.1,0.,0.], axes, [0.1;3]), // unowned shape
+        ];
+        let index = HashMap::from([("left".into(), 1), ("right".into(), 2)]);
+        let skin = skin_clay(&[-1.,0.,0.,4.,0.,0.], &prims, &[], &index, 0.01,0.01,0.01,None).unwrap();
+        assert_eq!(skin.nearest, vec![0,1]);
+        assert_eq!(skin.index, vec![1,0,0,0,2,0,0,0]);
+        assert_eq!(skin.weight, vec![1.,0.,0.,0.,1.,0.,0.,0.]);
+    }
 }

@@ -6,7 +6,7 @@
 //!
 //! A face or a hand needs far smaller cells than a back. One size for all of it
 //! would take eight times the clay for each halving, and spend it on the back.
-use crate::sculpt::{err, frame, mask, number, unknown, Scene};
+use crate::sculpt::{err, paired_frame, mask, number, unknown, Scene};
 use anyhow::Result;
 use gb_clay::{nest::{Detail, MOST_LEVELS}, Bounds, Prim};
 use gb_core::json;
@@ -76,7 +76,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Place>> {
             (None, Some(m)) => {
                 let radius = number(v, "radius", &root, name, 2.0 * scene.voxel, 1e-6, 10.0)?;
                 for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
-                    let (f, _) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
+                    let (f, _) = paired_frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
                     let m = mask(scene, m, &f, radius, margin, &format!("{root}/mask"), name, suffix)?;
                     let b = m.bounds().ok_or_else(|| bad(format!("{root}/mask"), "this mask goes on without end".into(), v.get("mask").cloned(), serde_json::json!({"description":"bounded mask"})))?;
                     boxes.push(Bounds::padded(b.min, b.max, margin));

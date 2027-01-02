@@ -258,30 +258,37 @@ fn mean_weight(w: &[f32], area: &[f64], all: f64) -> f64 {
     w.iter().zip(area).map(|(w, a)| *w as f64 * a).sum::<f64>() / all
 }
 
-/// Base-color markings on an assembled, unscaled recipe asset. Uses the
-/// bake's layer order, resolved masks, protected areas and fitted patches.
-/// Color is sampled at rest vertices, then interpolated by the renderer;
-/// coarse geometry can soften small markings. Texture pattern relief,
-/// variation, roughness and baked AO are not evaluated here.
-pub fn preview_colors(asset: &Asset) -> Vec<f32> {
+/// Base color and roughness on rest vertices, using the same resolved masks,
+/// order and fitted patches as the bake. Fine tiles, relief and AO are omitted.
+pub fn preview_material(asset: &Asset) -> (Vec<f32>, Vec<f32>) {
     let covers = &asset.layout.material;
-    if !covers.iter().any(|c| c.color.is_some()) { return asset.colors.clone(); }
+    let visible = |c: &Cover| c.color.is_some() || c.roughness.is_some();
     let skin = SkinSamples { asset, meters: 1.0, ground: asset.ground };
-    let area = covers.iter().any(|c| c.color.is_some() && c.patches.is_some()).then(|| vertex_areas(asset));
+    let area = covers.iter().any(|c| visible(c) && c.patches.is_some()).then(|| vertex_areas(asset));
     let all = area.as_ref().map_or(1.0, |a| a.iter().sum::<f64>().max(1e-12));
     let mut colors: Vec<V3> = asset.colors.chunks_exact(3).map(|c| [c[0] as f64, c[1] as f64, c[2] as f64]).collect();
-    for cover in covers {
-        let Some(target) = cover.color.map(|c| c.map(linear)) else { continue; };
+    let mut roughness = vec![0.85_f64; asset.vertex_count()];
+    for cover in covers.iter().filter(|c| visible(c)) {
+        let target = cover.color.map(|c| c.map(linear));
         let weight = match (&cover.patches, &area) {
             (Some(_), Some(area)) => skin.fitted_weights(cover, area, all).0,
             _ => skin.weigh(cover),
         };
-        colors.par_iter_mut().zip(weight.par_iter()).for_each(|(color, &w)| {
+        colors.par_iter_mut().zip(roughness.par_iter_mut()).zip(weight.par_iter()).for_each(|((color,r), &w)| {
             let show = (w as f64).clamp(0.0, 1.0);
-            if show > 0.0 { blend_color(color, target, show); }
+            if show > 0.0 {
+                if let Some(target) = target { blend_color(color, target, show); }
+                if let Some(target) = cover.roughness { *r += (target - *r) * show; }
+            }
         });
     }
-    colors.into_iter().flatten().map(|c| c.min(1.0) as f32).collect()
+    (colors.into_iter().flatten().map(|c| c.min(1.0) as f32).collect(),
+        roughness.into_iter().map(|r| r as f32).collect())
+}
+
+pub fn preview_colors(asset: &Asset) -> Vec<f32> {
+    if !asset.layout.material.iter().any(|c| c.color.is_some()) { return asset.colors.clone(); }
+    preview_material(asset).0
 }
 
 impl<'a> Coat<'a> {
@@ -432,11 +439,11 @@ mod tests {
     #[test]
     fn preview_matches_baked_base_at_vertices_with_masks_patches_and_protection() {
         let mut asset = preview_asset(json!({
-            "base":{"color":[0.18,0.36,0.74]},
-            "guard":{"on":"body","color":[0.9,0.2,0.1],"strength":0.8,
+            "base":{"color":[0.18,0.36,0.74],"roughness":0.75},
+            "guard":{"on":"body","color":[0.9,0.2,0.1],"roughness":0.2,"strength":0.8,
                 "mask":{"sphere":[0,0,0]},"radius":1.0,"falloff":0.04,
                 "protect":[{"mask":{"sphere":[0,0,0]},"radius":0.35,"band":0.04}]},
-            "mark":{"on":"body","color":[0.15,0.85,0.2],"strength":0.7,
+            "mark":{"on":"body","color":[0.15,0.85,0.2],"roughness":0.45,"strength":0.7,
                 "patches":{"size":0.15,"share":0.4,"edge":0.1,"seed":11}}
         }));
         assert!(!asset.region.is_empty());
@@ -444,7 +451,8 @@ mod tests {
         let other = asset.regions.len() as u32;
         asset.regions.push("other_test_region".into());
         asset.region[0] = other;
-        let preview = preview_colors(&asset);
+        let (preview,roughness) = preview_material(&asset);
+        assert_eq!(roughness[0],0.75);
         assert_eq!(&preview[..3], &[0.18,0.36,0.74].map(|x| linear(x) as f32));
 
         let surface = crate::bake::surfaces(&asset);
@@ -461,6 +469,7 @@ mod tests {
             let actual = coat.shade(at(&asset.positions, i), at(&asset.normals, i), [i as u32;3],
                 [1.0,0.0,0.0], at(&asset.colors, i), 0.85, 1.0, 0.01);
             assert_eq!(&preview[3*i..3*i+3], &actual.color.map(|x| x as f32));
+            assert_eq!(roughness[i],actual.roughness as f32);
         }
     }
 

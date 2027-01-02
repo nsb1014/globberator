@@ -77,6 +77,7 @@ fn external_scene_and_linear_base_color_product_in_real_pixels() {
     let actual=render(&scene.meshes,&cam,&opts);
     let mut expected=scene.meshes.clone();
     expected[0].textures=None;
+    expected[0].pbr=Some([1.,0.]); // fixture ORM G=255, B=0
     expected[0].colors=[0.125,0.125,0.75].iter().zip(BASE).map(|(&c,b)| c*gb_render::image::srgb_to_lin(b)).collect::<Vec<f32>>().repeat(3);
     let expected_image=render(&expected,&cam,&opts);
     let changed=actual.px.iter().zip(&expected_image.px).filter(|(a,b)| a!=b).count();
@@ -125,10 +126,31 @@ fn native_lods_unchanged_and_external_unsupported_features_explicit() {
     let tagged=GlbAsset::load(&bytes(&native,&bin)).unwrap();
     assert!(tagged.render_limitations().is_none());
     assert_eq!(tagged.render_scene(1,None,0.,true).unwrap().meshes.len(),1);
+    let supported=GlbAsset::load(&bytes(&j,&bin)).unwrap().render_scene(0,None,0.,true).unwrap();
     j["materials"][0]["pbrMetallicRoughness"]["baseColorTexture"]["texCoord"]=json!(1);
     let g=GlbAsset::load(&bytes(&j,&bin)).unwrap();
-    let s=g.render_scene(0,None,0.,true).unwrap(); assert!(s.meshes[0].textures.is_none());
+    let s=g.render_scene(0,None,0.,true).unwrap();
+    // The unsupported base map must not tint pixels. The independent
+    // metallic/roughness map still uses supported TEXCOORD_0.
+    let (lo,hi)=s.bounds();
+    let cam=camera_for("front",lo,hi,None,None,1.5);
+    let actual=render(&s.meshes,&cam,&opts);
+    let mut no_base=j.clone();
+    no_base["materials"][0]["pbrMetallicRoughness"].as_object_mut().unwrap().remove("baseColorTexture");
+    let absent=GlbAsset::load(&bytes(&no_base,&bin)).unwrap().render_scene(0,None,0.,true).unwrap();
+    assert_eq!(actual.px,render(&absent.meshes,&cam,&opts).px);
+    assert_ne!(actual.px,render(&supported.meshes,&cam,&opts).px);
+    assert!(s.meshes[0].textures.is_some());
     assert!(g.render_limitations().unwrap().iter().any(|s| s.contains("TEXCOORD_0")));
+    // When neither appearance map has supported UVs, no textures remain.
+    let mut unsupported=j.clone();
+    unsupported["materials"][0]["pbrMetallicRoughness"]["metallicRoughnessTexture"]["texCoord"]=json!(1);
+    let omitted=GlbAsset::load(&bytes(&unsupported,&bin)).unwrap().render_scene(0,None,0.,true).unwrap();
+    assert!(omitted.meshes[0].textures.is_none());
+    let untextured=g.render_scene(0,None,0.,false).unwrap();
+    assert!(untextured.meshes[0].textures.is_none());
+    assert_eq!(untextured.meshes[0].positions,s.meshes[0].positions);
+    assert_eq!(untextured.meshes[0].indices,s.meshes[0].indices);
     let mut required=j.clone(); required["extensionsRequired"]=json!(["KHR_draco_mesh_compression"]);
     let e=GlbAsset::load(&bytes(&required,&bin)).err().unwrap();
     let d=e.downcast_ref::<gb_core::diagnostic::Diagnostic>().unwrap();
@@ -168,6 +190,7 @@ fn native_nonunity_factor_tints_each_lod_without_changing_geometry() {
         let mut expect=sa.meshes;
         for m in &mut expect {
             if m.textures.take().is_some() {
+                m.pbr=Some([1.,0.]); // fixture ORM G=255, B=0
                 // Native texture overrides (does not multiply) the vertex
                 // colors, with or without a deliberately edited factor.
                 m.colors=BASE.iter().zip([0.25,0.5,1.]).map(|(&x,f)|gb_render::image::srgb_to_lin(x)*f).collect::<Vec<_>>().repeat(m.positions.len()/3);
@@ -241,7 +264,9 @@ fn jpeg_mixed_png_and_legacy_diffuse_product() {
     core["materials"][0].as_object_mut().unwrap().remove("extensions");
     core["materials"][0]["pbrMetallicRoughness"]["baseColorFactor"]=json!(factor);
     core.as_object_mut().unwrap().remove("extensionsRequired");
-    let b=GlbAsset::load(&bytes(&core,&bin)).unwrap().render_scene(0,None,0.,true).unwrap();
+    let mut b=GlbAsset::load(&bytes(&core,&bin)).unwrap().render_scene(0,None,0.,true).unwrap();
+    // Isolate the diffuse product; the legacy gloss model is not interpreted.
+    b.meshes[0].pbr=None;
     assert_eq!(a.px,render(&b.meshes,&cam,&opts).px);
     let mut plain=s.meshes.clone();plain[0].textures=None;
     assert_ne!(a.px,render(&plain,&cam,&opts).px);
@@ -427,6 +452,7 @@ fn jpeg_bindings_independently_match_known_png_pixels() {
             let base=GlbAsset::load(&bytes(&j,&b)).unwrap().render_scene(0,None,0.,true).unwrap();
             let mut manual=base.meshes.clone();
             manual[0].textures=None;
+            manual[0].pbr=Some([128./255.,128./255.]);
             manual[0].colors=[0.125,0.125,0.75].iter().zip([127,192,64])
                 .map(|(&factor,v)|factor*gb_render::image::srgb_to_lin(v)).collect::<Vec<f32>>().repeat(3);
             assert!(close(&render(&base.meshes,&cam,&opts),&render(&manual,&cam,&opts)),"JPEG base RGB product");
@@ -437,6 +463,7 @@ fn jpeg_bindings_independently_match_known_png_pixels() {
     for key in ["normalTexture","occlusionTexture"] {
         let mut map_only=reference.clone();
         map_only["materials"][0]["pbrMetallicRoughness"].as_object_mut().unwrap().remove("baseColorTexture");
+        map_only["materials"][0]["pbrMetallicRoughness"].as_object_mut().unwrap().remove("metallicRoughnessTexture");
         let other=if key=="normalTexture" {"occlusionTexture"}else{"normalTexture"};
         map_only["materials"][0].as_object_mut().unwrap().remove(other);
         let g=GlbAsset::load(&bytes(&map_only,&bin)).unwrap();
@@ -631,4 +658,41 @@ fn imported_opaque_double_sided_card_draws_from_behind() {
     assert_ne!(render(&double.meshes,&cam,&opts).px,bg.px);
     assert!(!GlbAsset::load(&bytes(&j,&bin)).unwrap().render_limitations().unwrap_or_default()
         .iter().any(|n|n.contains("double-sided")));
+}
+
+#[test]
+fn metallic_roughness_texture_multiplies_linear_factors_even_without_base_texture() {
+    let (mut j,mut bin)=fixture();
+    j["nodes"]=json!([{"name":"card","mesh":0}]);
+    j["scenes"]=json!([{"nodes":[0]}]); j["scene"]=json!(0);
+    j["meshes"][0]["primitives"].as_array_mut().unwrap().truncate(1);
+    for key in ["normalTexture","occlusionTexture"] {j["materials"][0].as_object_mut().unwrap().remove(key);}
+    let p=j["materials"][0]["pbrMetallicRoughness"].as_object_mut().unwrap();
+    p.remove("baseColorTexture");
+    p.insert("baseColorFactor".into(),json!([0.8,0.5,0.2,1.]));
+    p.insert("roughnessFactor".into(),json!(0.8));
+    p.insert("metallicFactor".into(),json!(0.6));
+    append_image(&mut j,&mut bin,2,"image/png",&Image::new(1,1,[17,64,192]).png());
+    let g=GlbAsset::load(&bytes(&j,&bin)).unwrap();
+    let scene=g.render_scene(0,None,0.,true).unwrap();
+    let (lo,hi)=scene.bounds();
+    let cam=camera_for("front",lo,hi,None,None,1.);
+    let opts=Options{width:160,height:160,ground:false,shadows:false,..Default::default()};
+    let actual=render(&scene.meshes,&cam,&opts);
+    let mut control=j.clone();
+    let p=control["materials"][0]["pbrMetallicRoughness"].as_object_mut().unwrap();
+    p.remove("metallicRoughnessTexture");
+    p.insert("roughnessFactor".into(),json!(0.8*64.0/255.0));
+    p.insert("metallicFactor".into(),json!(0.6*192.0/255.0));
+    let draw=|j:&Value| {
+        let s=GlbAsset::load(&bytes(j,&bin)).unwrap().render_scene(0,None,0.,true).unwrap();
+        render(&s.meshes,&cam,&opts).px
+    };
+    let control_px=draw(&control);
+    assert!(actual.px.iter().flatten().zip(control_px.iter().flatten()).all(|(a,b)|a.abs_diff(*b)<=1));
+    control["materials"][0]["pbrMetallicRoughness"]["metallicFactor"]=json!(0.);
+    assert_ne!(actual.px,draw(&control));
+    control["materials"][0]["pbrMetallicRoughness"]["metallicFactor"]=json!(0.6*192.0/255.0);
+    control["materials"][0]["pbrMetallicRoughness"]["roughnessFactor"]=json!(0.9);
+    assert_ne!(actual.px,draw(&control));
 }

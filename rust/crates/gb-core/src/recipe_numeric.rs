@@ -182,6 +182,11 @@ pub const PRIMS_PLATE_KEYS: [&str; 7] = [SHAPE_ROWS[20].numeric.name, SHAPE_ROWS
 static LIMB_FACTS: [FieldFact; 32] = facts(&LIMB_ROWS);
 static PART_FACTS: [FieldFact; 20] = facts(&PART_ROWS);
 static MOUNT_FACTS: [FieldFact; 5] = facts(&MOUNT_ROWS);
+static PART_MOUNT_FACTS: [FieldFact; 5] = [
+    MOUNT_FACTS[0], MOUNT_FACTS[1],
+    FieldFact::new("depth", "Axial fraction of local section radius: 0 center, 1 outermost intersection along theta, including custom contours. Default 0 for unseated parts; seated prims (orient supplied) omit depth to seat automatically on host clay. Explicit depth locates the mount instead; inset then moves inward in recipe units."),
+    MOUNT_FACTS[3], MOUNT_FACTS[4],
+];
 static TIP_FACTS: [FieldFact; 5] = facts(&TIP_ROWS);
 static BLOB_FACTS: [FieldFact; 9] = facts(&BLOB_ROWS);
 static PRIMS_FACTS: [FieldFact; 19] = facts(&PRIMS_ROWS);
@@ -232,6 +237,7 @@ pub(crate) fn field_groups() -> Vec<FieldGroup> {
         FieldGroup::new("limbs", &LIMB_FACTS).rows(),
         FieldGroup::new("parts", &PART_FACTS).rows(),
         FieldGroup::new("limbs.mount", &MOUNT_FACTS),
+        FieldGroup::new("parts.mount", &PART_MOUNT_FACTS),
         FieldGroup::new("limbs.tip", &TIP_FACTS),
         FieldGroup::new("parts.params", &PART_VARIANTS).variants(),
         FieldGroup::new("limbs.tip.params", &TIP_VARIANTS).variants(),
@@ -268,7 +274,6 @@ pub(crate) fn field_groups() -> Vec<FieldGroup> {
 
 pub(crate) fn field_aliases() -> Vec<FieldAlias> {
     let mut aliases = vec![
-        FieldAlias::new("parts.mount", "limbs.mount"),
         FieldAlias::new("parts.params.drop_ear.trace", "parts.params.profile_head.trace"),
         FieldAlias::new("limbs.tip.params.prims.shapes", "parts.params.prims.shapes").rows(),
     ];

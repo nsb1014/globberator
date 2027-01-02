@@ -459,14 +459,12 @@ fn resolved_rest_joints_and_contacts_share_the_scene_hold_frame() {
             assert_eq!(joint["rest"],json!(p));
         }
         for (marker,p) in limb["contacts"].as_object().unwrap(){
-            let key=if limb["id"].as_str().unwrap().ends_with("/center"){
-                limb["uid"].as_str().unwrap().to_owned()
-            }else{limb["id"].as_str().unwrap().replace('/',"_")};
+            let key=limb["id"].as_str().unwrap();
             let actual=asset.contacts.iter().find(|(n,_)|*n==format!("{key}.{marker}")).unwrap().1;
             assert_eq!(*p,json!(actual));
         }
     }
-    let limb=resolve["limbs"].as_array().unwrap().iter().find(|l|l["id"]=="fore/L").unwrap();
+    let limb=resolve["limbs"].as_array().unwrap().iter().find(|l|l["id"]=="fore_L").unwrap();
     let names=limb["bones"].as_array().unwrap();
     let points=limb["restJoints"].as_array().unwrap();
     let name=names.last().unwrap().as_str().unwrap();

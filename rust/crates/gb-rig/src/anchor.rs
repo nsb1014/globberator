@@ -48,7 +48,13 @@ pub const AT_FIELD: FieldFact = FieldFact::new("at", "Finite local [x,y,z] offse
 pub const SIDE_FIELD: FieldFact = FieldFact::new("side", "L, R or center; omitted uses context side where applicable. Ambiguous unsided pairs are refused.");
 const FROM_FIELD: FieldFact = FieldFact::new("from", "Source anchor for surface projection; required for surface and refused otherwise.");
 const ANCHOR_FIELDS: [FieldFact; 7] = [JOINT_FIELD, STATION_FIELD, SOCKET_FIELD, SURFACE_FIELD, AT_FIELD, SIDE_FIELD, FROM_FIELD];
-pub const FRAME_FIELDS: [FieldFact; 5] = [JOINT_FIELD, STATION_FIELD, SOCKET_FIELD, AT_FIELD, SIDE_FIELD];
+pub const FRAME_FIELDS: [FieldFact; 5] = [
+    FieldFact::new("joint", "Authored joint ID or bone name. Authored tree uses joint axes; trunk uses transported axes; other bones use world axes. A paired frame resolves each side or uses a centered name."),
+    STATION_FIELD,
+    FieldFact::new("socket", "Resolved socket name; Z follows socket normal, Y follows joint up (projected world up where possible for a core socket). A paired frame resolves each side or uses a centered name."),
+    AT_FIELD,
+    FieldFact::new("side", "L, R or center; omitted uses context side where applicable. Ambiguous unsided pairs are refused. Explicit side is incompatible with a paired frame."),
+];
 pub const KEYS: &[&str] = &fact_keys(&ANCHOR_FIELDS);
 const KINDS: [&str; 4] = [JOINT_FIELD.key, STATION_FIELD.key, SOCKET_FIELD.key, SURFACE_FIELD.key];
 pub fn field_groups() -> Vec<FieldGroup> {

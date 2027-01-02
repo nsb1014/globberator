@@ -9,7 +9,7 @@
 //! `gb_motion::soft` works out how a finished clip presses it, and gives the clip a few
 //! shapes that show it: `soft_NAME_1` and on.
 use crate::asset::Asset;
-use crate::sculpt::{err, frame, mask, number, protect, unknown, Scene};
+use crate::sculpt::{err, paired_frame, mask, number, protect, unknown, Scene};
 use anyhow::Result;
 use gb_clay::sculpt::Mask;
 use gb_core::{bvh::Bvh, json, math::*};
@@ -225,7 +225,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Soft>> {
         let firm = protect(scene, v, &root, name)?;
         let whole = json!({"region": "body"});
         for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
-            let (f, _) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
+            let (f, _) = paired_frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
             let mask = mask(scene, v.get("mask").unwrap_or(&whole), &f, radius, falloff + 2.0 * scene.voxel, &format!("{root}/mask"), name, suffix)?;
             let mut materials = vec![];
             if let Some(layers) = v.get("materials") {

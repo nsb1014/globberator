@@ -702,6 +702,7 @@ mod tests {
 pub(crate) fn result_facts(command: &str) -> &'static [(&'static str, &'static str)] {
     match command {
         "build" => &[
+            ("materialLayersOmitted", "Names of recipe material layers not exported in a dense clay build; absent when no layers are omitted."),
             ("skinTransfer", "Transfer mode, pruned influences, lost regions, and beyond-root influence evidence."),
             ("beyondRoot", "Body skin follows limb beyond its root."),
             ("fromRecipe", "Unrounded source point in ungrounded, pre-cage recipe coordinates."),

@@ -478,8 +478,8 @@ mod tests {
     #[test]
     fn generator_cards_expand_exact_relevant_parser_facts_without_examples() {
         for (id, needed) in [
-            ("prims", &["parts.params.prims.shapes.cone.r", "parts.params.prims.hinges", "limbs.mount.frame"][..]),
-            ("chain", &["limbs.sections", "limbs.tip.params.prims.hinges", "limbs.articulation", "limbs.articulation.each"][..]),
+            ("prims", &["parts.params.prims.shapes.cone.r", "parts.params.prims.hinges", "parts.mount.frame", "parts.mount.depth"][..]),
+            ("chain", &["limbs.sections", "limbs.tip.params.prims.hinges", "limbs.articulation", "limbs.articulation.each", "limbs.mount.frame", "limbs.mount.depth"][..]),
         ] {
             let card = crate::ops::describe_part(id).unwrap();
             let facts = card["fieldFacts"]["facts"].as_object().unwrap();

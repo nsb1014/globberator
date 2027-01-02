@@ -47,7 +47,7 @@ const OP_FIELDS: [FieldFact; 21] = [
     FieldFact::new("seed", "Unsigned whole integer, default 0; used by noise/folds."),
     FieldFact::new("enabled", "Boolean, default true. False still parses and resolves, but does not apply."),
     FieldFact::with_example("vector", "Required for grab: finite [x,y,z] displacement in op frame, recipe units.", "[0,0,0.01]"),
-    FieldFact::new("normal", "Flatten plane normal, finite nonzero [x,y,z], normalized in op frame; default [0,1,0]."),
+    FieldFact::new("normal", "Flatten plane outward normal, finite nonzero [x,y,z], normalized in op frame; default [0,1,0]. Clay behind the plane is filled and clay ahead is trimmed, within the mask."),
     FieldFact::new("length", "Recipe units, default radius, 1e-6..10; bend/twist/taper region span."),
     FieldFact::new("iterations", "Smooth iterations 1..50, envelope 0..50; default 2, numeric cast to integer."),
     FieldFact::new("size", "Noise scale (default 2 voxels) or folds wavelength (8 voxels), recipe units 1e-6..10."),
@@ -61,7 +61,7 @@ const OP_VARIANTS: [FieldFact; 14] = [
     FieldFact::new("deflate", "Pull skin inward by a recipe-unit distance."),
     FieldFact::new("smooth", "Neighborhood smoothing of the clay field; not available for a morph shape."),
     FieldFact::new("grab", "Translate the masked field by vector * strength."),
-    FieldFact::new("flatten", "Move toward a plane through the op frame origin."),
+    FieldFact::new("flatten", "Move toward a plane through the op frame origin. For clay, the normal points toward the outside: the half-space behind it is filled and the half-space ahead is trimmed within the mask."),
     FieldFact::new("bend", "Turn about the op frame X axis, with angle growing along +Z up to length."),
     FieldFact::new("twist", "Turn about the op frame Z axis, with angle growing along +Z up to length."),
     FieldFact::new("taper", "Scale perpendicular to frame Z, reaching the requested scale along +Z at length."),
@@ -462,11 +462,34 @@ impl Frame {
 /// What resolving needs beyond the anchor context.
 pub struct Scene<'a> {
     pub ctx: &'a Ctx<'a>,
+    pub anatomy: &'a crate::graph::ResolvedAnatomy,
     pub primitives: &'a [Prim],
     pub prim_region: &'a [u32],
     pub regions: &'a [String],
     pub membranes: &'a [crate::features::MembraneEntry],
     pub voxel: f64,
+}
+
+/// A paired feature needs its own side context, not a frame fixed to one side.
+pub(crate) fn paired_frame(scene: &Scene, v: Option<&Value>, path: &str, id: &str, suffix: &str) -> Result<(Frame, Option<Anchor>)> {
+    use gb_core::identity::Side;
+    let refuse = |key: &str, allowed: &str| err("rig.fixedPairedFrame", id, format!("{path}/{key}"),
+        "paired frames resolve their side from each instance".into(), v.and_then(|v| v.get(key)).cloned(),
+        serde_json::json!({"description":allowed}));
+    if !suffix.is_empty() && v.and_then(|v| json::s(v, "side")).is_some_and(|s| matches!(s, "L" | "R" | "center")) {
+        return Err(refuse("side", "omit side for a paired frame"));
+    }
+    let resolved = frame(scene, v, path, id, suffix)?;
+    if let Some(a) = resolved.1.as_ref().filter(|a| !suffix.is_empty() && matches!(a.kind, "joint" | "socket")) {
+        // The actual joint/owner identity, not its spelling, determines whether
+        // an instance is sided. A centered name can legitimately end in _L.
+        let side = scene.ctx.skeleton.joints.iter().find(|j| j.name == a.bone).map(|j| j.side)
+            .or_else(|| scene.anatomy.instances.iter().find(|i| i.features.iter().any(|f| f.bone == a.bone)).map(|i| i.id.side));
+        if side.is_some_and(|side| side != Side::Center && side.suffix() != suffix) {
+            return Err(refuse(a.kind, "joint or socket name resolving on each paired side or a centered name"));
+        }
+    }
+    Ok(resolved)
 }
 
 pub(crate) fn frame(scene: &Scene, v: Option<&Value>, path: &str, id: &str, suffix: &str) -> Result<(Frame, Option<Anchor>)> {
@@ -946,7 +969,7 @@ fn stack(scene: &Scene, s: &Value, root: &str, rid: &str) -> Result<(Vec<SculptO
             return Err(err("sculpt.invalidMask", id, format!("{path}/mask"), "an op needs a mask".into(), None, serde_json::json!({"type":"object"})));
         }
         for suffix in if pair { vec!["_L", "_R"] } else { vec![""] } {
-            let (f, a) = frame(scene, v.get("frame"), &format!("{path}/frame"), id, suffix)?;
+            let (f, a) = paired_frame(scene, v.get("frame"), &format!("{path}/frame"), id, suffix)?;
             // An envelope's group: each name's region on this side, or both
             // sides' for a one-sided op; its mask is the group's clay.
             let mut group = vec![];
@@ -1059,7 +1082,8 @@ mod field_fact_tests {
         let surface=|_: &str,_: &str| None;
         let ctx=Ctx{bones:&bones,skeleton:&sk,spine:None,trunk:&trunk,sockets:&[],surface:&surface};
         let regions=vec!["body".to_string(),"limb".to_string()];
-        let scene=Scene{ctx:&ctx,primitives:&[],prim_region:&[],regions:&regions,membranes:&[],voxel:0.01};
+        let anatomy=crate::graph::ResolvedAnatomy::new(&bones);
+        let scene=Scene{ctx:&ctx,anatomy:&anatomy,primitives:&[],prim_region:&[],regions:&regions,membranes:&[],voxel:0.01};
         let sphere=json!({"sphere":[0,0,0],"radius":0.1});
         let nested=json!({"intersect":[sphere.clone(),{"invert":{"sphere":[0.3,0,0],"radius":0.1}}]});
         let r=json!({"sculpt":{"protect":[{"mask":nested.clone(),"band":0.01}],

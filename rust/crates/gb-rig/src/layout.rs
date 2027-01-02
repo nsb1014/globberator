@@ -99,7 +99,7 @@ pub struct LimbEntry {
 }
 
 #[derive(Clone, Debug)]
-pub struct PartEntry { pub uid: String, pub part: String, pub origin: V3, pub bone: String, pub size: f64, pub pitch: f64, pub anim: Option<Value> }
+pub struct PartEntry { pub uid: String, pub part: String, pub origin: V3, pub origins: std::collections::BTreeMap<String,V3>, pub bone: String, pub size: f64, pub pitch: f64, pub anim: Option<Value> }
 
 /// A separate object (`surface: "separate"`): its name and the bone it is on.
 #[derive(Clone)]
@@ -181,7 +181,9 @@ pub struct Layout {
 /// the local lateral axis.
 /// List a placed part once under its uid, and each moving side under its own
 /// key so the animator turns both.
-fn enter(entries: &mut Vec<PartEntry>, part: PartEntry, suffix: &str) {
+fn enter(entries: &mut Vec<PartEntry>, mut part: PartEntry, suffix: &str) {
+    if let Some(previous) = entries.iter().find(|p| p.uid == part.uid) { part.origins = previous.origins.clone(); }
+    part.origins.insert(format!("{}{suffix}",part.uid),part.origin);
     entries.retain(|p| p.uid != part.uid);
     if part.anim.is_some() && !suffix.is_empty() {
         entries.push(PartEntry { uid: format!("{}{suffix}", part.uid), ..part.clone() });
@@ -796,7 +798,11 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     f
                 };
                 let (surface, thickness) = found.unwrap_or((approx, 0.0));
-                let origin = sub(surface, scale(n, inset));
+                // A declared axial depth is the authored mount, just as for a limb.
+                // Without it retain the existing automatic surface seat.
+                let seat_point = if spine.is_some() && host.is_none() && core_socket.is_none()
+                    && js.is_none() && mount.get("depth").is_some() { approx } else { surface };
+                let origin = sub(seat_point, scale(n, inset));
                 let frame_axes = [0, 1, 2].map(|k| { let mut e = [0.0; 3]; e[k] = 1.0; local(e) });
                 let stands = if orient != "flush" { n } else {
                     let across = cross(t, n);
@@ -828,7 +834,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                     fits.push(serde_json::json!({"uid": uid, "side": Side::from_suffix(suffix), "part": id, "mount": if on.is_some() { "part" } else if on_limb.is_some() { "limb" } else if js.is_some() { "socket" } else if core_socket.is_some() { "core" } else { "spine" },
                         "socket": js.map(|s| s.name.clone()),
                         "spanOfHost": if thickness > 0.0 { serde_json::json!(round_dp(span / thickness, 3)) } else { Value::Null },
-                        "hostThickness": round_dp(thickness, 4), "seatShift": round_dp(len(sub(surface, approx)), 4), "inset": inset, "orient": orient, "notes": notes}));
+                        "hostThickness": round_dp(thickness, 4), "seatShift": round_dp(len(sub(seat_point, approx)), 4), "inset": inset, "orient": orient, "notes": notes}));
                 }
                 let socket = core_socket.map(|s| s.name.clone()).or_else(|| js.map(|s| s.name.clone()));
                 anatomy.record(uid, Side::from_suffix(suffix), "part", on.or(on_limb), socket, parent, &out.bones)?;
@@ -839,7 +845,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
                 primitives.extend(out.primitives);
                 meshes.extend(owned(out.meshes, &format!("{uid}{suffix}")));
                 surfaces.remember(uid, suffix, o, &own);
-                enter(&mut part_entries, PartEntry { uid: uid.into(), part: id.into(), origin: o, bone: own, size: 1.0, pitch: 0.0, anim: out.anim }, suffix);
+                enter(&mut part_entries, PartEntry { uid: uid.into(), part: id.into(), origin: o, origins: Default::default(), bone: own, size: 1.0, pitch: 0.0, anim: out.anim }, suffix);
             }
             continue;
         }
@@ -925,7 +931,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
             bones.extend(out.bones);
             primitives.extend(out.primitives);
             meshes.extend(owned(out.meshes, &format!("{uid}{suffix}")));
-            enter(&mut part_entries, PartEntry { uid: uid.into(), part: id.into(), origin, bone: own.unwrap_or_else(|| bone.clone()), size: json::f(&params, "size", 1.0), pitch: out.pitch.unwrap_or(0.0), anim: out.anim }, suffix);
+            enter(&mut part_entries, PartEntry { uid: uid.into(), part: id.into(), origin, origins: Default::default(), bone: own.unwrap_or_else(|| bone.clone()), size: json::f(&params, "size", 1.0), pitch: out.pitch.unwrap_or(0.0), anim: out.anim }, suffix);
         }
     }
 
@@ -1065,7 +1071,7 @@ pub fn layout(recipe: &Recipe) -> Result<Layout> {
     let ((sculpt, sculpt_entries), shapes, (loose, loose_bones), (material, detail, cover), cages, (pads, soft)) = {
         let none = |_: &str, _: &str| -> Option<Vec<Prim>> { None };
         let ctx = crate::anchor::Ctx { bones: &bones, skeleton: &skeleton, spine: spine.as_deref(), trunk: &trunk, sockets: &sockets, surface: &none };
-        let scene = crate::sculpt::Scene { ctx: &ctx, primitives: &primitives, prim_region: &prim_region, regions: &regions, membranes: &membranes,
+        let scene = crate::sculpt::Scene { ctx: &ctx, anatomy: &anatomy, primitives: &primitives, prim_region: &prim_region, regions: &regions, membranes: &membranes,
             voxel: json::f(recipe.get("clay"), "voxel", 0.008) };
         (crate::sculpt::resolve(&recipe.0, &scene)?, crate::sculpt::shapes(&recipe.0, &scene)?, crate::loose::areas(&recipe.0, &scene, &bones)?, (crate::material::covers(&recipe.0, &scene)?, crate::detail::resolve(&recipe.0, &scene)?, crate::cover::resolve(&recipe.0, &scene)?), crate::cage::resolve(&recipe.0, &scene)?, (crate::pads::resolve(&recipe.0, &scene)?, crate::soft::resolve(&recipe.0, &scene)?))
     };

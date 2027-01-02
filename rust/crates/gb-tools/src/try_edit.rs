@@ -300,7 +300,7 @@ impl Bench {
         let cols = rows[0].len();
         let color_caption = colored || (old.is_some() && before_colored);
         let title = format!("voxel {size}{}{}", if size > voxel(after, &TryArgs { voxel: None, ..a.clone() }, true) { " (coarse)" } else { "" },
-            if color_caption { " / coarse material color".to_string() } else { String::new() });
+            if color_caption { " / coarse color + roughness".to_string() } else { String::new() });
         let sheet = contact_sheet(&rows.into_iter().flatten().collect::<Vec<_>>(), cols, Some(&title))?;
         let mut report = json!({"voxel": size, "reusedCreature": reused, "seconds": {"build": build, "total": t0.elapsed().as_secs_f64()}});
         if color_caption { report["previewColor"] = json!(PREVIEW_COLOR_CAPTION); }

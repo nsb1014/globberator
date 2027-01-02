@@ -8,7 +8,7 @@ use gb_rig::Asset;
 use serde_json::{json, Value};
 use std::path::Path;
 
-pub(crate) const PREVIEW_COLOR_CAPTION: &str = "Coarse material colors; fine tiled patterns and relief are not shown.";
+pub(crate) const PREVIEW_COLOR_CAPTION: &str = "Coarse material color and roughness; fine tiled patterns and relief are not shown.";
 
 /// What to render: a recipe build (asset + clips) or a GLB file.
 pub enum Source { Asset { asset: Asset, clips: Vec<Clip>, scenes: crate::environment::Scenes, mpu: f64 }, Glb { glb: GlbAsset, lod: usize, textures: bool, scenes: crate::environment::Scenes } }
@@ -37,7 +37,9 @@ impl Source {
     pub(crate) fn with_preview_colors(mut self, clay: bool) -> (Self, bool) {
         let colored = if let Self::Asset { asset, .. } = &mut self {
             if !clay && !asset.layout.material.is_empty() {
-                asset.colors = gb_game::material::preview_colors(asset);
+                let (colors, roughness) = gb_game::material::preview_material(asset);
+                asset.colors = colors;
+                asset.preview_roughness = Some(roughness);
                 true
             } else { false }
         } else { false };
@@ -585,7 +587,7 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
                     strip.push((format!("{c} {:.2}s", t), img.downsample(2)));
                 }
                 drop(fixed); // release the per-view backdrop before assembling the sheet
-                let title = if a.preview_colors { format!("{view} / {c} / coarse color (no fine tiles or relief)") } else { format!("{view} / {c}") };
+                let title = if a.preview_colors { format!("{view} / {c} / coarse color and roughness (no fine tiles or relief)") } else { format!("{view} / {c}") };
                 let sheet = contact_sheet(&strip, strip.len().min(4), Some(&title))?;
                 let f = out.join(leaves.next().unwrap());
                 sheet.save(&f)?;
@@ -608,13 +610,13 @@ pub fn render_views(src: &Source, out: &Path, a: &RenderArgs, prefix: &str) -> R
     }
     let mut sheet_file = Value::Null;
     if !tiles.is_empty() {
-        let sheet = contact_sheet(&tiles, 3.min(tiles.len()), a.preview_colors.then_some("Coarse color (no fine tiles or relief)"))?;
+        let sheet = contact_sheet(&tiles, 3.min(tiles.len()), a.preview_colors.then_some("Coarse color and roughness (no fine tiles or relief)"))?;
         let f = out.join(sheet_leaf.as_ref().unwrap());
         sheet.save(&f)?;
         sheet_file = json!(f.display().to_string());
     }
     if !preview_tiles.is_empty() {
-        let title = if a.preview_colors { "Coarse color (no fine tiles or relief)" } else { a.clip.as_deref().unwrap() };
+        let title = if a.preview_colors { "Coarse color and roughness (no fine tiles or relief)" } else { a.clip.as_deref().unwrap() };
         let sheet = contact_sheet(&preview_tiles, preview.unwrap().columns, Some(title))?;
         let f = out.join(sheet_leaf.as_ref().unwrap());
         sheet.save(&f)?;

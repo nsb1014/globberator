@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone)]
 pub struct Args { pub pos: Vec<String>, pub kv: BTreeMap<String, Vec<String>>, pub flags: Vec<String> }
 
 impl Args {
@@ -259,6 +259,7 @@ fn publish_build(res: crate::BuildResult, out: &Path, base: &str, textures: bool
         "seconds": res.report["timings"]["build"].as_f64().unwrap_or(0.0) / 1000.0,
     });
     publication_diagnostics(&report, &mut summary);
+    if let Some(v) = report.get("materialLayersOmitted") { summary["materialLayersOmitted"] = v.clone(); }
     if let Some(v) = report["timings"].get("buildCache") { summary["buildCache"] = v.clone(); }
     let misses = authored_misses(&report);
     if !misses.is_empty() { summary["authoredMisses"] = json!(misses); }
@@ -650,9 +651,14 @@ fn run_command(argv: &[String]) -> Result<Value> {
             need(a.pos.len() == 2 && a.pos[0] == "plan", "motion plan|audit|samples|deform|touch|balance|fluid|swing|clear|mend ...")?;
             let recipe = Recipe::load(Path::new(&a.pos[1]))?;
             let asset = gb_rig::assemble(&recipe, &Default::default())?;
-            if asset.layout.spine.is_none() { return Ok(json!({"clips":gb_motion::core_body::plan(&asset,&recipe,a.list("clips").as_deref(),a.flag("strict"))?})); }
+            if asset.layout.spine.is_none() {
+                let plan = gb_motion::core_body::plan(&asset,&recipe,a.list("clips").as_deref(),a.flag("strict"))?;
+                gb_motion::build_clips(&asset,&recipe,a.list("clips").as_deref())?;
+                return Ok(json!({"clips":plan}));
+            }
             let scale = gb_game::resolve_scale(&asset, &recipe, None)?.meters_per_unit;
             let mut plan = gb_motion::dispatch::plan(&asset, &recipe, a.list("clips").as_deref(), a.flag("strict"))?;
+            gb_motion::build_clips(&asset,&recipe,a.list("clips").as_deref())?;
             plan["metersPerUnit"] = json!(scale);
             Ok(plan)
         }
@@ -1203,7 +1209,12 @@ fn run_command(argv: &[String]) -> Result<Value> {
             let seconds = a.num("seconds")?.unwrap_or(3.0);
             let fps = a.num("fps")?.unwrap_or(30.0);
             crate::render::validate_video_request(seconds, fps)?;
-            let src = source(&a, true)?;
+            let mut video_args = a.clone();
+            if video_args.get("glb").is_none() && video_args.pos.len() == 1 && Path::new(&video_args.pos[0]).extension().is_some_and(|ext| ext.eq_ignore_ascii_case("glb")) {
+                let glb = video_args.pos.remove(0);
+                video_args.kv.insert("glb".into(), vec![glb]);
+            }
+            let src = source(&video_args, true)?;
             let clips = a.list("clips").unwrap_or_else(|| src.clip_names());
             if clips.is_empty() { bail!("no clips to record"); }
             let (w, h) = a.size((960, 540))?;

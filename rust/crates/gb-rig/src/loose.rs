@@ -14,7 +14,7 @@
 //! follows it by the mask, fading out along the skin
 //! over `falloff`, and `gb_motion::loose` moves
 //! it in every finished clip.
-use crate::sculpt::{err, frame, mask, number, protect, unknown, Scene};
+use crate::sculpt::{err, paired_frame, mask, number, protect, unknown, Scene};
 use anyhow::Result;
 use gb_clay::sculpt::{weight, Mask};
 use gb_core::{json, math::*};
@@ -138,7 +138,7 @@ pub fn areas(recipe: &Value, scene: &Scene, bones: &[BoneSpec]) -> Result<(Vec<A
         let Some(m) = v.get("mask") else { return Err(bad(format!("{root}/mask"), "a loose area needs a mask".into(), None, serde_json::json!({"type":"object"}))) };
         let firm = protect(scene, v, &root, name)?;
         for suffix in if v["pair"] == true { vec!["_L", "_R"] } else { vec![""] } {
-            let (f, anchor) = frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
+            let (f, anchor) = paired_frame(scene, v.get("frame"), &format!("{root}/frame"), name, suffix)?;
             let mask = mask(scene, m, &f, radius, falloff + 2.0 * scene.voxel, &format!("{root}/mask"), name, suffix)?;
             let Some(b) = mask.bounds().filter(|b| !b.is_empty()) else { return Err(bad(format!("{root}/mask"), "a loose area's mask has a size".into(), Some(m.clone()), serde_json::json!({"description":"bounded nonempty mask"}))) };
             let middle = scale(add(b.min, b.max), 0.5);

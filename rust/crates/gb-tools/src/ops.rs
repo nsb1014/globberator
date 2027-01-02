@@ -166,6 +166,7 @@ pub fn describe_recipe(recipe: &Recipe) -> Result<Value> {
             "mount": p.get("mount").cloned().unwrap_or(Value::Null), "u": match p.get("mount").filter(|m| m["bind"].is_array()) { Some(m) => json!(u_for(&m["bind"])?), None => Value::Null },
             "origin": pe.map(|e| json!(e.origin.map(r4))).unwrap_or(Value::Null), "bone": pe.map(|e| json!(e.bone)).unwrap_or(Value::Null),
         });
+        if let Some(pe) = pe.filter(|e| e.origins.len() > 1) { item["origins"] = json!(pe.origins.iter().map(|(key,origin)|(key,origin.map(r4))).collect::<std::collections::BTreeMap<_,_>>()); }
         if let Some((n, first, last)) = &row { item["row"] = json!({"count": n, "first": first, "last": last}); }
         items.push(item);
     }

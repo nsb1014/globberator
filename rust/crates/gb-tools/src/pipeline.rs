@@ -388,6 +388,11 @@ fn build_asset_impl(recipe: &Recipe, opts: &BuildOptions, review_geometry: bool)
     let expected: Vec<String> = j::arr(recipe.get("expectations"), "clips").iter().filter_map(|v| v.as_str().map(String::from)).collect();
     let names: Vec<String> = clips.iter().map(|c| c.name.clone()).collect();
     let mut report = asset.report.clone();
+    if opts.dense {
+        if let Some(layers) = recipe.get("material").as_object().filter(|layers| !layers.is_empty()) {
+            report["materialLayersOmitted"] = json!(layers.keys().collect::<Vec<_>>());
+        }
+    }
     if stretch_measurements.as_array().is_some_and(|a| !a.is_empty()) { report["stretchVolumes"] = stretch_measurements; }
     if membranes.as_array().is_some_and(|a| !a.is_empty()) { report["membranes"] = membranes; }
     if connections.is_object() { report["connections"] = connections; }

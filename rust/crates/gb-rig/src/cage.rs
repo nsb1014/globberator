@@ -9,7 +9,7 @@
 //!
 //! A cage is the last thing a build does. Every other place in the recipe is
 //! read as if there were none, so adding one never shifts another edit.
-use crate::sculpt::{err, frame, mask, number, unknown, Scene};
+use crate::sculpt::{err, paired_frame, mask, number, unknown, Scene};
 use crate::{Asset, Layout};
 use anyhow::Result;
 use gb_clay::sculpt::{weight, Mask};
@@ -118,7 +118,7 @@ pub fn resolve(recipe: &Value, scene: &Scene) -> Result<Vec<Cage>> {
         let falloff = number(v, "falloff", &path, id, (2. * most).max(2. * scene.voxel), 0., 10.)?;
         let pair = match v.get("pair") { None => false, Some(Value::Bool(b)) => *b, Some(_) => return Err(invalid(id, format!("{path}/pair"), "pair is true or false", v.get("pair").cloned(), serde_json::json!({"type":"boolean"}))) };
         for suffix in if pair { vec!["_L", "_R"] } else { vec![""] } {
-            let (f, _) = frame(scene, v.get("frame"), &format!("{path}/frame"), id, suffix)?;
+            let (f, _) = paired_frame(scene, v.get("frame"), &format!("{path}/frame"), id, suffix)?;
             let mask = v.get("mask").map(|m| mask(scene, m, &f, 2. * scene.voxel, falloff, &format!("{path}/mask"), id, suffix)).transpose()?;
             let mut axes = f.axes;
             if f.flip { axes[0] = scale(axes[0], -1.); }

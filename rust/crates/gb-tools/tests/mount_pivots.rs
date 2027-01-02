@@ -160,3 +160,31 @@ fn part_offsets_follow_the_host_frame_once_on_both_sides() {
         std::fs::remove_dir_all(tmp).unwrap();
     }
 }
+
+#[test]
+fn explicit_seated_depth_moves_both_mounts_in_the_export() {
+    let part = gb_tools::cmd::dispatch(&["describe".into(),"--field".into(),"parts.mount.depth".into()]).unwrap();
+    let limb = gb_tools::cmd::dispatch(&["describe".into(),"--field".into(),"limbs.mount.depth".into()]).unwrap();
+    for row in [&part,&limb] { assert!(row["fact"].as_str().is_some_and(|s| !s.is_empty())); }
+    assert_ne!(part["fact"],limb["fact"]);
+    let tmp = scratch("explicit-seated-depth");
+    let mut r = probe();
+    r["limbs"] = json!([]);
+    r["parts"] = json!([{
+        "uid":"seat","part":"prims","surface":"separate","mirror":true,"pivot":"mount","orient":"native",
+        "mount":{"bind":["b","c",0.5],"theta":0,"depth":0},
+        "params":{"joint":true,"shapes":[{"type":"ellipsoid","center":[0.,0.,0.],"radii":[0.035,0.035,0.035]}]}
+    }]);
+    let (center,_) = export(&tmp,"center",&r);
+    r["parts"][0]["mount"]["depth"] = json!(1);
+    let (edge,_) = export(&tmp,"edge",&r);
+    r["parts"][0]["mount"].as_object_mut().unwrap().remove("depth");
+    let (automatic,_) = export(&tmp,"automatic",&r);
+    for (suffix,sign) in [("_L",1.),("_R",-1.)] {
+        let bone = format!("seat{suffix}");
+        // The straight, constant-radius spine has a lateral radius of 0.18.
+        assert!((edge[&bone][0]-center[&bone][0]-sign*0.18).abs()<0.001);
+        assert!((edge[&bone][0]-automatic[&bone][0]).abs()<0.02);
+    }
+    std::fs::remove_dir_all(tmp).unwrap();
+}
